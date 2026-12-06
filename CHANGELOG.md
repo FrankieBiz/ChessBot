@@ -4,6 +4,15 @@ All notable changes to ChessBot are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+## [3.8.3] - 2026-12-05
+
+### Fixed
+
+- **The ChessBot Review button now appears reliably when a Chess.com game ends.** The page script still targeted Chess.com's old game-over markup, so the center game-over modal never received a button. It now follows the current `.game-over-modal-shell-buttons` and `.game-review-buttons-component` containers, with the old selectors and a generic "Game Review" fallback kept for layout changes.
+- **The injected button is the same size as the Game Review button beside it.** It is measured from the native control and placed inside the same button group, so it renders at 368×56 in the game-over modal and 268×64 in the sidebar, and stays aligned when the window is resized.
+- **The button no longer needs a page refresh when Chess.com reveals a panel with a class or style change.** The observer now watches attribute changes as well as inserted nodes, with a one-second retry as a safety net, and it survives re-renders and client-side navigation.
+- **The sidebar button no longer pushes Chess.com's own Game Review button out of view.** It is added inside the native button group and scrolled into view when it first appears.
+
 ## [3.8.2] - 2026-11-26
 
 ### Changed

@@ -1,10 +1,11 @@
 /**
- * ChessBot — Content Script (v1.3 — AMO Linter Clean)
- * Matches *://*.chess.com/game/*
+ * ChessBot — Content Script (v1.4 — AMO Linter Clean)
+ * Loads on Chess.com and activates only on a game URL, including client-side
+ * navigation, so the game-over button does not need a page refresh.
  *
  * Uses pure DOM APIs (zero innerHTML/outerHTML) to pass Mozilla addons-linter cleanly.
- * Strictly waits for a game to officially end before injecting a full-width
- * "ChessBot Review" button. Never triggers during live games.
+ * Only targets Chess.com's game-over review controls, so a live game does not
+ * get a "ChessBot Review" button.
  */
 (() => {
   "use strict";
@@ -208,7 +209,7 @@
 
   function createReviewButtonBlock(wrapperId) {
     const wrapper = document.createElement("div");
-    wrapper.id = wrapperId;
+    if (wrapperId) wrapper.id = wrapperId;
     wrapper.className = "clgr-btn-wrapper";
 
     const btn = document.createElement("button");
@@ -220,6 +221,7 @@
     iconSlot.appendChild(createSparkleIcon());
 
     const labelSpan = document.createElement("span");
+    labelSpan.className = "clgr-label";
     labelSpan.textContent = "ChessBot Review";
 
     btn.appendChild(iconSlot);
@@ -326,86 +328,273 @@
     }
   }
 
+  // Current Chess.com game-over markup, with the older class names kept as fallbacks.
+  const MODAL_CONTAINER_SELECTORS = [
+    ".game-over-modal-shell-buttons",
+    ".game-over-modal-buttons",
+    ".game-over-buttons-component",
+    ".game-over-modal-content",
+    "[data-cy='game-over-modal']",
+    ".game-over-modal-component",
+  ];
+
+  const SIDEBAR_CONTAINER_SELECTORS = [
+    ".game-review-buttons-component",
+    ".game-over-buttons-component",
+  ];
+
+  const MODAL_ANCESTOR_SELECTOR = [
+    ".board-modal-component",
+    ".game-over-modal-content",
+    ".game-over-modal-component",
+    "[data-cy='game-over-modal']",
+    ".game-over-modal-shell-buttons",
+    ".game-over-modal-shell-content",
+    ".game-over-modal-shell-container",
+    ".game-over-modal-buttons",
+  ].join(", ");
+
+  const REVIEW_LINK_SELECTORS = [
+    "a[href*='/analysis/game/']",
+    "[aria-label='Game Review']",
+  ];
+
+  function normalizeText(value) {
+    return (value || "").replace(/\s+/g, " ").trim();
+  }
+
+  function findReviewReference(container) {
+    if (!container) return null;
+    const controls = container.querySelectorAll("a, button");
+    for (const el of controls) {
+      if (/^game review$/i.test(normalizeText(el.textContent))) return el;
+      if (/^game review$/i.test(normalizeText(el.getAttribute("aria-label")))) return el;
+    }
+    return container.querySelector("a[href*='/analysis/game/']");
+  }
+
+  function isInModal(el) {
+    return Boolean(el && el.closest(MODAL_ANCESTOR_SELECTOR));
+  }
+
+  /**
+   * Make the injected control exactly the same footprint as the native button
+   * it sits next to. Chess.com renders it at 368x56 in the modal and 268x64 in
+   * the sidebar, and those sizes change with the viewport.
+   */
+  function setStyleIfChanged(el, property, value) {
+    if (value && el.style[property] !== value) el.style[property] = value;
+  }
+
+  function matchReferenceSize(wrapper, ref) {
+    if (!wrapper || !ref) return;
+    const cs = window.getComputedStyle(ref);
+    const rect = ref.getBoundingClientRect();
+
+    setStyleIfChanged(wrapper, "margin", cs.margin);
+    if (rect.width > 0) setStyleIfChanged(wrapper, "width", `${Math.round(rect.width)}px`);
+
+    const btn = wrapper.querySelector(".clgr-review-btn");
+    if (!btn) return;
+    if (rect.height > 0) setStyleIfChanged(btn, "height", `${Math.round(rect.height)}px`);
+    setStyleIfChanged(btn, "borderRadius", cs.borderRadius);
+    setStyleIfChanged(btn, "fontSize", cs.fontSize);
+    setStyleIfChanged(btn, "fontWeight", cs.fontWeight);
+    setStyleIfChanged(btn, "fontFamily", cs.fontFamily);
+
+    const iconSize = `${Math.max(18, Math.round((rect.height || 44) * 0.42))}px`;
+    if (wrapper.style.getPropertyValue("--clgr-icon-size") !== iconSize) {
+      wrapper.style.setProperty("--clgr-icon-size", iconSize);
+    }
+  }
+
+  function ensureWrapperAfter(ref, wrapperId) {
+    if (!ref || !ref.parentElement) return false;
+
+    const sibling = ref.nextElementSibling;
+    if (sibling && sibling.classList.contains("clgr-btn-wrapper")) {
+      matchReferenceSize(sibling, ref);
+      return true;
+    }
+
+    let wrapper = wrapperId ? document.getElementById(wrapperId) : null;
+    const isNew = !wrapper;
+    if (!wrapper) wrapper = createReviewButtonBlock(wrapperId);
+
+    ref.insertAdjacentElement("afterend", wrapper);
+    matchReferenceSize(wrapper, ref);
+
+    // Keep the sidebar button visible without scrolling the whole page.
+    if (isNew && wrapper.closest(".game-review-buttons-component, .game-over-buttons-component")) {
+      window.requestAnimationFrame(() => {
+        try {
+          wrapper.scrollIntoView({ block: "nearest", inline: "nearest" });
+        } catch {
+          // Older browsers may not support the options object.
+        }
+      });
+    }
+    return true;
+  }
+
+  function injectIntoContainer(container, wrapperId) {
+    const ref = findReviewReference(container);
+    if (!ref) return false;
+    return ensureWrapperAfter(ref, wrapperId);
+  }
+
   function tryInjectModalButton() {
-    if (document.getElementById(MODAL_WRAPPER_ID)) return;
-
-    const modal = document.querySelector(
-      ".game-over-modal-content, [data-cy='game-over-modal'], .game-over-modal-component"
-    );
-    if (!modal || !isElementVisible(modal)) return;
-
-    const wrapper = createReviewButtonBlock(MODAL_WRAPPER_ID);
-
-    const modalButtons = modal.querySelector(
-      ".game-over-modal-buttons, .game-over-buttons-component"
-    );
-    const greenReviewBtn =
-      modal.querySelector(".game-over-review-button-component") ||
-      modal.querySelector("a[href*='/analysis/game/']") ||
-      modal.querySelector("button[class*='review']");
-
-    if (greenReviewBtn && greenReviewBtn.parentElement && greenReviewBtn.parentElement !== modalButtons) {
-      greenReviewBtn.insertAdjacentElement("afterend", wrapper);
-      return;
+    for (const selector of MODAL_CONTAINER_SELECTORS) {
+      for (const container of document.querySelectorAll(selector)) {
+        if (!isElementVisible(container)) continue;
+        if (!isInModal(container)) continue;
+        if (injectIntoContainer(container, MODAL_WRAPPER_ID)) return true;
+      }
     }
-
-    if (modalButtons && modalButtons.parentElement) {
-      modalButtons.insertAdjacentElement("beforebegin", wrapper);
-      return;
-    }
-
-    modal.appendChild(wrapper);
+    return false;
   }
 
   function tryInjectSidebarButton() {
-    if (document.getElementById(SIDEBAR_WRAPPER_ID)) return;
+    for (const selector of SIDEBAR_CONTAINER_SELECTORS) {
+      for (const container of document.querySelectorAll(selector)) {
+        if (!isElementVisible(container)) continue;
+        if (isInModal(container)) continue;
+        if (injectIntoContainer(container, SIDEBAR_WRAPPER_ID)) return true;
+      }
+    }
+    return false;
+  }
 
-    const sidebarReview = document.querySelector(
-      ".game-review-buttons-component, .game-over-buttons-component"
-    );
-    if (!sidebarReview || !isElementVisible(sidebarReview)) return;
-    if (sidebarReview.closest(".game-over-modal-content, .game-over-modal-component, [data-cy='game-over-modal']")) {
-      return;
+  /**
+   * Last-resort path for a future Chess.com layout: place the button after any
+   * visible "Game Review" control that does not already have one.
+   */
+  function tryInjectFallbackButton() {
+    const candidates = new Set();
+    for (const selector of REVIEW_LINK_SELECTORS) {
+      for (const el of document.querySelectorAll(selector)) candidates.add(el);
     }
 
-    const wrapper = createReviewButtonBlock(SIDEBAR_WRAPPER_ID);
-    if (sidebarReview.parentElement) {
-      sidebarReview.insertAdjacentElement("beforebegin", wrapper);
+    for (const ref of candidates) {
+      if (!isElementVisible(ref)) continue;
+      if (ref.closest(".clgr-btn-wrapper")) continue;
+
+      const label = normalizeText(ref.getAttribute("aria-label"));
+      const text = normalizeText(ref.textContent);
+      if (!/^game review$/i.test(label) && !/^game review$/i.test(text)) continue;
+
+      const sibling = ref.nextElementSibling;
+      if (sibling && sibling.classList.contains("clgr-btn-wrapper")) continue;
+      ensureWrapperAfter(ref, null);
     }
+  }
+
+  function removeAllWrappers() {
+    document.querySelectorAll(".clgr-btn-wrapper").forEach((el) => el.remove());
+  }
+
+  function removeOrphanWrappers() {
+    document.querySelectorAll(".clgr-btn-wrapper").forEach((wrapper) => {
+      const prev = wrapper.previousElementSibling;
+      if (!prev || !prev.matches("a, button")) wrapper.remove();
+    });
   }
 
   function tryInjectAll() {
-    if (!parseGameUrl(window.location.href)) return;
-    tryInjectModalButton();
-    tryInjectSidebarButton();
+    if (!parseGameUrl(window.location.href)) {
+      removeAllWrappers();
+      return;
+    }
+
+    removeOrphanWrappers();
+    const modalInjected = tryInjectModalButton();
+    const sidebarInjected = tryInjectSidebarButton();
+    if (!modalInjected || !sidebarInjected) tryInjectFallbackButton();
   }
+
+  let pollTimer = null;
 
   function startObserver() {
     tryInjectAll();
 
-    let debounceTimer = null;
+    let injectScheduled = false;
+    function scheduleInject() {
+      if (injectScheduled) return;
+      injectScheduled = true;
+      setTimeout(() => {
+        injectScheduled = false;
+        tryInjectAll();
+      }, 150);
+    }
+
     observer = new MutationObserver(() => {
       if (window.location.href !== lastUrl) {
         lastUrl = window.location.href;
-        [MODAL_WRAPPER_ID, SIDEBAR_WRAPPER_ID].forEach((id) => {
-          const el = document.getElementById(id);
-          if (el) el.remove();
-        });
+        removeAllWrappers();
       }
-
-      if (debounceTimer) clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(tryInjectAll, 220);
+      scheduleInject();
     });
 
     observer.observe(document.body, {
       childList: true,
       subtree: true,
+      attributes: true,
+      attributeFilter: ["class", "style", "hidden", "aria-hidden"],
     });
+
+    // Safety net for class/style-only reveals, re-renders, and SPA navigation.
+    if (!pollTimer) {
+      pollTimer = setInterval(() => {
+        if (document.hidden) return;
+        if (window.location.href !== lastUrl) {
+          lastUrl = window.location.href;
+          removeAllWrappers();
+        }
+        tryInjectAll();
+      }, 1000);
+    }
+  }
+
+  let active = false;
+
+  function deactivateGameWatchers() {
+    if (!active && !observer && !pollTimer) return;
+    active = false;
+    if (observer) {
+      observer.disconnect();
+      observer = null;
+    }
+    if (pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+    removeAllWrappers();
+  }
+
+  function activateGameWatchers() {
+    if (active) return;
+    active = true;
+    lastUrl = window.location.href;
+    startObserver();
+  }
+
+  function syncGamePage() {
+    if (parseGameUrl(window.location.href)) {
+      activateGameWatchers();
+    } else {
+      deactivateGameWatchers();
+    }
+  }
+
+  function watchForGameNavigation() {
+    syncGamePage();
+    // Covers client-side navigation between Chess.com pages.
+    setInterval(syncGamePage, 1000);
   }
 
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", startObserver, { once: true });
+    document.addEventListener("DOMContentLoaded", watchForGameNavigation, { once: true });
   } else {
-    startObserver();
+    watchForGameNavigation();
   }
 })();
