@@ -2,12 +2,14 @@
   <img src="icons/icon-128.png" width="96" height="96" alt="ChessBot logo">
 </p>
 
-<h1 align="center">ChessBot</h1>
+<h1 align="center">Chess.com Free Game Review</h1>
 
 <p align="center">
-  <strong>Private game review for Chess.com games and PGNs, with full-strength Stockfish 19 running in your browser.</strong><br>
+  <strong>Free, private game review for Chess.com games and PGNs, with full-strength Stockfish 19 running in your browser.</strong><br>
   Every move graded and explained. Your mistakes become practice. Nothing leaves your computer.
 </p>
+
+<p align="center"><sub>The project and in-app tools are still called ChessBot.</sub></p>
 
 <p align="center">
   <a href="https://github.com/FrankieBiz/ChessBot/releases/latest"><img src="https://img.shields.io/github/v/release/FrankieBiz/ChessBot?sort=semver" alt="Latest release"></a>

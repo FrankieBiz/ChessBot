@@ -4,6 +4,10 @@ All notable changes to ChessBot are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed
+
+- The extension is now named **Chess.com Free Game Review** for the next release, matching the Firefox Add-ons listing. The project, in-app ChessBot branding, and the on-page **ChessBot Review** button keep the ChessBot name.
+
 ## [3.8.3] - 2026-12-05
 
 ### Fixed
@@ -139,7 +143,8 @@ Versions 3.5.0, 3.6.0, and 3.7.0 were never released on their own. This release 
 
 This is the first version in this repository. Earlier releases (3.1 and 3.2) were developed before version control. It includes local Stockfish 19 review, move grades, Lichess-style accuracy, Decision Quality, the built-in coach with optional AI explanations, the Mistakes trainer, clock-aware practical impact, and the cohort difficulty model.
 
-[Unreleased]: https://github.com/FrankieBiz/ChessBot/compare/v3.8.2...HEAD
+[Unreleased]: https://github.com/FrankieBiz/ChessBot/compare/v3.8.3...HEAD
+[3.8.3]: https://github.com/FrankieBiz/ChessBot/compare/v3.8.2...v3.8.3
 [3.8.2]: https://github.com/FrankieBiz/ChessBot/compare/v3.8.1...v3.8.2
 [3.8.1]: https://github.com/FrankieBiz/ChessBot/compare/v3.8.0...v3.8.1
 [3.8.0]: https://github.com/FrankieBiz/ChessBot/compare/v3.4.0...v3.8.0
