@@ -808,6 +808,9 @@ html, body {
 
 .tab-btn:active { color: #ffffff; }
 
+/* The tab touches the panel edge, so its focus ring sits inside instead of being clipped. */
+.tab-btn:focus-visible { outline-offset: -2px; }
+
 .tab-btn:disabled { opacity: 0.38; cursor: not-allowed; }
 
 .tab-btn.active {
