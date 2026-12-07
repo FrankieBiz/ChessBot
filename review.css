@@ -521,7 +521,15 @@ html, body {
   letter-spacing: 0.02em;
 }
 
-/* Board themes (override cm-chessboard default squares). Each pairs a light and dark square. */
+/* Board themes (override cm-chessboard default squares). Each pairs a light and dark square.
+   Tournament is the default: cream and muted olive, the classic vinyl tournament board. */
+.theme-tournament .cm-chessboard .board .square.white { fill: #f0ead6; }
+.theme-tournament .cm-chessboard .board .square.black { fill: #5f7d4e; }
+.theme-tournament .cm-chessboard .coordinates .coordinate.white { fill: #5f7d4e; }
+.theme-tournament .cm-chessboard .coordinates .coordinate.black { fill: #f0ead6; }
+.theme-tournament { --last-move: #e6c93c; }
+.theme-tournament .chessboard-mount { box-shadow: 0 0 0 2px #0c0b09, 0 0 0 3px rgba(255, 255, 255, 0.1); }
+
 .theme-emerald .cm-chessboard .board .square.white { fill: #ecebd0; }
 .theme-emerald .cm-chessboard .board .square.black { fill: #6f9654; }
 .theme-emerald .cm-chessboard .coordinates .coordinate.white { fill: #6f9654; }
@@ -555,6 +563,11 @@ html, body {
   opacity: 0.32;
 }
 
+/* Grade glyphs: one stroke weight, sized to the badge that holds them. Colour comes from the badge. */
+.grade-icon { display: block; width: 72%; height: 72%; }
+.square-badge .grade-icon { width: 80%; height: 80%; }
+.moment-pill .grade-icon { display: inline-block; width: 16px; height: 16px; margin-left: 3px; vertical-align: -3px; }
+
 /* Floating On-Board Move Badge */
 .square-badge {
   position: absolute;
@@ -564,8 +577,6 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 12px;
-  font-weight: 900;
   color: #11100e;
   border: 0;
   box-shadow: 0 0 0 2px rgba(17, 16, 14, 0.9), 0 4px 12px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.3);
@@ -823,10 +834,9 @@ html, body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 22px;
-  height: 22px;
-  padding: 0 6px;
-  border-radius: 6px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
   font-size: 12px;
   font-weight: 800;
   color: #11100e;
@@ -1369,14 +1379,13 @@ html, body {
 }
 
 .mini-dot {
-  width: 18px;
-  height: 18px;
-  border-radius: 4px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 12px;
-  font-weight: 800;
+  flex-shrink: 0;
   color: #11100e;
 }
 
@@ -1442,13 +1451,15 @@ html, body {
 }
 
 .move-cell-badge {
-  font-family: var(--font-sans);
-  font-size: 12px;
-  font-weight: 800;
-  padding: 1px 5px;
-  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
   color: #11100e;
   margin-left: 6px;
+  flex-shrink: 0;
 }
 
 /* A quick-pass grade that a deeper check may still change. */
@@ -1565,7 +1576,7 @@ html, body {
 /* Theme Picker in Settings */
 .theme-picker {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 6px;
 }
 
@@ -1596,6 +1607,7 @@ html, body {
   height: 12px;
   border-radius: 3px;
 }
+.swatch-tournament { background: linear-gradient(135deg, #f0ead6 50%, #5f7d4e 50%); }
 .swatch-emerald { background: linear-gradient(135deg, #ecebd0 50%, #6f9654 50%); }
 .swatch-slate { background: linear-gradient(135deg, #dde2ea 50%, #647891 50%); }
 .swatch-walnut { background: linear-gradient(135deg, #efdfc6 50%, #9c7048 50%); }

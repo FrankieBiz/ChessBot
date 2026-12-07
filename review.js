@@ -1,3 +1,4 @@
+import { gradeIcon } from "./grade-icons.js";
 import { Chess, DEFAULT_POSITION } from "./vendor/chess.js/chess.js";
 import { COLOR, INPUT_EVENT_TYPE } from "./vendor/cm-chessboard/src/Chessboard.js";
 import { MARKER_TYPE } from "./vendor/cm-chessboard/src/extensions/markers/Markers.js";
@@ -60,7 +61,7 @@ const ARROW_PLAYED_BAD = { class: "arrow-played-bad" };
 const ARROW_BRILLIANT = { class: "arrow-brilliant" };
 const ARROW_COACH_REPLY = { class: "arrow-coach-reply" };
 const ARROW_TACTIC = { class: "arrow-tactic" };
-const BOOK_CLASSIFICATION = { key: "book", label: "Book", symbol: "📖", color: "#bda181" };
+const BOOK_CLASSIFICATION = { key: "book", label: "Book", symbol: "📖", color: "#a88865" };
 const REVIEW_CLASSIFICATIONS = { ...CLASSIFICATIONS, book: BOOK_CLASSIFICATION };
 
 const CLASSIFICATION_ORDER = [
@@ -171,7 +172,7 @@ const state = {
   // The review chart: "advantage" or "times", and the drawn points for hover.
   chartMode: "advantage",
   chartPoints: null,
-  boardTheme: "emerald",
+  boardTheme: "tournament",
   isAnalyzing: false,
   analysisRunId: 0,
   soundEnabled: true,
@@ -437,11 +438,14 @@ const dom = {
   recentGamesList: document.getElementById("recentGamesList"),
 };
 
+const BOARD_THEMES = ["tournament", "emerald", "slate", "walnut"];
+const DEFAULT_BOARD_THEME = "tournament";
+
 function applyBoardTheme(themeName) {
-  const valid = ["emerald", "slate", "walnut"].includes(themeName) ? themeName : "emerald";
+  const valid = BOARD_THEMES.includes(themeName) ? themeName : DEFAULT_BOARD_THEME;
   state.boardTheme = valid;
   for (const element of [dom.boardThemeWrap, dom.linePreview]) {
-    element.classList.remove("theme-emerald", "theme-slate", "theme-walnut");
+    element.classList.remove(...BOARD_THEMES.map((name) => `theme-${name}`));
     element.classList.add(`theme-${valid}`);
   }
   dom.themeChips.forEach((chip) => {
@@ -661,7 +665,7 @@ function updateSquareBadgeOverlay(ply) {
   const row = state.orientation === "w" ? 7 - rank : rank;
 
   const cls = displayClassification(rev);
-  el.textContent = cls.symbol;
+  el.replaceChildren(gradeIcon(cls.key));
   el.title = cls.label;
   el.style.background = cls.color;
   el.style.color = badgeTextColor(cls.color);
@@ -1704,7 +1708,7 @@ function renderCoachCard(ply) {
   dom.moveBadge.className = "class-badge";
   dom.moveBadge.style.background = cls.color;
   dom.moveBadge.style.color = badgeTextColor(cls.color);
-  dom.moveBadge.textContent = cls.symbol;
+  dom.moveBadge.replaceChildren(gradeIcon(cls.key, cls.label));
   dom.moveBadge.title = review.book ? `Book · Stockfish grade ${review.classification.label}` : cls.label;
   dom.moveHeadline.textContent = `${movePrefix} ${insight.title}`;
   dom.moveSubline.textContent = insight.text;
@@ -1894,7 +1898,8 @@ function renderKeyMoments() {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = `moment-pill ${m.cls.key}`;
-    btn.textContent = `${prefix}${m.san}${m.cls.symbol}`;
+    btn.textContent = `${prefix}${m.san}`;
+    btn.appendChild(gradeIcon(m.cls.key, m.cls.label));
     btn.title = `Jump to ${m.cls.label}`;
     btn.addEventListener("click", () => {
       if (state.drillActive) exitDrillMode();
@@ -2084,7 +2089,7 @@ function renderBreakdownTable(counts) {
     dot.className = "mini-dot";
     dot.style.background = cls.color;
     dot.style.color = badgeTextColor(cls.color);
-    dot.textContent = cls.symbol;
+    dot.appendChild(gradeIcon(cls.key));
 
     const nameSpan = document.createElement("span");
     nameSpan.textContent = cls.label;
@@ -2198,7 +2203,7 @@ function createMoveCell(ply) {
     badge.className = "move-cell-badge";
     badge.style.background = cls.color;
     badge.style.color = badgeTextColor(cls.color);
-    badge.textContent = cls.symbol;
+    badge.appendChild(gradeIcon(cls.key));
     badge.title = rev.provisional ? `${cls.label} · checking deeper` : cls.label;
     badge.setAttribute("aria-hidden", "true");
     btn.classList.toggle("is-provisional", Boolean(rev.provisional));

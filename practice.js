@@ -19,7 +19,7 @@ const area = extension?.storage?.local ?? webStorageArea(globalThis.localStorage
 const ARROW_BEST = { class: "arrow-best" };
 const MAX_DAILY_CAP = 200;
 const PHASE_LABELS = { opening: "Opening", middlegame: "Middlegame", endgame: "Endgame" };
-const BOARD_THEMES = ["emerald", "slate", "walnut"];
+const BOARD_THEMES = ["tournament", "emerald", "slate", "walnut"];
 
 // `?today=YYYY-MM-DD` runs a later day's session, for checking the schedule in a browser.
 const requestedToday = new URLSearchParams(location.search).get("today");

@@ -94,7 +94,7 @@
             <span class="eval-score-label" id="evalScoreLabel">0.0</span>
           </div>
 
-          <div id="boardThemeWrap" class="board-container-wrap theme-emerald">
+          <div id="boardThemeWrap" class="board-container-wrap theme-tournament">
             <div id="board" class="chessboard-mount"></div>
             <div id="squareBadgeOverlay" class="square-badge hidden" aria-hidden="true"></div>
             <svg id="shapeLayer" class="shape-layer" viewBox="0 0 8 8" aria-hidden="true"></svg>
@@ -451,8 +451,11 @@
       <div class="field">
         <span>Board Theme</span>
         <div class="theme-picker" role="group" aria-label="Board theme">
-          <button type="button" class="theme-chip active" data-theme="emerald">
-            <span class="theme-swatch swatch-emerald"></span>Tournament
+          <button type="button" class="theme-chip active" data-theme="tournament">
+            <span class="theme-swatch swatch-tournament"></span>Tournament
+          </button>
+          <button type="button" class="theme-chip" data-theme="emerald">
+            <span class="theme-swatch swatch-emerald"></span>Emerald
           </button>
           <button type="button" class="theme-chip" data-theme="slate">
             <span class="theme-swatch swatch-slate"></span>Slate
@@ -554,7 +557,7 @@
   </div>
 
   <!-- Preview of a position in an engine line, shown while a move is hovered -->
-  <div id="linePreview" class="line-preview theme-emerald hidden" aria-hidden="true">
+  <div id="linePreview" class="line-preview theme-tournament hidden" aria-hidden="true">
     <div id="linePreviewBoard" class="line-preview-board"></div>
     <div id="linePreviewLabel" class="line-preview-label"></div>
   </div>
