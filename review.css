@@ -2170,8 +2170,8 @@ a.btn {
     padding: var(--s-3) var(--gutter);
     position: static;
   }
-  .topbar-controls { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; }
-  .topbar-controls .depth-control { flex: 1 1 0; min-width: 0; min-height: 40px; margin-right: 2px; }
+  .topbar-controls { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--s-1); }
+  .topbar-controls .depth-control { flex: 1 1 0; min-width: 0; height: 40px; padding: 0 var(--s-2); margin-right: var(--s-1); }
   .depth-control-compact > span { display: none; }
   .depth-control select { width: 100%; min-width: 0; text-overflow: ellipsis; }
   .topbar-controls .btn-icon,
