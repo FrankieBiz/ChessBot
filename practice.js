@@ -1,7 +1,7 @@
 // The Practice page: today's spaced review of saved mistakes, theme practice, and the weakness report.
 import { COLOR, INPUT_EVENT_TYPE } from "./vendor/cm-chessboard/src/Chessboard.js";
 import { MARKER_TYPE } from "./vendor/cm-chessboard/src/extensions/markers/Markers.js";
-import { createBoard, requestPromotion } from "./board-setup.js";
+import { createBoard, requestPromotion, setPieceSet } from "./board-setup.js";
 import { compareRootMoves } from "./analysis.js";
 import { StockfishEngine } from "./engine.js";
 import { drillHint, drillPrompt, drillRejection, drillSuccess, judgeDrillAttempt } from "./drills.js";
@@ -72,6 +72,12 @@ const state = {
   lineTimer: null,
 };
 
+// The saved piece set has to be known before the board is drawn.
+try {
+  setPieceSet((await area.get("pieceSet")).pieceSet);
+} catch {
+  // Keep the default set.
+}
 const board = createBoard(dom.board);
 const userColor = (puzzle) => (puzzle.color === "b" ? COLOR.black : COLOR.white);
 let engine = null;

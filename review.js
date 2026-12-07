@@ -2,7 +2,7 @@ import { gradeIcon } from "./grade-icons.js";
 import { Chess, DEFAULT_POSITION } from "./vendor/chess.js/chess.js";
 import { COLOR, INPUT_EVENT_TYPE } from "./vendor/cm-chessboard/src/Chessboard.js";
 import { MARKER_TYPE } from "./vendor/cm-chessboard/src/extensions/markers/Markers.js";
-import { createBoard, requestPromotion } from "./board-setup.js";
+import { createBoard, requestPromotion, normalizePieceSet, setPieceSet } from "./board-setup.js";
 import {
   ACCURACY_MODEL_VERSION,
   CLASSIFICATIONS,
@@ -173,6 +173,7 @@ const state = {
   chartMode: "advantage",
   chartPoints: null,
   boardTheme: "tournament",
+  pieceSet: "staunton",
   isAnalyzing: false,
   analysisRunId: 0,
   soundEnabled: true,
@@ -418,6 +419,7 @@ const dom = {
   reportErrorLink: document.getElementById("reportErrorLink"),
   closeSettingsBtn: document.getElementById("closeSettingsBtn"),
   themeChips: Array.from(document.querySelectorAll(".theme-chip")),
+  pieceChips: Array.from(document.querySelectorAll(".piece-chip")),
   aiPresetSelect: document.getElementById("aiPresetSelect"),
   aiEndpointInput: document.getElementById("aiEndpointInput"),
   aiModelInput: document.getElementById("aiModelInput"),
@@ -458,6 +460,31 @@ dom.themeChips.forEach((chip) => {
     applyBoardTheme(chip.dataset.theme);
     try {
       await extension.storage.local.set({ boardTheme: state.boardTheme });
+    } catch {
+      // Ignore outside extension
+    }
+  });
+});
+
+/** Switch the piece set. The board is rebuilt in place, so the current position and arrows are kept. */
+function applyPieceSet(name) {
+  state.pieceSet = setPieceSet(name);
+  dom.pieceChips.forEach((chip) => {
+    const on = chip.dataset.pieces === state.pieceSet;
+    chip.classList.toggle("active", on);
+    chip.setAttribute("aria-pressed", String(on));
+  });
+  if (!board) return;
+  initBoard(state.orientation);
+  if (state.positions.length) goToPly(state.currentPly, false);
+  else showPosition(state.shownFen || DEFAULT_POSITION, false);
+}
+
+dom.pieceChips.forEach((chip) => {
+  chip.addEventListener("click", async () => {
+    applyPieceSet(chip.dataset.pieces);
+    try {
+      await extension.storage.local.set({ pieceSet: state.pieceSet });
     } catch {
       // Ignore outside extension
     }
@@ -2794,6 +2821,7 @@ dom.saveSettingsBtn.addEventListener("click", async () => {
       aiSettings: state.aiSettings,
       fallbackUsername,
       boardTheme: state.boardTheme,
+      pieceSet: state.pieceSet,
     });
     dom.settingsSavedMsg.textContent = "Saved locally.";
   } catch {
@@ -2808,6 +2836,7 @@ async function loadSavedSettings() {
       "fallbackUsername",
       "soundEnabled",
       "boardTheme",
+      "pieceSet",
     ]);
     if (stored.aiSettings) {
       state.aiSettings = migrateCoachSettings({ ...state.aiSettings, ...stored.aiSettings });
@@ -2818,6 +2847,7 @@ async function loadSavedSettings() {
     if (stored.boardTheme) {
       applyBoardTheme(stored.boardTheme);
     }
+    applyPieceSet(normalizePieceSet(stored.pieceSet));
     updateSoundIcon();
     dom.aiPresetSelect.value = state.aiSettings.preset || "openai";
     dom.aiEndpointInput.value = state.aiSettings.endpoint;

@@ -1579,7 +1579,8 @@ html, body {
   gap: 6px;
 }
 
-.theme-chip {
+.theme-chip,
+.piece-chip {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1595,7 +1596,12 @@ html, body {
   cursor: pointer;
 }
 
-.theme-chip.active {
+.theme-chip:hover,
+.piece-chip:hover { background: rgba(255, 255, 255, 0.07); border-color: var(--border-strong); color: var(--text); }
+.theme-chip:active,
+.piece-chip:active { transform: scale(0.98); }
+.theme-chip.active,
+.piece-chip.active {
   border-color: var(--accent);
   background: rgba(129, 182, 76, 0.14);
   color: #ffffff;
