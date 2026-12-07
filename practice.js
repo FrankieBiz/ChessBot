@@ -140,7 +140,7 @@ function stopLine() {
 function startSession({ filter = null, label = "" } = {}) {
   stopLine();
   state.mode = filter ? "theme" : "daily";
-  dom.sessionBadge.textContent = filter ? `PRACTICE · ${label.toUpperCase()}` : "DAILY REVIEW";
+  dom.sessionBadge.textContent = filter ? `Practice · ${label}` : "Daily review";
   state.queue = startQueue(buildSession(playable(), { today, cap: dailyCap(), filter }));
   state.solvedFirstTry = 0;
   state.skipped = 0;

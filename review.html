@@ -25,9 +25,9 @@
     </div>
 
     <div class="topbar-controls">
-      <label class="depth-control" for="depthSelect">
+      <label class="depth-control depth-control-compact" for="depthSelect">
         <span>Depth</span>
-        <select id="depthSelect">
+        <select id="depthSelect" aria-label="Analysis depth">
           <option value="12">12 (Fast)</option>
           <option value="14">14</option>
           <option value="16" selected>16 (Balanced)</option>
@@ -36,17 +36,17 @@
         </select>
       </label>
 
-      <button id="reanalyzeBtn" class="btn btn-secondary" type="button" title="Re-run local Stockfish MultiPV analysis">
+      <button id="reanalyzeBtn" class="btn btn-secondary" type="button" title="Re-run local Stockfish MultiPV analysis" aria-label="Re-analyze">
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
         <span>Re-analyze</span>
       </button>
 
-      <button id="pastePgnBtn" class="btn btn-secondary" type="button" title="Load PGN or recent game">
+      <button id="pastePgnBtn" class="btn btn-secondary" type="button" title="Load PGN or recent game" aria-label="Load PGN">
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
         <span>Load PGN</span>
       </button>
 
-      <a id="practiceBtn" class="btn btn-secondary" href="./practice.html" target="_blank" rel="noopener" title="Practice puzzles from your reviewed games">
+      <a id="practiceBtn" class="btn btn-secondary" href="./practice.html" target="_blank" rel="noopener" title="Practice puzzles from your reviewed games" aria-label="Practice">
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg>
         <span>Practice</span>
         <span id="practiceDueBadge" class="tab-count hidden">0</span>
@@ -117,7 +117,7 @@
       <!-- Variation exploration banner -->
       <div id="variationBanner" class="banner banner-variation hidden">
         <div class="variation-info">
-          <span class="variation-pill">VARIATION</span>
+          <span class="variation-pill">Variation</span>
           <strong id="variationMovesText"></strong>
           <span id="variationEvalTag" class="variation-eval-tag"></span>
         </div>
@@ -127,7 +127,7 @@
       <!-- What the side that just moved threatens (X) -->
       <div id="threatBanner" class="banner banner-threat hidden" role="status">
         <div class="threat-info">
-          <span class="threat-pill">THREAT</span>
+          <span class="threat-pill">Threat</span>
           <span id="threatText"></span>
         </div>
         <div class="threat-detail">
@@ -408,7 +408,7 @@
       <div id="panelDrills" class="tab-panel hidden">
         <div class="inspector-scroll drill-panel">
           <div class="drill-top-row">
-            <span class="drill-badge">MISTAKE TRAINER</span>
+            <span class="drill-badge">Mistake trainer</span>
             <strong id="drillCounter">No mistakes loaded</strong>
           </div>
 
