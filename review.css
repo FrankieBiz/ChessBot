@@ -353,11 +353,11 @@ html, body {
 }
 
 .board-frame {
-  background: linear-gradient(180deg, rgba(34, 32, 28, 0.92), rgba(24, 23, 20, 0.96));
+  background: linear-gradient(180deg, rgba(32, 30, 27, 0.94), rgba(22, 21, 18, 0.98));
   border: 1px solid var(--border);
-  box-shadow: var(--shadow-studio);
+  box-shadow: var(--shadow-studio), inset 0 1px 0 rgba(255, 255, 255, 0.04);
   border-radius: 14px;
-  padding: 12px;
+  padding: 14px;
   display: flex;
   flex-direction: column;
   gap: 9px;
@@ -441,9 +441,10 @@ html, body {
   position: relative;
   width: 28px;
   min-width: 28px;
-  background: #272522;
-  border: 1px solid var(--border-strong);
-  border-radius: 7px;
+  background: linear-gradient(180deg, #34312c, #1f1d1a);
+  border: 1px solid rgba(0, 0, 0, 0.55);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.05);
+  border-radius: 6px;
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -456,7 +457,8 @@ html, body {
 
 .eval-fill-white {
   width: 100%;
-  background: #f1efe9;
+  background: linear-gradient(90deg, #dcd9d1, #f4f2ec 45%, #e6e3dc);
+  box-shadow: 0 -1px 0 rgba(0, 0, 0, 0.25);
   transition: height 0.34s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -490,49 +492,70 @@ html, body {
 .chessboard-mount {
   width: 100%;
   height: 100%;
-  border-radius: 7px;
+  border-radius: 6px;
   overflow: hidden;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.6),
+    0 2px 4px rgba(0, 0, 0, 0.35),
+    0 22px 44px -14px rgba(0, 0, 0, 0.7);
 }
 
-/* Bespoke Custom Board Themes (overrides cm-chessboard default squares) */
-.theme-emerald .cm-chessboard .board .square.white {
-  fill: #ebecd0;
-}
-.theme-emerald .cm-chessboard .board .square.black {
-  fill: #739552;
-}
-.theme-emerald .cm-chessboard .coordinates .coordinate.white {
-  fill: #739552;
-}
-.theme-emerald .cm-chessboard .coordinates .coordinate.black {
-  fill: #ebecd0;
+/* Hairline inner rim and soft top light so the board reads as one physical surface. */
+.board-container-wrap::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 6px;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.06), transparent 28%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
 }
 
-.theme-slate .cm-chessboard .board .square.white {
-  fill: #dce1e8;
-}
-.theme-slate .cm-chessboard .board .square.black {
-  fill: #5d6e82;
-}
-.theme-slate .cm-chessboard .coordinates .coordinate.white {
-  fill: #5d6e82;
-}
-.theme-slate .cm-chessboard .coordinates .coordinate.black {
-  fill: #dce1e8;
+/* Pieces sit on the board with a faint contact shadow. */
+.cm-chessboard .pieces-layer .pieces {
+  filter: drop-shadow(0 1.2px 1px rgba(20, 16, 10, 0.32));
 }
 
-.theme-walnut .cm-chessboard .board .square.white {
-  fill: #eee1cc;
+/* Coordinates: small, semibold, and tinted to the square they sit on. */
+.cm-chessboard .coordinates .coordinate {
+  font-family: var(--font-sans);
+  font-size: 6.2px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
 }
-.theme-walnut .cm-chessboard .board .square.black {
-  fill: #a27852;
+
+/* Board themes (override cm-chessboard default squares). Each pairs a light and dark square. */
+.theme-emerald .cm-chessboard .board .square.white { fill: #ecebd0; }
+.theme-emerald .cm-chessboard .board .square.black { fill: #6f9654; }
+.theme-emerald .cm-chessboard .coordinates .coordinate.white { fill: #6f9654; }
+.theme-emerald .cm-chessboard .coordinates .coordinate.black { fill: #ecebd0; }
+.theme-emerald { --last-move: #f2d94a; }
+
+.theme-slate .cm-chessboard .board .square.white { fill: #dde2ea; }
+.theme-slate .cm-chessboard .board .square.black { fill: #647891; }
+.theme-slate .cm-chessboard .coordinates .coordinate.white { fill: #647891; }
+.theme-slate .cm-chessboard .coordinates .coordinate.black { fill: #dde2ea; }
+.theme-slate { --last-move: #f0c84a; }
+
+.theme-walnut .cm-chessboard .board .square.white { fill: #efdfc6; }
+.theme-walnut .cm-chessboard .board .square.black { fill: #9c7048; }
+.theme-walnut .cm-chessboard .coordinates .coordinate.white { fill: #9c7048; }
+.theme-walnut .cm-chessboard .coordinates .coordinate.black { fill: #efdfc6; }
+.theme-walnut { --last-move: #f4d35a; }
+
+/* Markers: the library defaults are near invisible on dark squares, so tint them deliberately. */
+.cm-chessboard .markers .marker.marker-square {
+  fill: var(--last-move, #f2d94a);
+  opacity: 0.5;
 }
-.theme-walnut .cm-chessboard .coordinates .coordinate.white {
-  fill: #a27852;
+.cm-chessboard .markers .marker.marker-dot {
+  fill: #11100e;
+  opacity: 0.26;
 }
-.theme-walnut .cm-chessboard .coordinates .coordinate.black {
-  fill: #eee1cc;
+.cm-chessboard .markers .marker.marker-circle {
+  stroke: #11100e;
+  stroke-width: 2.4px;
+  opacity: 0.32;
 }
 
 /* Floating On-Board Move Badge */
@@ -547,8 +570,8 @@ html, body {
   font-size: 12px;
   font-weight: 900;
   color: #11100e;
-  border: 2px solid #141311;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.58);
+  border: 0;
+  box-shadow: 0 0 0 2px rgba(17, 16, 14, 0.9), 0 4px 12px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.3);
   pointer-events: none;
   z-index: 20;
   transform: translate(-65%, -25%);
@@ -1603,9 +1626,9 @@ html, body {
   height: 12px;
   border-radius: 3px;
 }
-.swatch-emerald { background: linear-gradient(135deg, #ebecd0 50%, #739552 50%); }
-.swatch-slate { background: linear-gradient(135deg, #dce1e8 50%, #5d6e82 50%); }
-.swatch-walnut { background: linear-gradient(135deg, #eee1cc 50%, #a27852 50%); }
+.swatch-emerald { background: linear-gradient(135deg, #ecebd0 50%, #6f9654 50%); }
+.swatch-slate { background: linear-gradient(135deg, #dde2ea 50%, #647891 50%); }
+.swatch-walnut { background: linear-gradient(135deg, #efdfc6 50%, #9c7048 50%); }
 
 /* Privacy Pill & PGN Error */
 .privacy-pill {
