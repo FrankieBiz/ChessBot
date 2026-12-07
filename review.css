@@ -792,19 +792,18 @@ html, body {
 }
 
 .inspector-scroll {
-  padding: 14px 16px;
+  padding: 18px 20px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 20px;
   flex: 1;
 }
 
 /* Coach Card */
 .coach-card {
-  /* The inspector is the one panel boundary; the card is only a left rule and spacing. */
-  border-left: 3px solid var(--accent);
-  padding: 2px 0 2px 14px;
+  /* The inspector is the one panel boundary; the grade badge carries the colour, so no side rule. */
+  padding: 2px 0;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -849,7 +848,7 @@ html, body {
 }
 
 .move-headline {
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
@@ -866,7 +865,7 @@ html, body {
 }
 
 .coach-text {
-  font-size: 13px;
+  font-size: 14px;
   color: var(--text-secondary);
   line-height: 1.52;
 }
@@ -877,10 +876,10 @@ html, body {
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 8px;
-  font-family: var(--font-mono);
   font-size: 12px;
+  line-height: 1.55;
   color: var(--text-muted);
-  padding-top: 7px;
+  padding-top: 8px;
   border-top: 1px solid var(--border-subtle);
 }
 
@@ -1837,10 +1836,9 @@ html, body {
 }
 
 .ring-acpl {
-  font-family: var(--font-mono);
   font-size: 12px;
+  line-height: 1.55;
   color: var(--text-muted);
-  margin-top: 1px;
 }
 
 .moment-pill.great {
@@ -2147,6 +2145,6 @@ a.btn {
   .progress-track { flex: 1 1 100%; }
   .progress-label { white-space: normal; min-width: 0; }
   .nav-controls .btn-nav { height: 44px; }
-  .inspector-scroll { padding: 14px 14px; }
+  .inspector-scroll { padding: 16px 14px; }
   .guided-footer { padding: 12px 14px; }
 }
