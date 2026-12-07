@@ -85,8 +85,9 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 0 24px;
+  gap: var(--s-4);
+  /* Same left and right edges as the content below: the icon lines up with the board, the buttons with the panel. */
+  padding: 0 max(var(--gutter), calc((100% - var(--content-max)) / 2 + var(--gutter)));
   background: var(--bg-elevated);
   border-bottom: 1px solid var(--border);
   position: sticky;
@@ -97,40 +98,46 @@ html, body {
 .topbar-left {
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: var(--s-3);
   min-width: 0;
 }
 
 .brand-icon {
-  width: 30px;
-  height: 30px;
+  width: var(--control-h);
+  height: var(--control-h);
   flex-shrink: 0;
 }
 
 .brand-text {
   min-width: 0;
+  display: grid;
+  gap: 0;
 }
 
 .brand-title-row {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  align-items: baseline;
+  gap: var(--s-2);
+  min-width: 0;
 }
 
 .brand-text h1 {
-  font-size: 17px;
+  font-size: var(--fs-title);
+  line-height: var(--lh-title);
   font-weight: 700;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
 }
 
 .opening-tag::before {
   content: "/";
-  margin-right: 8px;
+  margin-right: var(--s-2);
   color: var(--text-muted);
 }
 
 .opening-tag {
-  font-size: 13px;
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
   font-weight: 500;
   color: var(--text-secondary);
   white-space: nowrap;
@@ -141,7 +148,8 @@ html, body {
 
 .game-meta {
   display: block;
-  font-size: 12px;
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
   color: var(--text-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -151,18 +159,20 @@ html, body {
 .topbar-controls {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: var(--s-2);
 }
 
 .depth-control {
   white-space: nowrap;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 12px;
+  gap: var(--s-2);
+  height: var(--control-h);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
   color: var(--text-muted);
   background: rgba(255, 255, 255, 0.035);
-  padding: 5px 10px;
+  padding: 0 var(--s-3);
   border-radius: var(--radius-sm);
   border: 1px solid var(--border);
 }
@@ -171,7 +181,7 @@ html, body {
   background: transparent;
   color: var(--text);
   border: none;
-  font-size: 12px;
+  font-size: var(--fs-label);
   font-weight: 600;
   outline: none;
   cursor: pointer;
@@ -187,13 +197,14 @@ html, body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  min-height: 32px;
-  padding: 6px 12px;
+  gap: var(--s-2);
+  min-height: var(--control-h);
+  padding: 0 var(--s-3);
   border-radius: var(--radius-sm);
   border: 1px solid transparent;
   font-family: inherit;
-  font-size: 12.5px;
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
   font-weight: 600;
   cursor: pointer;
   transition: background-color 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out, opacity 0.15s ease-out, transform 0.1s ease-out;
@@ -283,8 +294,8 @@ html, body {
   background: rgba(255, 255, 255, 0.05);
   border-color: var(--border);
   color: var(--text-secondary);
-  width: 32px;
-  height: 32px;
+  width: var(--control-h);
+  height: var(--control-h);
   min-height: 0;
   padding: 0;
 }
@@ -296,8 +307,10 @@ html, body {
 }
 
 .btn-sm {
-  padding: 5px 10px;
-  font-size: 12px;
+  min-height: 28px;
+  padding: 0 var(--s-2);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
 }
 
 /* Progress Bar */
