@@ -664,14 +664,14 @@ html, body {
 .nav-controls {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
-  gap: 6px;
+  gap: var(--s-2);
 }
 
 .btn-nav {
   background: var(--surface);
   border-color: var(--border);
   color: var(--text-secondary);
-  height: 38px;
+  height: 40px;
   padding: 0;
 }
 
@@ -771,10 +771,9 @@ html, body {
 }
 
 .sidebar-tabs {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 0;
-  padding: 0 8px;
+  display: flex;
+  gap: var(--s-6);
+  padding: 0 var(--s-5);
   border-bottom: 1px solid var(--border);
 }
 
@@ -782,8 +781,9 @@ html, body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 12px 10px 11px;
+  gap: var(--s-2);
+  height: 44px;
+  padding: var(--s-3) 0 10px;
   border: none;
   border-bottom: 2px solid transparent;
   margin-bottom: -1px;
@@ -791,7 +791,8 @@ html, body {
   background: transparent;
   color: var(--text-muted);
   font-family: inherit;
-  font-size: 13px;
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
   font-weight: 600;
   cursor: pointer;
   transition: color 0.14s ease-out, border-color 0.14s ease-out;
@@ -851,7 +852,7 @@ html, body {
 .coach-card-top {
   display: flex;
   align-items: flex-start;
-  gap: 11px;
+  gap: var(--s-2);
 }
 
 .coach-body {
@@ -862,9 +863,9 @@ html, body {
 .coach-title-row {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: var(--s-2);
   flex-wrap: wrap;
-  margin-bottom: 4px;
+  margin-bottom: var(--s-1);
 }
 
 .class-badge {
@@ -898,9 +899,9 @@ html, body {
 }
 
 .coach-text {
-  font-size: 14px;
+  font-size: var(--fs-body);
   color: var(--text-secondary);
-  line-height: 1.52;
+  line-height: var(--lh-body);
 }
 
 .eval-delta-strip {
@@ -983,13 +984,13 @@ html, body {
 
 .opening-study > summary {
   cursor: pointer;
-  padding: 9px 4px;
+  padding: var(--s-3) 0;
   font-weight: 700;
 }
 
 .opening-study > summary::marker { color: #bda181; }
-.opening-study > summary span { color: var(--text-secondary); font-weight: 400; margin-left: 6px; }
-.opening-study-content { display: grid; justify-items: start; gap: 9px; padding: 0 4px 11px; }
+.opening-study > summary span { color: var(--text-secondary); font-weight: 400; margin-left: var(--s-2); }
+.opening-study-content { display: grid; justify-items: start; gap: var(--s-2); padding: 0 0 var(--s-3); }
 .opening-study-content > p { color: var(--text-secondary); font-size: 12px; }
 .opening-choices { display: grid; width: 100%; gap: 4px; }
 .opening-choice-entry { display: grid; gap: 3px; }
@@ -1055,8 +1056,8 @@ html, body {
 .section-block {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding-top: 12px;
+  gap: var(--s-3);
+  padding-top: var(--s-4);
   border-top: 1px solid var(--border-subtle);
 }
 
@@ -1067,7 +1068,8 @@ html, body {
 }
 
 .section-header h3 {
-  font-size: 13px;
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
   font-weight: 600;
   color: var(--text);
 }
@@ -1084,7 +1086,7 @@ html, body {
   height: 132px;
   background: #2b2925;
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
   overflow: hidden;
   cursor: pointer;
   touch-action: none;
@@ -1138,7 +1140,7 @@ html, body {
 }
 
 .chart-hint {
-  margin: 6px 0 0;
+  margin: calc(var(--s-1) * -1) 0 0;
 }
 
 #evalGraphSvg {
@@ -1415,9 +1417,9 @@ html, body {
 .guided-footer {
   display: grid;
   grid-template-columns: auto 1fr;
-  gap: 8px;
-  padding: 12px 16px;
-  background: rgba(18, 17, 15, 0.92);
+  gap: var(--s-2);
+  padding: var(--s-4) var(--s-5);
+  background: var(--bg-elevated);
   border-top: 1px solid var(--border);
 }
 
