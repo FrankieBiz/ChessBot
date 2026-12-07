@@ -1025,7 +1025,6 @@ html, body {
   cursor: pointer;
 }
 
-.opening-choice:hover { background: var(--surface-hover); }
 .opening-choice > strong { font-family: var(--font-mono); }
 .opening-choice > span { font-size: 12px; color: var(--text-secondary); }
 .opening-outcomes { display: grid; gap: 2px; }
@@ -1149,10 +1148,6 @@ html, body {
   text-underline-offset: 3px;
 }
 
-.count-jump:hover {
-  background: var(--surface-hover);
-}
-
 .chart-hint {
   margin: calc(var(--s-1) * -1) 0 0;
 }
@@ -1210,11 +1205,6 @@ html, body {
   color: var(--text);
   cursor: pointer;
   transition: transform 0.1s ease, background 0.14s ease;
-}
-
-.moment-pill:hover {
-  transform: translateY(-1px);
-  background: rgba(255, 255, 255, 0.08);
 }
 
 .moment-pill.blunder {
@@ -1484,10 +1474,6 @@ html, body {
   text-align: left;
 }
 
-.move-cell:hover {
-  background: rgba(255, 255, 255, 0.05);
-}
-
 .move-cell.active {
   background: rgba(129, 182, 76, 0.14);
   border-color: rgba(129, 182, 76, 0.45);
@@ -1639,8 +1625,6 @@ html, body {
   cursor: pointer;
 }
 
-.theme-chip:hover,
-.piece-chip:hover { background: rgba(255, 255, 255, 0.07); border-color: var(--border-strong); color: var(--text); }
 .theme-chip:active,
 .piece-chip:active { transform: scale(0.98); }
 .theme-chip.active,
@@ -1779,6 +1763,24 @@ html, body {
   border-color: var(--accent);
 }
 
+/* The field rule above removes the default outline, and it outranks the shared :focus-visible rule, so the 2px ring is set here.
+   Offset 0 keeps it on the field's own edge, inside drawers and modals that scroll. */
+.field input:focus-visible,
+.field select:focus-visible,
+.field textarea:focus-visible {
+  outline: 2px solid var(--accent-bright);
+  outline-offset: 0;
+}
+
+.field input[type="checkbox"]:focus-visible { outline-offset: 2px; }
+
+.field input:disabled,
+.field select:disabled,
+.field textarea:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
 .drawer-footer,
 .modal-footer {
   display: flex;
@@ -1841,10 +1843,6 @@ html, body {
   color: var(--text);
   font-size: 12px;
   cursor: pointer;
-}
-
-.recent-item:hover {
-  border-color: var(--accent);
 }
 
 /* v3.0 MultiPV Dual Lines, ACPL & Great/Miss Turning Points */
@@ -2203,4 +2201,47 @@ a.btn {
   .inspector-scroll { padding: var(--s-4); }
   .guided-footer { padding: var(--s-3) var(--s-4); }
   .sidebar-tabs { padding: 0 var(--s-4); gap: var(--s-5); }
+}
+
+/* Interaction states for the controls that lacked them.
+   Hover applies only where a pointer can hover and the control is available. Pressed is a brief dark step.
+   Selected (.active) is its own persistent look and never reads as pressed. */
+@media (hover: hover) and (pointer: fine) {
+  .depth-control:hover:not(:has(select:disabled)) { border-color: var(--border-strong); background: rgba(255, 255, 255, 0.07); }
+  .opening-study > summary:hover { color: #ffffff; }
+  .opening-choice:hover:not(:disabled) { background: var(--surface-hover); border-color: var(--border-strong); }
+  .chart-tabs button:hover:not(:disabled):not(.active) { color: var(--text); background: rgba(255, 255, 255, 0.06); }
+  .count-jump:hover:not(:disabled) { background: var(--surface-hover); }
+  .move-cell:hover:not(:disabled):not(.active) { background: rgba(255, 255, 255, 0.06); }
+  .recent-item:hover:not(:disabled) { border-color: var(--accent); background: var(--surface); }
+  .theme-chip:hover:not(:disabled):not(.active),
+  .piece-chip:hover:not(:disabled):not(.active) { background: rgba(255, 255, 255, 0.07); border-color: var(--border-strong); color: var(--text); }
+  .moment-pill:hover:not(:disabled) { background: rgba(255, 255, 255, 0.08); }
+}
+
+.depth-control:active:not(:has(select:disabled)) { background: rgba(255, 255, 255, 0.1); }
+.opening-study > summary:active { color: var(--text-secondary); }
+.opening-choice:active:not(:disabled) { background: var(--surface-2); }
+.chart-tabs button:active:not(:disabled):not(.active) { background: rgba(255, 255, 255, 0.1); }
+.count-jump:active:not(:disabled) { background: rgba(255, 255, 255, 0.12); }
+.move-cell:active:not(:disabled):not(.active) { background: rgba(255, 255, 255, 0.1); }
+.recent-item:active:not(:disabled) { background: var(--surface-2); }
+
+.depth-control:has(select:disabled) { opacity: 0.38; }
+.depth-control select:disabled { cursor: not-allowed; }
+.opening-choice:disabled,
+.chart-tabs button:disabled,
+.count-jump:disabled,
+.move-cell:disabled,
+.recent-item:disabled,
+.theme-chip:disabled,
+.piece-chip:disabled { opacity: 0.38; cursor: not-allowed; }
+
+/* These sit in tight rows, so their focus ring goes inside the edge instead of over a neighbour. */
+.move-cell:focus-visible,
+.opening-choice:focus-visible,
+.recent-item:focus-visible { outline-offset: -2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .opening-choice, .chart-tabs button, .count-jump, .move-cell, .recent-item { transition: none; }
 }
