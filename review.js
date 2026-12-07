@@ -2284,7 +2284,7 @@ function renderEvalGraph() {
     frag.appendChild(createSvgEl("line", {
       x1: x, y1: 0, x2: x, y2: H, stroke: CHART.division, "stroke-width": 1, "stroke-dasharray": "3 3",
     }));
-    const label = createSvgEl("text", { x: Math.min(x + 4, W - 4), y: 11, fill: CHART.label, "font-size": 9.5,
+    const label = createSvgEl("text", { x: Math.min(x + 4, W - 4), y: 13, fill: CHART.label, "font-size": 13,
       "text-anchor": x + 60 > W ? "end" : "start", class: "chart-label" });
     label.textContent = phase;
     frag.appendChild(label);
