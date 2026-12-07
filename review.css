@@ -40,6 +40,7 @@
   --fs-caption: 12px;
   --lh-caption: 16px;
   --control-h: 32px;
+  --eval-w: 36px;
   --radius-sm: 6px;
   --radius-md: 8px;
   --radius-lg: 8px;
@@ -367,10 +368,10 @@ html, body {
 .studio {
   max-width: 1320px;
   margin: 0 auto;
-  padding: 18px 24px 26px;
+  padding: var(--s-6) var(--gutter) var(--s-8);
   display: grid;
   grid-template-columns: minmax(340px, 640px) minmax(370px, 1fr);
-  gap: 24px;
+  gap: var(--s-6);
   align-items: start;
 }
 
@@ -384,26 +385,28 @@ html, body {
 .board-column {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--s-3);
 }
 
 .board-frame {
   background: var(--bg-elevated);
   border: 1px solid var(--border);
-  border-radius: 14px;
-  padding: 14px;
+  border-radius: var(--radius-lg);
+  padding: var(--s-4);
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: var(--s-2);
 }
 
 .player-strip {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 1px 2px 1px 38px;
-  font-size: 13px;
+  gap: var(--s-3);
+  /* Starts where the board starts: eval bar plus the stage gap. */
+  padding: 0 0 0 calc(var(--eval-w) + var(--s-2));
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
 }
 
 .player-id {
@@ -467,14 +470,14 @@ html, body {
 .board-stage {
   display: flex;
   align-items: stretch;
-  gap: 10px;
+  gap: var(--s-2);
 }
 
 /* Vertical Evaluation Bar */
 .eval-bar {
   position: relative;
-  width: 36px;
-  min-width: 36px;
+  width: var(--eval-w);
+  min-width: var(--eval-w);
   background: linear-gradient(180deg, #34312c, #1f1d1a);
   border: 1px solid rgba(0, 0, 0, 0.55);
   box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.05);
@@ -1366,25 +1369,31 @@ html, body {
 .breakdown-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12px;
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
 }
 
 .breakdown-table th {
   text-align: left;
   font-weight: 600;
   color: var(--text-muted);
-  padding: 5px 6px;
+  padding: var(--s-2);
   border-bottom: 1px solid var(--border);
 }
 
 .breakdown-table td {
-  padding: 5px 6px;
+  padding: 6px var(--s-2);
   border-bottom: 1px solid var(--border-subtle);
 }
 
 .breakdown-table tbody tr:hover {
   background: rgba(255, 255, 255, 0.025);
 }
+
+.breakdown-table th:first-child,
+.breakdown-table td:first-child { padding-left: 0; }
+.breakdown-table th:last-child,
+.breakdown-table td:last-child { padding-right: 0; }
 
 .breakdown-table tr:last-child td {
   border-bottom: none;
@@ -1440,7 +1449,7 @@ html, body {
   display: grid;
   grid-template-columns: 36px 1fr 1fr;
   align-items: center;
-  gap: 4px;
+  gap: var(--s-1);
 }
 
 .move-num {
@@ -1453,8 +1462,8 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 6px 9px;
-  border-radius: 6px;
+  padding: 5px var(--s-2);
+  border-radius: var(--radius-sm);
   border: 1px solid transparent;
   background: transparent;
   color: var(--text);
@@ -2149,12 +2158,13 @@ a.btn {
 
 /* Phones: brand on its own row, controls below it as one even row, board first at full width. */
 @media (max-width: 600px) {
+  :root { --gutter: 12px; }
   .topbar {
     height: auto;
     flex-direction: column;
     align-items: stretch;
     gap: 10px;
-    padding: 10px 12px 12px;
+    padding: var(--s-3) var(--gutter);
     position: static;
   }
   .topbar-controls { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; }
@@ -2169,9 +2179,9 @@ a.btn {
   #reanalyzeBtn > span, #pastePgnBtn > span, #practiceBtn > span:not(.tab-count) { display: none; }
   #practiceBtn .tab-count { position: absolute; top: -6px; right: -6px; min-width: 18px; padding: 1px 4px; text-align: center; background: var(--surface-hover); border: 1px solid var(--border-strong); border-radius: 9px; color: var(--text); }
   .topbar-controls > .btn:not(.btn-icon):not(#reanalyzeBtn):not(#pastePgnBtn):not(#practiceBtn) { flex: none; min-height: 40px; }
-  .studio { padding: 12px 12px 20px; gap: 14px; }
-  .board-frame { padding: 10px; }
-  .eval-bar { width: 32px; min-width: 32px; }
+  .studio { padding: var(--s-3) var(--gutter) var(--s-5); gap: var(--s-4); }
+  .board-frame { padding: var(--s-3); }
+  :root { --eval-w: 32px; }
   .shortcut-bar { display: none; }
   .accuracy-rings-row { grid-template-columns: 1fr; }
   .accuracy-rings-row .ring-card + .ring-card { border-top: 1px solid var(--border); padding-top: 12px; }
@@ -2179,6 +2189,7 @@ a.btn {
   .progress-track { flex: 1 1 100%; }
   .progress-label { white-space: normal; min-width: 0; }
   .nav-controls .btn-nav { height: 44px; }
-  .inspector-scroll { padding: 16px 14px; }
-  .guided-footer { padding: 12px 14px; }
+  .inspector-scroll { padding: var(--s-4); }
+  .guided-footer { padding: var(--s-3) var(--s-4); }
+  .sidebar-tabs { padding: 0 var(--s-4); gap: var(--s-5); }
 }
