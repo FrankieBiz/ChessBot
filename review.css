@@ -722,7 +722,7 @@ html, body {
 /* Variation Banner */
 .banner {
   padding: 9px 12px;
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   border: 1px solid var(--border);
   background: var(--surface);
   font-size: 12.5px;
@@ -732,7 +732,7 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: var(--s-3);
   border-color: rgba(129, 182, 76, 0.42);
   background: rgba(129, 182, 76, 0.08);
 }
@@ -845,7 +845,7 @@ html, body {
 }
 
 .inspector-scroll {
-  padding: 18px 20px;
+  padding: var(--s-5);
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -945,7 +945,7 @@ html, body {
   font-size: 12px;
   background: rgba(0, 0, 0, 0.28);
   padding: 7px 10px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
   display: flex;
   align-items: baseline;
@@ -973,7 +973,7 @@ html, body {
 
 .move-evidence {
   display: grid;
-  gap: 7px;
+  gap: var(--s-2);
   background: #28211d;
   border: 1px solid rgba(236, 154, 118, 0.4);
   border-radius: var(--radius-sm);
@@ -1007,8 +1007,8 @@ html, body {
 .opening-study-content { display: grid; justify-items: start; gap: var(--s-2); padding: 0 0 var(--s-3); }
 .opening-study-content > p { color: var(--text-secondary); font-size: 12px; }
 .opening-choices { display: grid; width: 100%; gap: 4px; }
-.opening-choice-entry { display: grid; gap: 3px; }
-.opening-example-links { display: flex; align-items: center; gap: 9px; padding: 2px 0 6px; }
+.opening-choice-entry { display: grid; gap: var(--s-1); }
+.opening-example-links { display: flex; align-items: center; gap: var(--s-2); padding: 2px 0 6px; }
 .opening-example-links a { color: var(--text-secondary); font-size: 12px; }
 
 .opening-choice {
@@ -1020,7 +1020,7 @@ html, body {
   text-align: left;
   color: var(--text);
   border: 1px solid var(--border-subtle);
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   background: var(--surface);
   cursor: pointer;
 }
@@ -1114,7 +1114,7 @@ html, body {
   display: flex;
   gap: 2px;
   padding: 2px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: rgba(255, 255, 255, 0.05);
 }
 
@@ -1126,7 +1126,7 @@ html, body {
   font-size: 12px;
   font-weight: 600;
   padding: 3px 9px;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
 }
 
@@ -1142,7 +1142,7 @@ html, body {
   font: inherit;
   font-variant-numeric: tabular-nums;
   padding: 1px 6px;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
   text-decoration: underline dotted rgba(255, 255, 255, 0.35);
   text-underline-offset: 3px;
@@ -1178,7 +1178,7 @@ html, body {
 .key-moments {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: var(--s-2);
   flex-wrap: wrap;
 }
 
@@ -1199,7 +1199,7 @@ html, body {
   font-size: 12px;
   font-weight: 700;
   padding: 2px 7px;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   border: 1px solid transparent;
   background: rgba(255, 255, 255, 0.035);
   color: var(--text);
@@ -1237,14 +1237,14 @@ html, body {
   color: var(--text);
   background: rgba(255, 255, 255, 0.05);
   padding: 2px 7px;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--border);
 }
 
 .accuracy-rings-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 10px;
+  gap: var(--s-3);
 }
 
 .ring-card {
@@ -1326,7 +1326,7 @@ html, body {
 .phase-strip {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 7px;
+  gap: var(--s-2);
 }
 
 .phase-item {
@@ -1409,7 +1409,7 @@ html, body {
 .table-class-cell {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: var(--s-2);
 }
 
 .mini-dot {
@@ -1463,6 +1463,7 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  /* 5px, not a scale step: 20px line + 10px + 2px border makes the 32px row height. */
   padding: 5px var(--s-2);
   border-radius: var(--radius-sm);
   border: 1px solid transparent;
@@ -1530,7 +1531,7 @@ html, body {
 .drill-dots {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: var(--s-2);
   flex-wrap: wrap;
 }
 
@@ -1559,7 +1560,7 @@ html, body {
   line-height: 1.52;
   background: rgba(0, 0, 0, 0.25);
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   padding: 13px;
 }
 
@@ -1615,7 +1616,7 @@ html, body {
   justify-content: center;
   gap: 6px;
   padding: 7px 8px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--border);
   background: rgba(255, 255, 255, 0.03);
   color: var(--text-secondary);
@@ -1667,7 +1668,7 @@ html, body {
 
 .pgn-error {
   padding: 8px 11px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: rgba(224, 82, 79, 0.12);
   border: 1px solid rgba(224, 82, 79, 0.35);
   color: #fca5a5;
@@ -1786,7 +1787,7 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 10px;
+  gap: var(--s-3);
   padding-top: 4px;
 }
 
@@ -1801,7 +1802,7 @@ html, body {
   max-width: 92vw;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 13px;
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow-float);
   display: flex;
   flex-direction: column;
@@ -1839,7 +1840,7 @@ html, body {
   padding: 7px 10px;
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   color: var(--text);
   font-size: 12px;
   cursor: pointer;
@@ -1960,7 +1961,7 @@ a.btn {
   padding: 6px;
   background: var(--surface-2);
   border: 1px solid var(--border-strong);
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   box-shadow: var(--shadow-float);
   pointer-events: none;
 }
@@ -2172,7 +2173,7 @@ a.btn {
     height: auto;
     flex-direction: column;
     align-items: stretch;
-    gap: 10px;
+    gap: var(--s-3);
     padding: var(--s-3) var(--gutter);
     position: static;
   }
