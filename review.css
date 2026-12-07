@@ -377,7 +377,8 @@ html, body {
 
 @media (max-width: 980px) {
   .studio {
-    grid-template-columns: 1fr;
+    /* A zero minimum lets the track shrink below its content, so a resize from desktop cannot leave it wide. */
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -519,9 +520,16 @@ html, body {
   color: #f1efe9;
 }
 
+/* min-width: 0 on each flex and grid ancestor lets the board shrink with the viewport. */
+.board-column,
+.board-frame,
+.board-stage,
+.inspector { min-width: 0; }
+
 .board-container-wrap {
   position: relative;
   flex: 1;
+  min-width: 0;
   aspect-ratio: 1 / 1;
   max-width: 576px;
 }
