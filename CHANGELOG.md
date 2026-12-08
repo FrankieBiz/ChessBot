@@ -4,6 +4,10 @@ All notable changes to ChessBot are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed
+
+- **Removed duplicate ChessBot Review buttons on Chess.com game over.** The page script now ignores hidden reference controls, keeps at most one button per region (modal and sidebar) even when fallback injection runs or extra Game Review links exist inside the modal, and prunes any stray duplicate wrappers.
+
 ## [3.8.4] - 2026-12-07
 
 ### Changed

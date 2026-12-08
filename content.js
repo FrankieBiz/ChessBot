@@ -345,6 +345,7 @@
 
   const MODAL_ANCESTOR_SELECTOR = [
     ".board-modal-component",
+    ".board-modal-container",
     ".game-over-modal-content",
     ".game-over-modal-component",
     "[data-cy='game-over-modal']",
@@ -352,6 +353,11 @@
     ".game-over-modal-shell-content",
     ".game-over-modal-shell-container",
     ".game-over-modal-buttons",
+    "[class*='game-over-modal']",
+    "#board-layout-chessboard",
+    ".board-layout-chessboard",
+    "[role='dialog']",
+    "[aria-modal='true']",
   ].join(", ");
 
   const REVIEW_LINK_SELECTORS = [
@@ -363,14 +369,25 @@
     return (value || "").replace(/\s+/g, " ").trim();
   }
 
+  function isGameReviewControl(el) {
+    if (!el || !el.matches("a, button") || el.closest(".clgr-btn-wrapper") || !isElementVisible(el)) {
+      return false;
+    }
+    const text = normalizeText(el.textContent);
+    const label = normalizeText(el.getAttribute("aria-label"));
+    return /^game review$/i.test(text) || /^game review$/i.test(label);
+  }
+
   function findReviewReference(container) {
     if (!container) return null;
     const controls = container.querySelectorAll("a, button");
     for (const el of controls) {
-      if (/^game review$/i.test(normalizeText(el.textContent))) return el;
-      if (/^game review$/i.test(normalizeText(el.getAttribute("aria-label")))) return el;
+      if (isGameReviewControl(el)) return el;
     }
-    return container.querySelector("a[href*='/analysis/game/']");
+    for (const el of container.querySelectorAll("a[href*='/analysis/game/']")) {
+      if (!el.closest(".clgr-btn-wrapper") && isElementVisible(el)) return el;
+    }
+    return null;
   }
 
   function isInModal(el) {
@@ -391,7 +408,17 @@
     const cs = window.getComputedStyle(ref);
     const rect = ref.getBoundingClientRect();
 
-    setStyleIfChanged(wrapper, "margin", cs.margin);
+    if (cs.margin) {
+      setStyleIfChanged(wrapper, "margin", cs.margin);
+    } else {
+      setStyleIfChanged(wrapper, "marginTop", cs.marginTop);
+      setStyleIfChanged(wrapper, "marginRight", cs.marginRight);
+      setStyleIfChanged(wrapper, "marginBottom", cs.marginBottom);
+      setStyleIfChanged(wrapper, "marginLeft", cs.marginLeft);
+    }
+    if (cs.gridColumn && cs.gridColumn !== "auto" && cs.gridColumn !== "auto / auto") {
+      setStyleIfChanged(wrapper, "gridColumn", cs.gridColumn);
+    }
     if (rect.width > 0) setStyleIfChanged(wrapper, "width", `${Math.round(rect.width)}px`);
 
     const btn = wrapper.querySelector(".clgr-review-btn");
@@ -409,12 +436,17 @@
   }
 
   function ensureWrapperAfter(ref, wrapperId) {
-    if (!ref || !ref.parentElement) return false;
+    if (!ref || !ref.parentElement) return null;
 
     const sibling = ref.nextElementSibling;
     if (sibling && sibling.classList.contains("clgr-btn-wrapper")) {
+      if (wrapperId && sibling.id !== wrapperId) {
+        const existingById = document.getElementById(wrapperId);
+        if (existingById && existingById !== sibling) existingById.remove();
+        sibling.id = wrapperId;
+      }
       matchReferenceSize(sibling, ref);
-      return true;
+      return sibling;
     }
 
     let wrapper = wrapperId ? document.getElementById(wrapperId) : null;
@@ -434,12 +466,12 @@
         }
       });
     }
-    return true;
+    return wrapper;
   }
 
   function injectIntoContainer(container, wrapperId) {
     const ref = findReviewReference(container);
-    if (!ref) return false;
+    if (!ref) return null;
     return ensureWrapperAfter(ref, wrapperId);
   }
 
@@ -448,10 +480,11 @@
       for (const container of document.querySelectorAll(selector)) {
         if (!isElementVisible(container)) continue;
         if (!isInModal(container)) continue;
-        if (injectIntoContainer(container, MODAL_WRAPPER_ID)) return true;
+        const wrapper = injectIntoContainer(container, MODAL_WRAPPER_ID);
+        if (wrapper) return wrapper;
       }
     }
-    return false;
+    return null;
   }
 
   function tryInjectSidebarButton() {
@@ -459,33 +492,38 @@
       for (const container of document.querySelectorAll(selector)) {
         if (!isElementVisible(container)) continue;
         if (isInModal(container)) continue;
-        if (injectIntoContainer(container, SIDEBAR_WRAPPER_ID)) return true;
+        const wrapper = injectIntoContainer(container, SIDEBAR_WRAPPER_ID);
+        if (wrapper) return wrapper;
       }
     }
-    return false;
+    return null;
   }
 
   /**
-   * Last-resort path for a future Chess.com layout: place the button after any
-   * visible "Game Review" control that does not already have one.
+   * Last-resort path for a future Chess.com layout: place at most one button
+   * in a modal or sidebar region that did not match the known containers.
    */
-  function tryInjectFallbackButton() {
+  function tryInjectFallbackButton(targets) {
     const candidates = new Set();
     for (const selector of REVIEW_LINK_SELECTORS) {
       for (const el of document.querySelectorAll(selector)) candidates.add(el);
     }
 
     for (const ref of candidates) {
-      if (!isElementVisible(ref)) continue;
-      if (ref.closest(".clgr-btn-wrapper")) continue;
+      if (!isGameReviewControl(ref)) continue;
 
-      const label = normalizeText(ref.getAttribute("aria-label"));
-      const text = normalizeText(ref.textContent);
-      if (!/^game review$/i.test(label) && !/^game review$/i.test(text)) continue;
+      const inModal = isInModal(ref);
+      if (inModal && targets.modal) continue;
+      if (!inModal && targets.sidebar) continue;
 
-      const sibling = ref.nextElementSibling;
-      if (sibling && sibling.classList.contains("clgr-btn-wrapper")) continue;
-      ensureWrapperAfter(ref, null);
+      const wrapperId = inModal ? MODAL_WRAPPER_ID : SIDEBAR_WRAPPER_ID;
+      const wrapper = ensureWrapperAfter(ref, wrapperId);
+      if (!wrapper) continue;
+
+      if (inModal) targets.modal = wrapper;
+      else targets.sidebar = wrapper;
+
+      if (targets.modal && targets.sidebar) break;
     }
   }
 
@@ -500,6 +538,14 @@
     });
   }
 
+  function pruneDuplicateWrappers(targets) {
+    document.querySelectorAll(".clgr-btn-wrapper").forEach((wrapper) => {
+      if (wrapper !== targets.modal && wrapper !== targets.sidebar) {
+        wrapper.remove();
+      }
+    });
+  }
+
   function tryInjectAll() {
     if (!parseGameUrl(window.location.href)) {
       removeAllWrappers();
@@ -507,9 +553,12 @@
     }
 
     removeOrphanWrappers();
-    const modalInjected = tryInjectModalButton();
-    const sidebarInjected = tryInjectSidebarButton();
-    if (!modalInjected || !sidebarInjected) tryInjectFallbackButton();
+    const targets = {
+      modal: tryInjectModalButton(),
+      sidebar: tryInjectSidebarButton(),
+    };
+    if (!targets.modal || !targets.sidebar) tryInjectFallbackButton(targets);
+    pruneDuplicateWrappers(targets);
   }
 
   let pollTimer = null;
