@@ -4,6 +4,12 @@ All notable changes to ChessBot are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+## [3.8.5] - 2026-12-08
+
+### Fixed
+
+- **Removed duplicate ChessBot Review buttons on Chess.com game over.** The page script now ignores hidden reference controls, keeps at most one button per region (modal and sidebar) even when fallback injection runs or extra Game Review links exist inside the modal, and prunes any stray duplicate wrappers.
+
 ## [3.8.4] - 2026-12-07
 
 ### Changed
@@ -158,7 +164,9 @@ Versions 3.5.0, 3.6.0, and 3.7.0 were never released on their own. This release 
 
 This is the first version in this repository. Earlier releases (3.1 and 3.2) were developed before version control. It includes local Stockfish 19 review, move grades, Lichess-style accuracy, Decision Quality, the built-in coach with optional AI explanations, the Mistakes trainer, clock-aware practical impact, and the cohort difficulty model.
 
-[Unreleased]: https://github.com/FrankieBiz/ChessBot/compare/v3.8.3...HEAD
+[Unreleased]: https://github.com/FrankieBiz/ChessBot/compare/v3.8.5...HEAD
+[3.8.5]: https://github.com/FrankieBiz/ChessBot/compare/v3.8.4...v3.8.5
+[3.8.4]: https://github.com/FrankieBiz/ChessBot/compare/v3.8.3...v3.8.4
 [3.8.3]: https://github.com/FrankieBiz/ChessBot/compare/v3.8.2...v3.8.3
 [3.8.2]: https://github.com/FrankieBiz/ChessBot/compare/v3.8.1...v3.8.2
 [3.8.1]: https://github.com/FrankieBiz/ChessBot/compare/v3.8.0...v3.8.1
