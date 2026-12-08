@@ -2077,6 +2077,7 @@ function countCell(key, color, count, label) {
   const cell = document.createElement("td");
   cell.className = "num";
   if (!count) {
+    cell.classList.add("is-zero");
     cell.textContent = "0";
     return cell;
   }
@@ -2146,6 +2147,10 @@ function renderMoveList() {
     span.textContent = "…";
     return span;
   };
+
+  // One move-text column width for the whole list, so every grade icon sits at the same x.
+  const longestSan = Math.max(4, ...state.positions.slice(1).map((position) => position.move.san.length));
+  dom.moveList.style.setProperty("--san-ch", String(longestSan));
 
   // Two moves per row, as on a scoresheet. A comment ends its row, as in Lichess's analysis.
   let row = null;

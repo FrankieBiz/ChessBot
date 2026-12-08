@@ -1144,11 +1144,12 @@ html, body {
   color: var(--text);
   font: inherit;
   font-variant-numeric: tabular-nums;
-  padding: 1px 6px;
+  /* No side padding, so the digits end on the same right edge as the plain zeros above and below. */
+  padding: 0;
   border-radius: var(--radius-sm);
   cursor: pointer;
   text-decoration: underline dotted rgba(255, 255, 255, 0.35);
-  text-underline-offset: 3px;
+  text-underline-offset: 4px;
 }
 
 .chart-hint {
@@ -1372,6 +1373,7 @@ html, body {
 /* Breakdown Table */
 .breakdown-table {
   width: 100%;
+  table-layout: fixed;
   border-collapse: collapse;
   font-size: var(--fs-label);
   line-height: var(--lh-label);
@@ -1386,6 +1388,7 @@ html, body {
 }
 
 .breakdown-table td {
+  vertical-align: middle;
   padding: 6px var(--s-2);
   border-bottom: 1px solid var(--border-subtle);
 }
@@ -1400,17 +1403,22 @@ html, body {
 .breakdown-table td:last-child { padding-right: 0; }
 
 .breakdown-table tr:last-child td {
-  border-bottom: none;
+  /* Transparent, not none, so the last row keeps the same height as the others. */
+  border-bottom-color: transparent;
 }
 
 .breakdown-table .num {
+  width: 72px;
   text-align: right;
-  font-family: var(--font-mono);
+  /* Same face as the grade name, so the counts share its baseline; tabular figures keep the digits in columns. */
+  font-variant-numeric: tabular-nums;
   font-weight: 600;
 }
 
+.breakdown-table .num.is-zero { color: var(--text-muted); font-weight: 500; }
+
 .table-class-cell {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: var(--s-2);
 }
@@ -1442,30 +1450,38 @@ html, body {
 
 /* Move List Tab */
 .move-list {
+  /* One grid for the whole list: number column, then two equal move columns.
+     Each move column is SAN text, then a 20px grade icon, so every icon sits at the same x on every row. */
+  --move-num-w: 40px;
+  --san-ch: 5;
   display: flex;
   flex-direction: column;
-  gap: 2px;
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  font-variant-numeric: tabular-nums;
 }
 
 .move-row {
   display: grid;
-  grid-template-columns: 36px 1fr 1fr;
+  grid-template-columns: var(--move-num-w) minmax(0, 1fr) minmax(0, 1fr);
   align-items: center;
   gap: var(--s-1);
 }
 
 .move-num {
   color: var(--text-muted);
-  font-size: 12px;
-  padding-left: 6px;
+  font-size: var(--fs-caption);
+  text-align: right;
+  padding-right: var(--s-2);
 }
 
 .move-cell {
-  display: flex;
+  display: grid;
+  grid-template-columns: calc(var(--san-ch) * 1ch) 20px;
+  column-gap: var(--s-2);
+  justify-content: start;
   align-items: center;
-  justify-content: space-between;
   /* 5px, not a scale step: 20px line + 10px + 2px border makes the 32px row height. */
   padding: 5px var(--s-2);
   border-radius: var(--radius-sm);
@@ -1473,7 +1489,9 @@ html, body {
   background: transparent;
   color: var(--text);
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  white-space: nowrap;
   cursor: pointer;
   text-align: left;
 }
@@ -1488,12 +1506,10 @@ html, body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
   color: #11100e;
-  margin-left: 6px;
-  flex-shrink: 0;
 }
 
 /* A quick-pass grade that a deeper check may still change. */
@@ -1985,19 +2001,22 @@ a.btn {
 /* Computer comments under mistakes in the move list */
 .move-filler {
   color: var(--text-muted);
-  padding: 6px 9px;
-  font-size: 12px;
+  padding: 5px var(--s-2);
+  border: 1px solid transparent;
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
 }
 
 .move-comment {
-  margin: 2px 0 6px 40px;
-  padding: 6px 9px;
+  /* Indented to the move columns, so the box starts where the move cells start. */
+  margin: var(--s-1) 0 var(--s-2) calc(var(--move-num-w) + var(--s-1));
+  padding: var(--s-2) var(--s-3);
   border: 1px solid var(--border);
   background: rgba(255, 255, 255, 0.025);
   border-radius: var(--radius-sm);
   font-family: var(--font-sans);
-  font-size: 12px;
-  line-height: 1.5;
+  font-size: var(--fs-caption);
+  line-height: var(--lh-label);
   color: var(--text-secondary);
 }
 
@@ -2215,7 +2234,7 @@ a.btn {
   .opening-study > summary:hover { color: #ffffff; }
   .opening-choice:hover:not(:disabled) { background: var(--surface-hover); border-color: var(--border-strong); }
   .chart-tabs button:hover:not(:disabled):not(.active) { color: var(--text); background: rgba(255, 255, 255, 0.06); }
-  .count-jump:hover:not(:disabled) { background: var(--surface-hover); }
+  .count-jump:hover:not(:disabled) { color: #ffffff; text-decoration-color: rgba(255, 255, 255, 0.8); }
   .move-cell:hover:not(:disabled):not(.active) { background: rgba(255, 255, 255, 0.06); }
   .recent-item:hover:not(:disabled) { border-color: var(--accent); background: var(--surface); }
   .theme-chip:hover:not(:disabled):not(.active),
@@ -2227,7 +2246,7 @@ a.btn {
 .opening-study > summary:active { color: var(--text-secondary); }
 .opening-choice:active:not(:disabled) { background: var(--surface-2); }
 .chart-tabs button:active:not(:disabled):not(.active) { background: rgba(255, 255, 255, 0.1); }
-.count-jump:active:not(:disabled) { background: rgba(255, 255, 255, 0.12); }
+.count-jump:active:not(:disabled) { color: var(--text-secondary); }
 .move-cell:active:not(:disabled):not(.active) { background: rgba(255, 255, 255, 0.1); }
 .recent-item:active:not(:disabled) { background: var(--surface-2); }
 
