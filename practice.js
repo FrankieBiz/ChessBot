@@ -1,7 +1,7 @@
 // The Practice page: today's spaced review of saved mistakes, theme practice, and the weakness report.
 import { COLOR, INPUT_EVENT_TYPE } from "./vendor/cm-chessboard/src/Chessboard.js";
 import { MARKER_TYPE } from "./vendor/cm-chessboard/src/extensions/markers/Markers.js";
-import { createBoard, requestPromotion } from "./board-setup.js";
+import { createBoard, requestPromotion, setPieceSet } from "./board-setup.js";
 import { compareRootMoves } from "./analysis.js";
 import { StockfishEngine } from "./engine.js";
 import { drillHint, drillPrompt, drillRejection, drillSuccess, judgeDrillAttempt } from "./drills.js";
@@ -19,7 +19,7 @@ const area = extension?.storage?.local ?? webStorageArea(globalThis.localStorage
 const ARROW_BEST = { class: "arrow-best" };
 const MAX_DAILY_CAP = 200;
 const PHASE_LABELS = { opening: "Opening", middlegame: "Middlegame", endgame: "Endgame" };
-const BOARD_THEMES = ["emerald", "slate", "walnut"];
+const BOARD_THEMES = ["tournament", "emerald", "slate", "walnut"];
 
 // `?today=YYYY-MM-DD` runs a later day's session, for checking the schedule in a browser.
 const requestedToday = new URLSearchParams(location.search).get("today");
@@ -72,6 +72,12 @@ const state = {
   lineTimer: null,
 };
 
+// The saved piece set has to be known before the board is drawn.
+try {
+  setPieceSet((await area.get("pieceSet")).pieceSet);
+} catch {
+  // Keep the default set.
+}
 const board = createBoard(dom.board);
 const userColor = (puzzle) => (puzzle.color === "b" ? COLOR.black : COLOR.white);
 let engine = null;
@@ -134,7 +140,7 @@ function stopLine() {
 function startSession({ filter = null, label = "" } = {}) {
   stopLine();
   state.mode = filter ? "theme" : "daily";
-  dom.sessionBadge.textContent = filter ? `PRACTICE · ${label.toUpperCase()}` : "DAILY REVIEW";
+  dom.sessionBadge.textContent = filter ? `Practice · ${label}` : "Daily review";
   state.queue = startQueue(buildSession(playable(), { today, cap: dailyCap(), filter }));
   state.solvedFirstTry = 0;
   state.skipped = 0;

@@ -8,16 +8,41 @@ import {
 } from "./vendor/cm-chessboard/src/extensions/promotion-dialog/PromotionDialog.js";
 import { promotionChoices } from "./variation.js";
 
+/**
+ * The piece sets a board can use. "staunton" is the default: the classic tournament design with a
+ * weighted base, round-top king with a cross, a mitred bishop and a knight with a mane. It is the
+ * Cburnett set from Wikimedia Commons, shipped with cm-chessboard as standard.svg (CC BY-SA 3.0).
+ * "staunty" is the earlier cartoon set (CC BY-NC-SA 4.0), kept as an option.
+ */
+export const PIECE_SETS = {
+  staunton: "pieces/standard.svg",
+  staunty: "pieces/staunty.svg",
+};
+export const DEFAULT_PIECE_SET = "staunton";
+
+/** A saved or unknown name falls back to the default set. */
+export function normalizePieceSet(name) {
+  return Object.hasOwn(PIECE_SETS, name) ? name : DEFAULT_PIECE_SET;
+}
+
+let activePieceSet = DEFAULT_PIECE_SET;
+export function setPieceSet(name) {
+  activePieceSet = normalizePieceSet(name);
+  return activePieceSet;
+}
+
 /** A board with ChessBot's pieces, arrows, markers, and promotion picker. */
 export function createBoard(element, { orientation = "w", position = FEN.start, coordinates = true } = {}) {
   return new Chessboard(element, {
     position,
     orientation: orientation === "b" ? COLOR.black : COLOR.white,
     assetsUrl: "./vendor/cm-chessboard/assets/",
+    // Not cached, so the piece set can change while the page is open.
+    assetsCache: false,
     style: {
       cssClass: "default",
       showCoordinates: coordinates,
-      pieces: { file: "pieces/staunty.svg" },
+      pieces: { file: PIECE_SETS[activePieceSet] },
       animationDuration: 180,
     },
     extensions: [{ class: Arrows }, { class: Markers }, { class: PromotionDialog }],

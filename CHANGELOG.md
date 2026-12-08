@@ -4,9 +4,24 @@ All notable changes to ChessBot are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+## [3.8.4] - 2026-12-07
+
 ### Changed
 
 - The extension is now named **Chess.com Free Game Review** for the next release, matching the Firefox Add-ons listing. The project, in-app ChessBot branding, and the on-page **ChessBot Review** button keep the ChessBot name.
+- **The board now uses the Tournament theme and the Staunton piece set by default.** The Tournament board is a cream and muted-olive pair with a thin dark frame, and the Staunton pieces are the classic tournament design. The earlier green board is still available as Emerald, and the earlier cartoon pieces as Staunty. A theme or piece set you already saved keeps working, and Settings now has a Pieces choice beside Board Theme.
+- **Move grades have new icons.** Each grade has its own round badge and glyph (Brilliant, Great, Best, Excellent, Good, Book, Inaccuracy, Mistake, Miss, Blunder), so grades stay distinguishable without colour. They appear on the board, in the coach card, the move list, the breakdown table and the key moments.
+- **The move list and the grade breakdown sit on one grid.** Move number, move text and grade icon line up in fixed columns, the icon stays next to its move, the two sides have equal widths, and the mistake and inaccuracy notes indent to the move column. The breakdown counts are right-aligned with tabular figures, on the same baseline as the grade names and with one row height.
+- **The top bar is flat, and the tabs use an underline.** The bar has a single border and lines up with the board and panel below it. The opening name is plain text beside the title, section labels are in sentence case, and the active tab (Review, Moves, Mistakes) is marked with an underline.
+- **Text is at least 12px everywhere, and spacing follows one 4px scale.** Surfaces are flat with one border style, one shadow for floating layers, and one set of corner radii. Board coordinates stay at 12px or larger on phone-sized boards.
+- **The app icon is a flat green knight** on a neutral square, without the glow and sparkle badge.
+- **The phone layout is recomposed.** The header is a brand row over one row of icon buttons, the depth label stays whole, and the chessboard keeps priority.
+- **The Practice board frame has equal insets** on every side.
+
+### Fixed
+
+- **Resizing a desktop review to a phone width no longer scrolls sideways.** The board and panel now shrink with the window instead of staying about 600px wide.
+- **Form fields in Settings and the PGN window show the 2px keyboard focus ring.** Hover, pressed and disabled states are now defined for the depth select, opening study, chart tabs, move counts, move cells, recent games and the theme and piece choices.
 
 ## [3.8.3] - 2026-12-05
 

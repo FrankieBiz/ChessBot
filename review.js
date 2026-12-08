@@ -1,7 +1,8 @@
+import { gradeIcon } from "./grade-icons.js";
 import { Chess, DEFAULT_POSITION } from "./vendor/chess.js/chess.js";
 import { COLOR, INPUT_EVENT_TYPE } from "./vendor/cm-chessboard/src/Chessboard.js";
 import { MARKER_TYPE } from "./vendor/cm-chessboard/src/extensions/markers/Markers.js";
-import { createBoard, requestPromotion } from "./board-setup.js";
+import { createBoard, requestPromotion, normalizePieceSet, setPieceSet } from "./board-setup.js";
 import {
   ACCURACY_MODEL_VERSION,
   CLASSIFICATIONS,
@@ -60,7 +61,7 @@ const ARROW_PLAYED_BAD = { class: "arrow-played-bad" };
 const ARROW_BRILLIANT = { class: "arrow-brilliant" };
 const ARROW_COACH_REPLY = { class: "arrow-coach-reply" };
 const ARROW_TACTIC = { class: "arrow-tactic" };
-const BOOK_CLASSIFICATION = { key: "book", label: "Book", symbol: "📖", color: "#bda181" };
+const BOOK_CLASSIFICATION = { key: "book", label: "Book", symbol: "📖", color: "#a88865" };
 const REVIEW_CLASSIFICATIONS = { ...CLASSIFICATIONS, book: BOOK_CLASSIFICATION };
 
 const CLASSIFICATION_ORDER = [
@@ -171,7 +172,8 @@ const state = {
   // The review chart: "advantage" or "times", and the drawn points for hover.
   chartMode: "advantage",
   chartPoints: null,
-  boardTheme: "emerald",
+  boardTheme: "tournament",
+  pieceSet: "staunton",
   isAnalyzing: false,
   analysisRunId: 0,
   soundEnabled: true,
@@ -417,6 +419,7 @@ const dom = {
   reportErrorLink: document.getElementById("reportErrorLink"),
   closeSettingsBtn: document.getElementById("closeSettingsBtn"),
   themeChips: Array.from(document.querySelectorAll(".theme-chip")),
+  pieceChips: Array.from(document.querySelectorAll(".piece-chip")),
   aiPresetSelect: document.getElementById("aiPresetSelect"),
   aiEndpointInput: document.getElementById("aiEndpointInput"),
   aiModelInput: document.getElementById("aiModelInput"),
@@ -437,11 +440,14 @@ const dom = {
   recentGamesList: document.getElementById("recentGamesList"),
 };
 
+const BOARD_THEMES = ["tournament", "emerald", "slate", "walnut"];
+const DEFAULT_BOARD_THEME = "tournament";
+
 function applyBoardTheme(themeName) {
-  const valid = ["emerald", "slate", "walnut"].includes(themeName) ? themeName : "emerald";
+  const valid = BOARD_THEMES.includes(themeName) ? themeName : DEFAULT_BOARD_THEME;
   state.boardTheme = valid;
   for (const element of [dom.boardThemeWrap, dom.linePreview]) {
-    element.classList.remove("theme-emerald", "theme-slate", "theme-walnut");
+    element.classList.remove(...BOARD_THEMES.map((name) => `theme-${name}`));
     element.classList.add(`theme-${valid}`);
   }
   dom.themeChips.forEach((chip) => {
@@ -454,6 +460,31 @@ dom.themeChips.forEach((chip) => {
     applyBoardTheme(chip.dataset.theme);
     try {
       await extension.storage.local.set({ boardTheme: state.boardTheme });
+    } catch {
+      // Ignore outside extension
+    }
+  });
+});
+
+/** Switch the piece set. The board is rebuilt in place, so the current position and arrows are kept. */
+function applyPieceSet(name) {
+  state.pieceSet = setPieceSet(name);
+  dom.pieceChips.forEach((chip) => {
+    const on = chip.dataset.pieces === state.pieceSet;
+    chip.classList.toggle("active", on);
+    chip.setAttribute("aria-pressed", String(on));
+  });
+  if (!board) return;
+  initBoard(state.orientation);
+  if (state.positions.length) goToPly(state.currentPly, false);
+  else showPosition(state.shownFen || DEFAULT_POSITION, false);
+}
+
+dom.pieceChips.forEach((chip) => {
+  chip.addEventListener("click", async () => {
+    applyPieceSet(chip.dataset.pieces);
+    try {
+      await extension.storage.local.set({ pieceSet: state.pieceSet });
     } catch {
       // Ignore outside extension
     }
@@ -661,7 +692,7 @@ function updateSquareBadgeOverlay(ply) {
   const row = state.orientation === "w" ? 7 - rank : rank;
 
   const cls = displayClassification(rev);
-  el.textContent = cls.symbol;
+  el.replaceChildren(gradeIcon(cls.key));
   el.title = cls.label;
   el.style.background = cls.color;
   el.style.color = badgeTextColor(cls.color);
@@ -1704,7 +1735,7 @@ function renderCoachCard(ply) {
   dom.moveBadge.className = "class-badge";
   dom.moveBadge.style.background = cls.color;
   dom.moveBadge.style.color = badgeTextColor(cls.color);
-  dom.moveBadge.textContent = cls.symbol;
+  dom.moveBadge.replaceChildren(gradeIcon(cls.key, cls.label));
   dom.moveBadge.title = review.book ? `Book · Stockfish grade ${review.classification.label}` : cls.label;
   dom.moveHeadline.textContent = `${movePrefix} ${insight.title}`;
   dom.moveSubline.textContent = insight.text;
@@ -1894,7 +1925,8 @@ function renderKeyMoments() {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = `moment-pill ${m.cls.key}`;
-    btn.textContent = `${prefix}${m.san}${m.cls.symbol}`;
+    btn.textContent = `${prefix}${m.san}`;
+    btn.appendChild(gradeIcon(m.cls.key, m.cls.label));
     btn.title = `Jump to ${m.cls.label}`;
     btn.addEventListener("click", () => {
       if (state.drillActive) exitDrillMode();
@@ -2045,6 +2077,7 @@ function countCell(key, color, count, label) {
   const cell = document.createElement("td");
   cell.className = "num";
   if (!count) {
+    cell.classList.add("is-zero");
     cell.textContent = "0";
     return cell;
   }
@@ -2084,7 +2117,7 @@ function renderBreakdownTable(counts) {
     dot.className = "mini-dot";
     dot.style.background = cls.color;
     dot.style.color = badgeTextColor(cls.color);
-    dot.textContent = cls.symbol;
+    dot.appendChild(gradeIcon(cls.key));
 
     const nameSpan = document.createElement("span");
     nameSpan.textContent = cls.label;
@@ -2114,6 +2147,10 @@ function renderMoveList() {
     span.textContent = "…";
     return span;
   };
+
+  // One move-text column width for the whole list, so every grade icon sits at the same x.
+  const longestSan = Math.max(4, ...state.positions.slice(1).map((position) => position.move.san.length));
+  dom.moveList.style.setProperty("--san-ch", String(longestSan));
 
   // Two moves per row, as on a scoresheet. A comment ends its row, as in Lichess's analysis.
   let row = null;
@@ -2198,7 +2235,7 @@ function createMoveCell(ply) {
     badge.className = "move-cell-badge";
     badge.style.background = cls.color;
     badge.style.color = badgeTextColor(cls.color);
-    badge.textContent = cls.symbol;
+    badge.appendChild(gradeIcon(cls.key));
     badge.title = rev.provisional ? `${cls.label} · checking deeper` : cls.label;
     badge.setAttribute("aria-hidden", "true");
     btn.classList.toggle("is-provisional", Boolean(rev.provisional));
@@ -2284,7 +2321,7 @@ function renderEvalGraph() {
     frag.appendChild(createSvgEl("line", {
       x1: x, y1: 0, x2: x, y2: H, stroke: CHART.division, "stroke-width": 1, "stroke-dasharray": "3 3",
     }));
-    const label = createSvgEl("text", { x: Math.min(x + 4, W - 4), y: 11, fill: CHART.label, "font-size": 9.5,
+    const label = createSvgEl("text", { x: Math.min(x + 4, W - 4), y: 13, fill: CHART.label, "font-size": 13,
       "text-anchor": x + 60 > W ? "end" : "start", class: "chart-label" });
     label.textContent = phase;
     frag.appendChild(label);
@@ -2789,6 +2826,7 @@ dom.saveSettingsBtn.addEventListener("click", async () => {
       aiSettings: state.aiSettings,
       fallbackUsername,
       boardTheme: state.boardTheme,
+      pieceSet: state.pieceSet,
     });
     dom.settingsSavedMsg.textContent = "Saved locally.";
   } catch {
@@ -2803,6 +2841,7 @@ async function loadSavedSettings() {
       "fallbackUsername",
       "soundEnabled",
       "boardTheme",
+      "pieceSet",
     ]);
     if (stored.aiSettings) {
       state.aiSettings = migrateCoachSettings({ ...state.aiSettings, ...stored.aiSettings });
@@ -2813,6 +2852,7 @@ async function loadSavedSettings() {
     if (stored.boardTheme) {
       applyBoardTheme(stored.boardTheme);
     }
+    applyPieceSet(normalizePieceSet(stored.pieceSet));
     updateSoundIcon();
     dom.aiPresetSelect.value = state.aiSettings.preset || "openai";
     dom.aiEndpointInput.value = state.aiSettings.endpoint;
