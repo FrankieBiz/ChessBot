@@ -2487,3 +2487,13 @@ a.btn {
   .piece-chip:active,
   .opening-choice:active { transform: none; }
 }
+
+/* Narrow panels: one player per row, so a name never shrinks to an ellipsis beside the score. */
+@media (max-width: 600px) {
+  .accuracy-line { grid-template-columns: minmax(0, 1fr); gap: var(--s-2); }
+}
+
+/* The smallest phones: the rating gives way so the name and the score both stay readable. */
+@media (max-width: 360px) {
+  .player-strip .player-rating { display: none; }
+}
