@@ -12,7 +12,7 @@
   <link rel="stylesheet" href="./review.css" />
   <link rel="stylesheet" href="./practice.css" />
 </head>
-<body>
+<body class="page-practice">
   <header class="topbar">
     <div class="topbar-left">
       <img src="./icons/icon.svg" alt="" class="brand-icon" />
@@ -38,10 +38,12 @@
   <main class="studio">
     <section class="board-column">
       <div class="board-frame">
-        <div class="board-stage">
+        <div class="board-stage board-grid no-rail">
+          <ol id="rankCoords" class="board-coords coords-ranks" aria-hidden="true"></ol>
           <div id="boardThemeWrap" class="board-container-wrap theme-tournament is-idle">
             <div id="board" class="chessboard-mount"></div>
           </div>
+          <ol id="fileCoords" class="board-coords coords-files" aria-hidden="true"></ol>
         </div>
       </div>
     </section>

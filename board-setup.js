@@ -39,6 +39,24 @@ export function markPlayedMove(board, from, to) {
   board.addMarker(PLAYED_TO, to);
 }
 
+/**
+ * Coordinates in the outer gutters: ranks down the left, files along the bottom, one label per square centre.
+ * Outside the playing field, a label never competes with a corner piece or a grade mark.
+ */
+export function renderCoordinates(ranksEl, filesEl, orientation = "w") {
+  if (!ranksEl || !filesEl) return;
+  const files = "abcdefgh".split("");
+  const ranks = ["8", "7", "6", "5", "4", "3", "2", "1"];
+  const black = orientation === "b";
+  const item = (text) => {
+    const li = document.createElement("li");
+    li.textContent = text;
+    return li;
+  };
+  ranksEl.replaceChildren(...(black ? ranks.toReversed() : ranks).map(item));
+  filesEl.replaceChildren(...(black ? files.toReversed() : files).map(item));
+}
+
 /** A saved or unknown name falls back to the default set. */
 export function normalizePieceSet(name) {
   return Object.hasOwn(PIECE_SETS, name) ? name : DEFAULT_PIECE_SET;
@@ -85,7 +103,7 @@ function keepFitted(board, element) {
 }
 
 /** A board with ChessBot's pieces, arrows, markers, and promotion picker. */
-export function createBoard(element, { orientation = "w", position = FEN.start, coordinates = true, animationDuration = 160 } = {}) {
+export function createBoard(element, { orientation = "w", position = FEN.start, coordinates = false, animationDuration = 160 } = {}) {
   const board = new Chessboard(element, {
     position,
     orientation: orientation === "b" ? COLOR.black : COLOR.white,

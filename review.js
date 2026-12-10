@@ -3,7 +3,7 @@ import { Chess, DEFAULT_POSITION } from "./vendor/chess.js/chess.js";
 import { COLOR, INPUT_EVENT_TYPE } from "./vendor/cm-chessboard/src/Chessboard.js";
 import { MARKER_TYPE } from "./vendor/cm-chessboard/src/extensions/markers/Markers.js";
 import {
-  clearPlayedMove, createBoard, markPlayedMove, normalizePieceSet, requestPromotion, setPieceSet,
+  clearPlayedMove, createBoard, markPlayedMove, normalizePieceSet, renderCoordinates, requestPromotion, setPieceSet,
 } from "./board-setup.js";
 import { evalScale, firstSentence, moveActions, openingInvitation, TRAINABLE_GRADES } from "./review-guide.js";
 import {
@@ -290,6 +290,8 @@ const dom = {
   evalBar: document.getElementById("evalBar"),
   evalFillWhite: document.getElementById("evalFillWhite"),
   evalScoreLabel: document.getElementById("evalScoreLabel"),
+  rankCoords: document.getElementById("rankCoords"),
+  fileCoords: document.getElementById("fileCoords"),
   boardThemeWrap: document.getElementById("boardThemeWrap"),
   boardEl: document.getElementById("board"),
   squareBadgeOverlay: document.getElementById("squareBadgeOverlay"),
@@ -512,6 +514,9 @@ dom.pieceChips.forEach((chip) => {
 function updateSoundIcon() {
   dom.soundOnIcon.classList.toggle("hidden", !state.soundEnabled);
   dom.soundOffIcon.classList.toggle("hidden", state.soundEnabled);
+  dom.soundToggleBtn.setAttribute("aria-pressed", String(state.soundEnabled));
+  const item = document.getElementById("moreSoundItem");
+  if (item) item.textContent = `Move sounds: ${state.soundEnabled ? "on" : "off"}`;
 }
 
 function updatePlayIcon(isPlaying) {
@@ -557,6 +562,7 @@ function switchTab(tabName) {
     const active = key === tabName;
     btn.classList.toggle("active", active);
     btn.setAttribute("aria-selected", String(active));
+    btn.tabIndex = active ? 0 : -1;
     panel.classList.toggle("hidden", !active);
   }
 
@@ -578,6 +584,95 @@ document.addEventListener("visibilitychange", () => {
 dom.tabReviewBtn.addEventListener("click", () => switchTab("review"));
 dom.tabMovesBtn.addEventListener("click", () => switchTab("moves"));
 dom.tabDrillsBtn.addEventListener("click", () => switchTab("drills"));
+
+// Arrow keys, Home and End move between the tabs, as in any tab list; they never step through the game here.
+dom.tabReviewBtn.parentElement.addEventListener("keydown", (event) => {
+  const tabs = [[dom.tabReviewBtn, "review"], [dom.tabMovesBtn, "moves"], [dom.tabDrillsBtn, "drills"]];
+  const index = tabs.findIndex(([button]) => button === document.activeElement);
+  if (index < 0) return;
+  const next = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: tabs.length - 1 }[event.key];
+  if (next === undefined) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const [button, name] = tabs[(next + tabs.length) % tabs.length];
+  switchTab(name);
+  button.focus();
+});
+
+// ── Disclosure menus: More in the phone header, Board options under the phone board ────────────────
+// Each item stands in for a control the phone layout hides. Escape, an outside press or a choice closes the
+// menu and returns focus to its button; a dialog opened from it returns focus there when it closes.
+const menuClosers = [];
+let dialogReturn = null;
+
+function rememberFocus() {
+  const active = document.activeElement;
+  dialogReturn = active && active !== document.body ? active : null;
+}
+
+function restoreFocus() {
+  const target = dialogReturn;
+  dialogReturn = null;
+  if (target?.isConnected && target.offsetParent !== null) target.focus({ preventScroll: true });
+}
+
+function setupMenu(button, panel, onOpen = () => {}) {
+  if (!button || !panel) return;
+  const items = () => [...panel.querySelectorAll("select, button:not(:disabled)")];
+  const close = (restore = true) => {
+    if (panel.classList.contains("hidden")) return;
+    panel.classList.add("hidden");
+    button.setAttribute("aria-expanded", "false");
+    if (restore) button.focus({ preventScroll: true });
+  };
+  const open = () => {
+    for (const closer of menuClosers) closer(false);
+    onOpen();
+    for (const item of panel.querySelectorAll("[data-proxy]")) {
+      item.disabled = Boolean(document.getElementById(item.dataset.proxy)?.disabled);
+    }
+    panel.classList.remove("hidden");
+    button.setAttribute("aria-expanded", "true");
+    items()[0]?.focus({ preventScroll: true });
+  };
+  menuClosers.push(close);
+  button.addEventListener("click", () => (panel.classList.contains("hidden") ? open() : close()));
+  panel.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      event.stopPropagation();
+      close();
+      return;
+    }
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    if (event.target.tagName === "SELECT") return;
+    event.preventDefault();
+    event.stopPropagation();
+    const list = items();
+    const index = list.indexOf(document.activeElement);
+    list[(index + (event.key === "ArrowDown" ? 1 : -1) + list.length) % list.length]?.focus();
+  });
+  panel.addEventListener("click", (event) => {
+    const item = event.target.closest("[data-proxy]");
+    if (!item) return;
+    close(false);
+    button.focus({ preventScroll: true });
+    document.getElementById(item.dataset.proxy)?.click();
+  });
+  document.addEventListener("pointerdown", (event) => {
+    if (!panel.contains(event.target) && !button.contains(event.target)) close(false);
+  });
+}
+
+const moreDepthSelect = document.getElementById("moreDepthSelect");
+setupMenu(document.getElementById("moreBtn"), document.getElementById("moreMenu"), () => {
+  moreDepthSelect.value = dom.depthSelect.value;
+  moreDepthSelect.disabled = dom.depthSelect.disabled;
+});
+moreDepthSelect?.addEventListener("change", () => {
+  dom.depthSelect.value = moreDepthSelect.value;
+  dom.depthSelect.dispatchEvent(new Event("change"));
+});
+setupMenu(document.getElementById("boardMenuBtn"), document.getElementById("boardMenu"));
 
 function parseUci(uci) {
   if (!uci || uci.length < 4) return null;
@@ -669,6 +764,7 @@ function initBoard(orientation = "w") {
 
   state.orientation = orientation;
   board = createBoard(dom.boardEl, { orientation });
+  renderCoordinates(dom.rankCoords, dom.fileCoords, orientation);
   enableBoardInput();
 }
 
@@ -1536,23 +1632,18 @@ dom.guidedNextBtn.addEventListener("click", () => {
 });
 
 function updateEvalBarFromData(evalData) {
-  // The bar, chart, grades, and accuracy share the Lichess win-probability curve. The tooltip keeps
+  // The rail, chart, grades, and accuracy share the Lichess win-probability curve. The title keeps
   // Stockfish's WDL estimate, which is a different calibration.
-  const winWhite = evalData?.eval ? evalToWinWhite(evalData.eval) : 50;
-  const label = evalData ? formatEval(evalData.eval) : "0.0";
-
+  const scale = evalScale(evalData);
   dom.evalBar.classList.toggle("flipped", state.orientation === "b");
-  dom.evalFillWhite.style.height = `${Math.max(4, Math.min(96, winWhite))}%`;
-  dom.evalScoreLabel.textContent = evalData?.checkmate ? "#" : label;
+  dom.evalBar.classList.toggle("is-unknown", !scale.known);
+  dom.evalFillWhite.style.transform = `scaleY(${(scale.whitePct / 100).toFixed(4)})`;
+  dom.evalScoreLabel.textContent = scale.label;
+  dom.evalBar.setAttribute("aria-label", `Evaluation: ${scale.description}`);
   const wdl = evalData?.wdl;
   dom.evalBar.title = wdl
     ? `White · win ${wdl.win / 10}% · draw ${wdl.draw / 10}% · loss ${wdl.loss / 10}%`
-    : "White win probability on the Lichess curve";
-
-  const whiteAdvantage = winWhite >= 50;
-  const whiteAtBottom = state.orientation === "w";
-  const placeAtTop = (whiteAdvantage && !whiteAtBottom) || (!whiteAdvantage && whiteAtBottom);
-  dom.evalScoreLabel.classList.toggle("top-dark", placeAtTop);
+    : scale.known ? "White's expected score on the Lichess curve" : "Not evaluated yet";
 }
 
 function updateEvalBar(ply) {
@@ -2945,15 +3036,18 @@ async function explainCurrentMoveWithAi() {
 dom.explainMistakeBtn.addEventListener("click", explainCurrentMoveWithAi);
 
 function openSettingsDrawer() {
+  rememberFocus();
   dom.settingsBackdrop.classList.remove("hidden");
   dom.reportProblemLink.href = reportUrl();
   dom.settingsDrawer.classList.remove("hidden");
   dom.settingsSavedMsg.textContent = "";
+  dom.closeSettingsBtn.focus({ preventScroll: true });
 }
 
 function closeSettingsDrawer() {
   dom.settingsBackdrop.classList.add("hidden");
   dom.settingsDrawer.classList.add("hidden");
+  restoreFocus();
 }
 
 dom.settingsBtn.addEventListener("click", openSettingsDrawer);
@@ -3047,9 +3141,11 @@ dom.soundToggleBtn.addEventListener("click", async () => {
 });
 
 async function openPgnModal() {
+  if (dom.pgnModalBackdrop.classList.contains("hidden")) rememberFocus();
   dom.pgnErrorBanner.classList.add("hidden");
   dom.pgnErrorBanner.textContent = "";
   dom.pgnModalBackdrop.classList.remove("hidden");
+  dom.pgnTextarea.focus({ preventScroll: true });
   try {
     const stored = await extension.storage.local.get("recentGames");
     const recent = Array.isArray(stored.recentGames) ? stored.recentGames : [];
@@ -3088,6 +3184,7 @@ async function openPgnModal() {
 
 function closePgnModal() {
   dom.pgnModalBackdrop.classList.add("hidden");
+  restoreFocus();
 }
 
 dom.pastePgnBtn.addEventListener("click", openPgnModal);
@@ -3172,7 +3269,8 @@ dom.navLastBtn.addEventListener("click", () => {
 dom.flipBoardBtn.addEventListener("click", () => {
   if (!board) return;
   state.orientation = state.orientation === "w" ? "b" : "w";
-  board.setOrientation(state.orientation === "b" ? COLOR.black : COLOR.white, true);
+  board.setOrientation(state.orientation === "b" ? COLOR.black : COLOR.white, !reducedMotion());
+  renderCoordinates(dom.rankCoords, dom.fileCoords, state.orientation);
   renderPlayerStrips();
   updateEvalBar(state.currentPly);
   updateSquareBadgeOverlay(state.currentPly);
@@ -3582,12 +3680,14 @@ dom.boardThemeWrap.addEventListener("wheel", (event) => {
 
 // ── Shortcut sheet (?) ────────────────────────────────────────────────────────────────────────────
 function openShortcuts() {
+  rememberFocus();
   dom.shortcutsBackdrop.classList.remove("hidden");
   dom.closeShortcutsBtn.focus();
 }
 
 function closeShortcuts() {
   dom.shortcutsBackdrop.classList.add("hidden");
+  restoreFocus();
 }
 
 dom.shortcutsBtn.addEventListener("click", openShortcuts);

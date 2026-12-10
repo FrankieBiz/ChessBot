@@ -1,7 +1,7 @@
 // The Practice page: today's spaced review of saved mistakes, theme practice, and the weakness report.
 import { COLOR, FEN, INPUT_EVENT_TYPE } from "./vendor/cm-chessboard/src/Chessboard.js";
 import { MARKER_TYPE } from "./vendor/cm-chessboard/src/extensions/markers/Markers.js";
-import { clearPlayedMove, createBoard, markPlayedMove, requestPromotion, setPieceSet } from "./board-setup.js";
+import { clearPlayedMove, createBoard, markPlayedMove, renderCoordinates, requestPromotion, setPieceSet } from "./board-setup.js";
 import { compareRootMoves } from "./analysis.js";
 import { StockfishEngine } from "./engine.js";
 import { drillHint, drillPrompt, drillRejection, drillSuccess, judgeDrillAttempt } from "./drills.js";
@@ -81,6 +81,8 @@ try {
 }
 // Empty until a puzzle loads: a starting position would read as a task to solve.
 const board = createBoard(dom.board, { position: FEN.empty });
+const showCoordinates = (orientation) => renderCoordinates(byId("rankCoords"), byId("fileCoords"), orientation);
+showCoordinates("w");
 const userColor = (puzzle) => (puzzle.color === "b" ? COLOR.black : COLOR.white);
 let engine = null;
 let engineFailed = false;
@@ -174,6 +176,7 @@ function loadCurrentPuzzle() {
   dom.themeWrap.classList.remove("is-idle");
 
   board.setOrientation(userColor(puzzle), false);
+  showCoordinates(puzzle.color === "b" ? "b" : "w");
   board.setPosition(puzzle.fen, false);
   board.removeArrows();
   board.removeMarkers(MARKER_TYPE.circle);

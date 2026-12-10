@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="./vendor/cm-chessboard/assets/extensions/promotion-dialog/promotion-dialog.css" />
   <link rel="stylesheet" href="./review.css" />
 </head>
-<body>
+<body class="page-review">
   <header class="topbar">
     <div class="topbar-left">
       <img src="./icons/icon.svg" alt="" class="brand-icon" />
@@ -56,6 +56,29 @@
         <svg id="soundOffIcon" class="ico hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
       </button>
 
+      <div class="menu-anchor phone-only">
+        <button id="moreBtn" class="btn btn-secondary" type="button" aria-expanded="false" aria-controls="moreMenu">
+          <span>More</span>
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+        <div id="moreMenu" class="menu-panel hidden" aria-label="More">
+          <label class="menu-field" for="moreDepthSelect">
+            <span>Depth</span>
+            <select id="moreDepthSelect">
+              <option value="12">12 (Fast)</option>
+              <option value="14">14</option>
+              <option value="16" selected>16 (Balanced)</option>
+              <option value="18">18 (Deep)</option>
+              <option value="20">20 (Maximum)</option>
+            </select>
+          </label>
+          <button type="button" class="menu-item" data-proxy="reanalyzeBtn">Re-analyze</button>
+          <button type="button" class="menu-item" data-proxy="pastePgnBtn">Load PGN</button>
+          <button type="button" class="menu-item" data-proxy="soundToggleBtn" id="moreSoundItem">Move sounds: on</button>
+          <button type="button" class="menu-item" data-proxy="settingsBtn">Settings</button>
+        </div>
+      </div>
+
       <button id="settingsBtn" class="btn btn-icon" type="button" title="Settings & AI Coach" aria-label="Settings">
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
       </button>
@@ -90,17 +113,19 @@
           </div>
         </div>
 
-        <div class="board-stage">
-          <div class="eval-bar" id="evalBar" aria-label="Engine evaluation">
-            <div class="eval-fill-white" id="evalFillWhite" style="height: 50%"></div>
-            <span class="eval-score-label" id="evalScoreLabel">0.0</span>
+        <div class="board-stage board-grid">
+          <!-- White's share on the review's win-probability curve, flat and aligned to the first and last ranks. -->
+          <div class="eval-bar is-unknown" id="evalBar" role="img" aria-label="Evaluation: not evaluated yet">
+            <div class="eval-fill-white" id="evalFillWhite"></div>
+            <span class="eval-mid" aria-hidden="true"></span>
           </div>
-
+          <ol id="rankCoords" class="board-coords coords-ranks" aria-hidden="true"></ol>
           <div id="boardThemeWrap" class="board-container-wrap theme-tournament">
             <div id="board" class="chessboard-mount"></div>
             <div id="squareBadgeOverlay" class="square-badge hidden" aria-hidden="true"></div>
             <svg id="shapeLayer" class="shape-layer" viewBox="0 0 8 8" aria-hidden="true"></svg>
           </div>
+          <ol id="fileCoords" class="board-coords coords-files" aria-hidden="true"></ol>
         </div>
 
         <div class="player-strip" id="bottomPlayerStrip">
@@ -108,6 +133,10 @@
             <span class="player-swatch" id="bottomPlayerSwatch"></span>
             <span class="player-name" id="bottomPlayerName">You</span>
             <span class="player-rating" id="bottomPlayerRating"></span>
+            <span class="eval-readout" title="Stockfish's evaluation, from White's side">
+              <span class="eval-readout-side">White</span>
+              <span id="evalScoreLabel" class="eval-readout-value">—</span>
+            </span>
           </div>
           <div class="captured-strip">
             <span id="bottomCapturedPieces" class="captured-pieces"></span>
@@ -159,6 +188,18 @@
         <button id="flipBoardBtn" class="btn btn-nav" type="button" title="Flip Board (F)" aria-label="Flip board">
           <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
         </button>
+        <div class="menu-anchor phone-only board-menu-anchor">
+          <button id="boardMenuBtn" class="btn btn-nav" type="button" aria-expanded="false" aria-controls="boardMenu" aria-label="Board options">
+            <svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
+          </button>
+          <div id="boardMenu" class="menu-panel menu-panel-up hidden" aria-label="Board options">
+            <button type="button" class="menu-item" data-proxy="navFirstBtn">First move</button>
+            <button type="button" class="menu-item" data-proxy="navLastBtn">Last move</button>
+            <button type="button" class="menu-item" data-proxy="navPlayBtn">Play through the game</button>
+            <button type="button" class="menu-item" data-proxy="flipBoardBtn">Flip board</button>
+            <button type="button" class="menu-item" data-proxy="threatBtn">Show threat</button>
+          </div>
+        </div>
         <button id="threatBtn" class="btn btn-nav" type="button" title="Show threat (X)" aria-label="Show threat" aria-pressed="false">
           <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><line x1="12" y1="1" x2="12" y2="4"/><line x1="12" y1="20" x2="12" y2="23"/><line x1="1" y1="12" x2="4" y2="12"/><line x1="20" y1="12" x2="23" y2="12"/></svg>
         </button>
@@ -177,19 +218,19 @@
     <!-- Right Column: Unified Studio Inspector -->
     <aside class="inspector">
       <nav class="sidebar-tabs" role="tablist">
-        <button id="tabReviewBtn" class="tab-btn active" type="button" role="tab" aria-selected="true">
+        <button id="tabReviewBtn" class="tab-btn active" type="button" role="tab" aria-selected="true" aria-controls="panelReview">
           Review
         </button>
-        <button id="tabMovesBtn" class="tab-btn" type="button" role="tab" aria-selected="false">
+        <button id="tabMovesBtn" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panelMoves" tabindex="-1">
           Moves <span id="plyCounter" class="tab-count">0</span>
         </button>
-        <button id="tabDrillsBtn" class="tab-btn" type="button" role="tab" aria-selected="false">
+        <button id="tabDrillsBtn" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panelDrills" tabindex="-1">
           Mistakes <span id="drillCountBadge" class="tab-count hidden">0</span>
         </button>
       </nav>
 
       <!-- TAB 1: GUIDED REVIEW -->
-      <div id="panelReview" class="tab-panel">
+      <div id="panelReview" class="tab-panel" role="tabpanel" aria-labelledby="tabReviewBtn">
         <div class="inspector-scroll">
           <!-- The selected move: grade, one consequence, one primary action. Engine detail waits under Analysis details. -->
           <section id="coachCard" class="coach-card" aria-labelledby="moveHeadline">
@@ -385,7 +426,7 @@
       </div>
 
       <!-- TAB 2: FULL MOVE LIST -->
-      <div id="panelMoves" class="tab-panel hidden">
+      <div id="panelMoves" class="tab-panel hidden" role="tabpanel" aria-labelledby="tabMovesBtn">
         <div class="inspector-scroll">
           <div class="section-header">
             <h3>Algebraic Notation</h3>
@@ -400,7 +441,7 @@
       </div>
 
       <!-- TAB 3: RETRY YOUR MISTAKES DRILL TRAINER -->
-      <div id="panelDrills" class="tab-panel hidden">
+      <div id="panelDrills" class="tab-panel hidden" role="tabpanel" aria-labelledby="tabDrillsBtn">
         <div class="inspector-scroll drill-panel">
           <div class="drill-top-row">
             <span class="drill-badge">Mistake trainer</span>

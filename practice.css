@@ -91,10 +91,10 @@
   background: rgba(129, 182, 76, 0.14);
 }
 
-/* There is no eval bar on this page, so the board column is exactly a capped board plus its frame
-   (576px board, 16px padding and a 1px border on each side). The insets are equal on every side. */
+/* There is no eval rail on this page, so the board column is the rank gutter, a capped board and the frame
+   (16px gutter, 4px gap, 576px board, 16px padding and a 1px border on each side). */
 @media (min-width: 981px) {
   .studio {
-    grid-template-columns: minmax(0, calc(576px + 2 * (var(--s-4) + 1px))) minmax(0, 1fr);
+    grid-template-columns: minmax(0, calc(16px + var(--s-1) + 576px + 2 * (var(--s-4) + 1px))) minmax(0, 1fr);
   }
 }
