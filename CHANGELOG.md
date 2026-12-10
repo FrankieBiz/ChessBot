@@ -4,6 +4,26 @@ All notable changes to ChessBot are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed
+
+- **The review opens on the moment that mattered.** When the review finishes, the starting position invites you to your highest-priority confirmed mistake, miss or blunder (or your best move in a clean game), with Start from move 1 beside it. A PGN that belongs to nobody names the side instead of saying "you".
+- **Each move gets one explanation and one action.** The card leads with the move and its grade, then one verified consequence. A trainable error offers Retry move first and Show reply beside it. Lines, depth, confidence, Deep check and AI explain sit under Analysis details, and a grade that a deeper search may still change says Checking instead of pulsing.
+- **Arrows answer a question.** The game position no longer carries engine arrows. The played move shows as an amber wash on its origin and amber corner marks on its destination. Show reply draws one solid, dark-edged arrow on the position after the move; Show better move restores the position before it, labels it, draws Stockfish's move there and offers Back to game.
+- **The Tournament board has a cleaner finish.** Coordinates sit in outer left and bottom gutters aligned to the squares, the field has a single 1px charcoal edge, and the top light and piece shadow are gone. Saved themes and piece sets keep working.
+- **The evaluation bar is an 8px scale** aligned to the first and last ranks, with a midpoint tick, and the signed score has a fixed place beside the player name, from White's side. An unevaluated position shows a dash instead of 0.0.
+- **Phones get a playable first screen.** The game title, Practice and a More menu (depth, re-analysis, sound, settings) share one header row, Previous and Next sit right under the board at 44px with the rarer board commands in Board options, and tabs move with the arrow keys.
+- **Grades have two optical sizes.** Moves and the review card use the bare glyph, with routine grades in neutral ink, the solid badge is kept for the mark on the board, and 12px places use glyphs drawn on their own 12-unit grid. Excellent is now a double tick.
+- **Game accuracy is printed once per player**, on one baseline with a You marker, followed by the advantage chart and the grades that occur in the game (All grades on request). Reference scores, ACPL, decision quality and phase figures are under Scoring details.
+- **Moves read like a scoresheet.** Both sides of a move stay on one row, and the selected move's explanation opens under its pair.
+- **One interaction vocabulary.** Buttons press at 0.98, hover is one neutral step on pointer devices, motion is 120ms for feedback and 160ms for pieces, stepping quickly through moves settles at once, and reduced motion settles everything, the board included. An engine error shows Try again beside it.
+- The Chess.com Review button is flat, with one border and no glow.
+
+### Fixed
+
+- **The Practice board can no longer lose files and ranks on a phone.** A board measured at a larger size now scales to its frame and redraws at the real size immediately.
+- **An idle Practice page shows an empty board** with a Review a game action, instead of a starting position that looks like a puzzle.
+- The PGN window's checkbox uses the app's green, and dialog close buttons have a full-size target with hover, pressed and focus states.
+
 ## [3.8.5] - 2026-12-08
 
 ### Fixed
