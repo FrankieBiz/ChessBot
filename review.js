@@ -5,7 +5,7 @@ import { MARKER_TYPE } from "./vendor/cm-chessboard/src/extensions/markers/Marke
 import {
   clearPlayedMove, createBoard, markPlayedMove, normalizePieceSet, renderCoordinates, requestPromotion, setPieceSet,
 } from "./board-setup.js";
-import { evalScale, firstSentence, moveActions, openingInvitation, TRAINABLE_GRADES } from "./review-guide.js";
+import { evalScale, firstSentence, gradeTone, moveActions, openingInvitation } from "./review-guide.js";
 import {
   ACCURACY_MODEL_VERSION,
   CLASSIFICATIONS,
@@ -58,7 +58,6 @@ import { STOCKFISH_WORKER_PATH } from "./vendor/stockfish/engine-config.js";
 const extension = globalThis.browser ?? globalThis.chrome;
 const trainingArea = extension?.storage?.local ?? webStorageArea(globalThis.localStorage);
 const SVG_NS = "http://www.w3.org/2000/svg";
-const RING_CIRCUMFERENCE = 2 * Math.PI * 22;
 // Arrows drawn while a line plays or a variation is evaluated. The review's own answers use the shape layer.
 const ARROW_BEST = { class: "arrow-best" };
 const ARROW_COACH_REPLY = { class: "arrow-coach-reply" };
@@ -394,25 +393,23 @@ const dom = {
   gameResultTag: document.getElementById("gameResultTag"),
   accWhiteName: document.getElementById("accWhiteName"),
   accWhiteVal: document.getElementById("accWhiteVal"),
-  accWhiteRing: document.getElementById("accWhiteRing"),
+  accWhiteYou: document.getElementById("accWhiteYou"),
   accuracyRefWhite: document.getElementById("accuracyRefWhite"),
   acplWhiteVal: document.getElementById("acplWhiteVal"),
   qualityWhiteVal: document.getElementById("qualityWhiteVal"),
   worstWhiteVal: document.getElementById("worstWhiteVal"),
   accBlackName: document.getElementById("accBlackName"),
   accBlackVal: document.getElementById("accBlackVal"),
-  accBlackRing: document.getElementById("accBlackRing"),
+  accBlackYou: document.getElementById("accBlackYou"),
+  allGradesBtn: document.getElementById("allGradesBtn"),
   accuracyRefBlack: document.getElementById("accuracyRefBlack"),
   acplBlackVal: document.getElementById("acplBlackVal"),
   qualityBlackVal: document.getElementById("qualityBlackVal"),
   worstBlackVal: document.getElementById("worstBlackVal"),
   phaseStrip: document.getElementById("phaseStrip"),
   phaseOpeningVal: document.getElementById("phaseOpeningVal"),
-  phaseOpeningBar: document.getElementById("phaseOpeningBar"),
   phaseMiddleVal: document.getElementById("phaseMiddleVal"),
-  phaseMiddleBar: document.getElementById("phaseMiddleBar"),
   phaseEndVal: document.getElementById("phaseEndVal"),
-  phaseEndBar: document.getElementById("phaseEndBar"),
   scoredWhiteMoves: document.getElementById("scoredWhiteMoves"),
   scoredBlackMoves: document.getElementById("scoredBlackMoves"),
   performanceContext: document.getElementById("performanceContext"),
@@ -525,27 +522,23 @@ function updatePlayIcon(isPlaying) {
   dom.navPlayBtn.classList.toggle("playing", isPlaying);
 }
 
-function updateAccuracyRing(valEl, ringEl, value) {
+/** One game accuracy, to one decimal; a dash keeps its place while there is no score. */
+function setAccuracyValue(valEl, value) {
   if (value === null || value === undefined || Number.isNaN(value)) {
-    valEl.textContent = "--";
-    valEl.title = "Game accuracy (Chess.com-compatible CAPS2 calibration)";
-    ringEl.style.strokeDashoffset = String(RING_CIRCUMFERENCE);
+    valEl.textContent = "—";
+    valEl.classList.add("is-empty");
     return;
   }
-  const clamped = Math.max(0, Math.min(100, value));
-  valEl.textContent = `${clamped.toFixed(1)}%`;
-  valEl.title = `Game accuracy (Chess.com-compatible CAPS2 calibration) · ${clamped.toFixed(1)}%`;
-  const offset = RING_CIRCUMFERENCE * (1 - clamped / 100);
-  ringEl.style.strokeDashoffset = offset.toFixed(2);
+  valEl.textContent = Math.max(0, Math.min(100, value)).toFixed(1);
+  valEl.classList.remove("is-empty");
 }
 
 /** The Lichess-style number and, when supplied by the Chess.com API, Chess.com's own score. */
 function setAccuracyDetails(element, lichess, chesscom) {
   const parts = [];
-  if (Number.isFinite(lichess)) parts.push(`Lichess-style ${lichess.toFixed(1)}%`);
-  if (Number.isFinite(chesscom)) parts.push(`Chess.com ${chesscom.toFixed(1)}%`);
-  element.textContent = parts.join(" · ");
-  element.classList.toggle("hidden", parts.length === 0);
+  if (Number.isFinite(lichess)) parts.push(`Lichess-style ${lichess.toFixed(1)}`);
+  if (Number.isFinite(chesscom)) parts.push(`Chess.com ${chesscom.toFixed(1)}`);
+  element.textContent = parts.length ? parts.join(" · ") : "—";
   element.title = "Lichess-style game accuracy uses Lichess's volatility/harmonic blend. Chess.com is the Game Review score stored by Chess.com, when available.";
 }
 
@@ -1858,7 +1851,7 @@ function sideName(color) {
 /** The starting position: an invitation to the moment that mattered, with move 1 one click away. */
 function renderInvitationCard() {
   const meta = state.gameMeta;
-  dom.moveBadge.className = "class-badge badge-neutral";
+  dom.moveBadge.className = "grade-mark grade-mark-card is-empty";
   dom.moveBadge.replaceChildren();
   dom.moveGradeLabel.classList.add("hidden");
   dom.checkingLabel.classList.add("hidden");
@@ -1892,20 +1885,22 @@ function renderInvitationCard() {
   const cls = displayClassification(review);
   const owner = meta.sideKnown && invitation.color === meta.playedColor ? "Your" : `${sideName(invitation.color)}'s`;
   dom.moveHeadline.textContent = invitation.kind === "error" ? `${owner} turning point` : `${owner} best moment`;
-  dom.moveBadge.className = "class-badge";
-  dom.moveBadge.style.background = cls.color;
-  dom.moveBadge.style.color = badgeTextColor(cls.color);
-  dom.moveBadge.replaceChildren(gradeIcon(cls.key));
+  setCardGlyph(cls);
   const reason = firstSentence(moveInsight(ply).text);
   dom.moveSubline.textContent = `${moveTitle(ply)} · ${cls.label}. ${reason}`;
   renderActions([{ kind: "invite", label: `Review ${moveTitle(ply)}`, primary: true }, start]);
 }
 
+/** The card's grade: the bare 16px glyph in the grade's colour. The solid badge is kept for the board square. */
+function setCardGlyph(cls) {
+  dom.moveBadge.className = "grade-mark grade-mark-card";
+  dom.moveBadge.style.setProperty("--grade-color", cls.color);
+  dom.moveBadge.replaceChildren(gradeIcon(cls.key));
+}
+
 function renderCoachCard(ply) {
   dom.aiCoachOutput.classList.add("hidden");
   dom.moveBadge.title = "";
-  dom.moveBadge.style.background = "";
-  dom.moveBadge.style.color = "";
   renderCoachReply(ply);
   renderDeepCheck(ply);
 
@@ -1920,7 +1915,7 @@ function renderCoachCard(ply) {
   dom.moveHeadline.textContent = moveTitle(ply);
 
   if (!review) {
-    dom.moveBadge.className = "class-badge badge-neutral";
+    dom.moveBadge.className = "grade-mark grade-mark-card is-empty";
     dom.moveBadge.replaceChildren();
     dom.moveGradeLabel.classList.add("hidden");
     dom.checkingLabel.classList.remove("hidden");
@@ -1932,10 +1927,7 @@ function renderCoachCard(ply) {
 
   const cls = displayClassification(review);
   const insight = moveInsight(ply);
-  dom.moveBadge.className = "class-badge";
-  dom.moveBadge.style.background = cls.color;
-  dom.moveBadge.style.color = badgeTextColor(cls.color);
-  dom.moveBadge.replaceChildren(gradeIcon(cls.key));
+  setCardGlyph(cls);
   dom.moveGradeLabel.textContent = cls.label;
   dom.moveGradeLabel.style.setProperty("--grade-color", cls.color);
   dom.moveGradeLabel.classList.remove("hidden");
@@ -2188,7 +2180,7 @@ function renderKeyMoments() {
     btn.type = "button";
     btn.className = `moment-pill ${m.cls.key}`;
     btn.textContent = `${prefix}${m.san}`;
-    btn.appendChild(gradeIcon(m.cls.key, m.cls.label));
+    btn.appendChild(gradeIcon(m.cls.key, m.cls.label, { small: true }));
     btn.title = `Jump to ${m.cls.label}`;
     btn.addEventListener("click", () => {
       if (state.drillActive) exitDrillMode();
@@ -2199,14 +2191,8 @@ function renderKeyMoments() {
   dom.keyMomentsList.replaceChildren(frag);
 }
 
-function updatePhaseBar(valEl, barEl, score) {
-  if (score === null || score === undefined) {
-    valEl.textContent = "—";
-    barEl.style.width = "0%";
-    return;
-  }
-  valEl.textContent = `${score.toFixed(0)}%`;
-  barEl.style.width = `${Math.max(4, Math.min(100, score))}%`;
+function updatePhaseValue(valEl, score) {
+  valEl.textContent = score === null || score === undefined ? "—" : `${score.toFixed(0)}%`;
 }
 
 function setPerformanceLine(element, text) {
@@ -2291,13 +2277,16 @@ function updateScoreboard() {
   const whiteAcpl = computeACPL(whiteCpLosses);
   const blackAcpl = computeACPL(blackCpLosses);
 
-  updateAccuracyRing(dom.accWhiteVal, dom.accWhiteRing, whiteAcc);
-  updateAccuracyRing(dom.accBlackVal, dom.accBlackRing, blackAcc);
+  setAccuracyValue(dom.accWhiteVal, whiteAcc);
+  setAccuracyValue(dom.accBlackVal, blackAcc);
+  const you = state.gameMeta?.sideKnown ? state.gameMeta.playedColor : null;
+  dom.accWhiteYou.classList.toggle("hidden", you !== "w");
+  dom.accBlackYou.classList.toggle("hidden", you !== "b");
   const reference = state.gameMeta?.accuracies ?? state.gameMeta?.chesscomAccuracy;
   setAccuracyDetails(dom.accuracyRefWhite, whiteLichess, reference?.white);
   setAccuracyDetails(dom.accuracyRefBlack, blackLichess, reference?.black);
-  dom.acplWhiteVal.textContent = whiteAcpl !== null ? `${whiteAcpl} ACPL` : "-- ACPL";
-  dom.acplBlackVal.textContent = blackAcpl !== null ? `${blackAcpl} ACPL` : "-- ACPL";
+  dom.acplWhiteVal.textContent = whiteAcpl !== null ? String(whiteAcpl) : "—";
+  dom.acplBlackVal.textContent = blackAcpl !== null ? String(blackAcpl) : "—";
 
   for (const [color, qualityEl, peakEl, countEl, count] of [
     ["w", dom.qualityWhiteVal, dom.worstWhiteVal, dom.scoredWhiteMoves, whiteMoves.length],
@@ -2306,12 +2295,10 @@ function updateScoreboard() {
     const reviews = reviewsByColor[color];
     const uncertain = reviews.filter(({ searchConfidence }) => searchConfidence === "borderline").length;
     const checking = reviews.filter(({ provisional }) => provisional).length;
-    const scores = `${count} scored ${count === 1 ? "decision" : "decisions"}`;
-    countEl.textContent = `${scores}${uncertain ? ` · ${uncertain} uncertain ${uncertain === 1 ? "grade" : "grades"}` : ""}` +
-      `${checking ? ` · ${checking} being checked deeper` : ""}`;
+    countEl.textContent = `${count}${uncertain ? ` · ${uncertain} uncertain` : ""}${checking ? ` · ${checking} checking` : ""}`;
     const quality = computeDecisionQuality(reviews);
-    qualityEl.textContent = quality ? `Decision quality ${quality.score.toFixed(1)}` : "";
-    peakEl.textContent = quality ? `Biggest loss ${quality.biggestLoss.toFixed(0)} pts` : "";
+    qualityEl.textContent = quality ? quality.score.toFixed(1) : "—";
+    peakEl.textContent = quality ? `${quality.biggestLoss.toFixed(0)} pts` : "—";
   }
   renderBreakdownTable(counts);
 
@@ -2327,9 +2314,9 @@ function updateScoreboard() {
     const hasPhaseScores = [insights.opening, insights.middlegame, insights.endgame].some((score) => score !== null);
     dom.phaseStrip.classList.toggle("hidden", !hasPhaseScores);
     if (hasPhaseScores) {
-      updatePhaseBar(dom.phaseOpeningVal, dom.phaseOpeningBar, insights.opening);
-      updatePhaseBar(dom.phaseMiddleVal, dom.phaseMiddleBar, insights.middlegame);
-      updatePhaseBar(dom.phaseEndVal, dom.phaseEndBar, insights.endgame);
+      updatePhaseValue(dom.phaseOpeningVal, insights.opening);
+      updatePhaseValue(dom.phaseMiddleVal, insights.middlegame);
+      updatePhaseValue(dom.phaseEndVal, insights.endgame);
     }
   }
 }
@@ -2365,40 +2352,45 @@ function countCell(key, color, count, label) {
   return cell;
 }
 
+let showAllGrades = false;
+let lastGradeCounts = null;
+
+/** The grades this game has, or every grade on request. Before any grade arrives, every row keeps its place. */
 function renderBreakdownTable(counts) {
+  lastGradeCounts = counts;
+  const present = CLASSIFICATION_ORDER.filter((key) => counts.w[key] + counts.b[key] > 0);
+  const keys = showAllGrades || present.length === 0 ? CLASSIFICATION_ORDER : present;
+  dom.allGradesBtn.classList.toggle("hidden", present.length === 0 || present.length === CLASSIFICATION_ORDER.length);
+  dom.allGradesBtn.textContent = showAllGrades ? "Grades in this game" : "All grades";
+  dom.allGradesBtn.setAttribute("aria-pressed", String(showAllGrades));
   const frag = document.createDocumentFragment();
-  for (const key of CLASSIFICATION_ORDER) {
+  for (const key of keys) {
     const cls = REVIEW_CLASSIFICATIONS[key];
     const tr = document.createElement("tr");
 
     const tdLabel = document.createElement("td");
     const cellSpan = document.createElement("span");
     cellSpan.className = "table-class-cell";
-
-    const dot = document.createElement("span");
-    dot.className = "mini-dot";
-    dot.style.background = cls.color;
-    dot.style.color = badgeTextColor(cls.color);
-    dot.appendChild(gradeIcon(cls.key));
-
+    const glyph = document.createElement("span");
+    glyph.className = `grade-mark grade-tone-${gradeTone(key)}`;
+    glyph.style.setProperty("--grade-color", cls.color);
+    glyph.appendChild(gradeIcon(cls.key, "", { small: true }));
     const nameSpan = document.createElement("span");
     nameSpan.textContent = cls.label;
     if (key === "book") nameSpan.title = "Sound opening move in the bundled Lichess catalog";
-
-    cellSpan.appendChild(dot);
-    cellSpan.appendChild(nameSpan);
+    cellSpan.append(glyph, nameSpan);
     tdLabel.appendChild(cellSpan);
 
-    const tdWhite = countCell(key, "w", counts.w[key], cls.label);
-    const tdBlack = countCell(key, "b", counts.b[key], cls.label);
-
-    tr.appendChild(tdLabel);
-    tr.appendChild(tdWhite);
-    tr.appendChild(tdBlack);
+    tr.append(tdLabel, countCell(key, "w", counts.w[key], cls.label), countCell(key, "b", counts.b[key], cls.label));
     frag.appendChild(tr);
   }
   dom.breakdownBody.replaceChildren(frag);
 }
+
+dom.allGradesBtn.addEventListener("click", () => {
+  showAllGrades = !showAllGrades;
+  if (lastGradeCounts) renderBreakdownTable(lastGradeCounts);
+});
 
 function renderMoveList() {
   const frag = document.createDocumentFragment();
@@ -2407,14 +2399,15 @@ function renderMoveList() {
     const span = document.createElement("span");
     span.className = "move-filler";
     span.textContent = "…";
+    span.setAttribute("aria-hidden", "true");
     return span;
   };
 
-  // One move-text column width for the whole list, so every grade icon sits at the same x.
+  // One move-text column width for the whole list, so every grade glyph sits at the same x.
   const longestSan = Math.max(4, ...state.positions.slice(1).map((position) => position.move.san.length));
   dom.moveList.style.setProperty("--san-ch", String(longestSan));
 
-  // Two moves per row, as on a scoresheet. A comment ends its row, as in Lichess's analysis.
+  // A scoresheet: both sides of a move always share one row. The selected move's explanation opens under its pair.
   let row = null;
   for (let ply = 1; ply <= totalPlies; ply++) {
     const move = state.positions[ply].move;
@@ -2429,14 +2422,7 @@ function renderMoveList() {
       frag.appendChild(row);
     }
     row.appendChild(createMoveCell(ply));
-    const comment = moveListComment(ply);
-    if (comment) {
-      if (move.color === "w") row.appendChild(filler());
-      frag.appendChild(comment);
-      row = null;
-    } else if (move.color === "b") {
-      row = null;
-    }
+    if (move.color === "b") row = null;
   }
 
   if (previewButton && dom.moveList.contains(previewButton)) hideLinePreview();
@@ -2445,38 +2431,61 @@ function renderMoveList() {
   updateExportButtons();
 }
 
-/** "Mistake. g4 was best." with the evaluation change and Stockfish's line, under a graded error. */
-function moveListComment(ply) {
+/**
+ * The selected move's explanation, under its pair: the grade, one consequence, the evaluation change and, for an
+ * error, Stockfish's line. A short rule in the grade's colour sits over the side that moved.
+ */
+function moveExpansion(ply) {
   const review = state.moveReviews[ply];
-  if (!review || review.book) return null;
-  const grade = review.classification.key;
-  if (!mistakeComment(grade, review.bestSan)) return null;
+  const position = state.positions[ply];
+  if (!review || !position?.move) return null;
   const cls = displayClassification(review);
-  const comment = document.createElement("div");
-  comment.className = "move-comment";
-  comment.classList.toggle("is-provisional", Boolean(review.provisional));
-  comment.style.setProperty("--comment-color", cls.color);
+  const expansion = document.createElement("div");
+  expansion.className = `move-expansion side-${position.move.color}`;
+  expansion.classList.toggle("is-provisional", Boolean(review.provisional));
+  expansion.style.setProperty("--grade-color", cls.color);
+  expansion.setAttribute("aria-label", `${moveTitle(ply)} explained`);
 
-  const text = document.createElement("div");
+  const rule = document.createElement("span");
+  rule.className = "move-expansion-rule";
+  rule.setAttribute("aria-hidden", "true");
+  const body = document.createElement("div");
+  body.className = "move-expansion-body";
+
+  const text = document.createElement("p");
   const word = document.createElement("span");
-  word.className = "move-comment-grade";
-  word.textContent = `${cls.label}.`;
-  text.append(word, review.bestSan ? ` ${review.bestSan} was best.` : "");
+  word.className = "move-expansion-grade";
+  word.textContent = `${cls.label}${review.provisional ? " · checking" : ""}.`;
+  text.append(word, ` ${firstSentence(moveInsight(ply).text)}`);
   const swing = document.createElement("span");
-  swing.className = "move-comment-swing";
+  swing.className = "move-expansion-swing";
   swing.textContent = `${formatEval(state.evals[ply - 1]?.eval)} → ${formatEval(review.playedEval)}`;
   swing.title = "Evaluation before and after the move, from White's side";
-  text.append(swing);
-  comment.append(text);
+  text.append(" ", swing);
+  body.append(text);
 
-  const steps = lineSteps(state.positions[ply - 1].fen, state.evals[ply - 1]?.pv, 6);
-  if (steps.length) {
-    const line = document.createElement("div");
-    line.className = "line-moves";
-    renderLineMoves(line, `list-${ply}`, ply - 1, steps);
-    comment.append(line);
+  if (!review.book && mistakeComment(review.classification.key, review.bestSan)) {
+    const steps = lineSteps(state.positions[ply - 1].fen, state.evals[ply - 1]?.pv, 6);
+    if (steps.length) {
+      const line = document.createElement("div");
+      line.className = "line-moves";
+      renderLineMoves(line, `list-${ply}`, ply - 1, steps);
+      body.append(line);
+    }
   }
-  return comment;
+  expansion.append(rule, body);
+  return expansion;
+}
+
+function renderMoveExpansion(ply) {
+  const previous = dom.moveList.querySelector(".move-expansion");
+  if (previous) {
+    if (previewButton && previous.contains(previewButton)) hideLinePreview();
+    previous.remove();
+  }
+  const cell = dom.moveList.querySelector(`.move-cell[data-ply="${ply}"]`);
+  const expansion = cell ? moveExpansion(ply) : null;
+  if (expansion) cell.closest(".move-row").after(expansion);
 }
 
 function createMoveCell(ply) {
@@ -2491,18 +2500,21 @@ function createMoveCell(ply) {
   sanSpan.textContent = pos.move.san;
   btn.appendChild(sanSpan);
 
+  const moveName = `${pos.move.number}${pos.move.color === "w" ? "." : "..."} ${pos.move.san}`;
   if (rev) {
     const cls = displayClassification(rev);
-    const badge = document.createElement("span");
-    badge.className = "move-cell-badge";
-    badge.style.background = cls.color;
-    badge.style.color = badgeTextColor(cls.color);
-    badge.appendChild(gradeIcon(cls.key));
-    badge.title = rev.provisional ? `${cls.label} · checking deeper` : cls.label;
-    badge.setAttribute("aria-hidden", "true");
+    // The bare 16px glyph: routine grades in neutral ink, the rest in their grade colour.
+    const glyph = document.createElement("span");
+    glyph.className = `grade-mark grade-tone-${gradeTone(cls.key)}`;
+    glyph.style.setProperty("--grade-color", cls.color);
+    glyph.appendChild(gradeIcon(cls.key));
+    glyph.title = rev.provisional ? `${cls.label} · checking deeper` : cls.label;
+    glyph.setAttribute("aria-hidden", "true");
     btn.classList.toggle("is-provisional", Boolean(rev.provisional));
-    btn.setAttribute("aria-label", `${pos.move.san}, ${cls.label}${rev.provisional ? ", checking deeper" : ""}`);
-    btn.appendChild(badge);
+    btn.setAttribute("aria-label", `${moveName}, ${cls.label}${rev.provisional ? ", checking" : ""}`);
+    btn.appendChild(glyph);
+  } else {
+    btn.setAttribute("aria-label", moveName);
   }
 
   btn.addEventListener("click", () => {
@@ -2515,9 +2527,12 @@ function createMoveCell(ply) {
 
 function highlightActiveMoveInList(ply) {
   const cells = dom.moveList.querySelectorAll(".move-cell");
+  renderMoveExpansion(ply);
   cells.forEach((cell) => {
     const isActive = Number(cell.dataset.ply) === ply;
     cell.classList.toggle("active", isActive);
+    if (isActive) cell.setAttribute("aria-current", "true");
+    else cell.removeAttribute("aria-current");
     if (isActive && state.activeTab === "moves") {
       const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
       cell.scrollIntoView({ block: "nearest", behavior: reduceMotion ? "auto" : "smooth" });

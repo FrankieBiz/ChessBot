@@ -297,18 +297,26 @@
             </details>
           </section>
 
-          <details id="openingStudy" class="opening-study hidden">
-            <summary>Opening study <span id="openingStudyName"></span></summary>
-            <div class="opening-study-content">
-              <p id="openingDeparture"></p>
-              <button id="openingDepartureBtn" class="btn btn-sm btn-secondary hidden" type="button">Go to departure</button>
-              <div id="openingChoices" class="opening-choices"></div>
-              <p id="openingSample" class="opening-sample"></p>
+          <!-- Game accuracy, printed once per player on one baseline. -->
+          <section class="section-block accuracy-block" aria-labelledby="accuracyTitle">
+            <div class="section-header">
+              <h3 id="accuracyTitle" title="Game accuracy uses a Chess.com-compatible CAPS2 calibration.">Game accuracy</h3>
+              <span id="gameResultTag" class="result-tag"></span>
             </div>
-          </details>
+            <div class="accuracy-line">
+              <div class="accuracy-player">
+                <span class="accuracy-name"><span class="player-swatch white" aria-hidden="true"></span><span id="accWhiteName">White</span><span id="accWhiteYou" class="you-tag hidden">You</span></span>
+                <span id="accWhiteVal" class="accuracy-value" title="White game accuracy (Chess.com-compatible CAPS2 calibration)">—</span>
+              </div>
+              <div class="accuracy-player">
+                <span class="accuracy-name"><span class="player-swatch black" aria-hidden="true"></span><span id="accBlackName">Black</span><span id="accBlackYou" class="you-tag hidden">You</span></span>
+                <span id="accBlackVal" class="accuracy-value" title="Black game accuracy (Chess.com-compatible CAPS2 calibration)">—</span>
+              </div>
+            </div>
+          </section>
 
           <!-- Evaluation Graph + Key Moments -->
-          <div class="section-block">
+          <div class="section-block chart-block">
             <div class="section-header">
               <h3 id="chartTitle">Advantage</h3>
               <div id="chartTabs" class="chart-tabs hidden" role="tablist" aria-label="Chart">
@@ -328,90 +336,69 @@
             </div>
           </div>
 
-          <!-- Accuracy rings, ACPL, phase scores, and move grades -->
-          <div class="section-block">
+          <!-- Move grades: the ones in this game first; each nonzero count jumps to that side's next such move. -->
+          <section class="section-block" aria-labelledby="gradesTitle">
             <div class="section-header">
-              <h3 title="Game accuracy uses a Chess.com-compatible CAPS2 calibration. ACPL is average centipawn loss. The Lichess-style score and Chess.com's own score are shown under each ring when available.">Performance</h3>
-              <div class="summary-tags">
-                <span id="gameResultTag" class="result-tag"></span>
-              </div>
+              <h3 id="gradesTitle">Move grades</h3>
+              <button id="allGradesBtn" class="btn btn-sm btn-quiet" type="button" aria-pressed="false">All grades</button>
             </div>
-
-            <div class="accuracy-rings-row">
-              <div class="ring-card ring-white">
-                <div class="ring-svg-wrap">
-                  <svg viewBox="0 0 56 56" class="ring-svg">
-                    <circle class="ring-track" cx="28" cy="28" r="22"/>
-                    <circle id="accWhiteRing" class="ring-progress" cx="28" cy="28" r="22"/>
-                  </svg>
-                  <span id="accWhiteVal" class="ring-num" title="White game accuracy (Chess.com-compatible CAPS2 calibration)">--</span>
-                </div>
-                <div class="ring-meta">
-                  <span class="ring-side">White</span>
-                  <span id="accWhiteName" class="ring-player">White</span>
-                  <span id="scoredWhiteMoves" class="ring-acpl" title="Discretionary moves scored by Stockfish. Book moves count. Forced moves are excluded from decision counts but count as 100% in game accuracy."></span>
-                  <span id="acplWhiteVal" class="ring-acpl">-- ACPL</span>
-                  <span id="accuracyRefWhite" class="ring-acpl hidden"></span>
-                  <span id="qualityWhiteVal" class="ring-acpl" title="Out of 100. Larger Stockfish expected-score losses carry more weight."></span>
-                  <span id="worstWhiteVal" class="ring-acpl" title="Largest single-move Stockfish expected-score loss."></span>
-                </div>
-              </div>
-
-              <div class="ring-card ring-black">
-                <div class="ring-svg-wrap">
-                  <svg viewBox="0 0 56 56" class="ring-svg">
-                    <circle class="ring-track" cx="28" cy="28" r="22"/>
-                    <circle id="accBlackRing" class="ring-progress" cx="28" cy="28" r="22"/>
-                  </svg>
-                  <span id="accBlackVal" class="ring-num" title="Black game accuracy (Chess.com-compatible CAPS2 calibration)">--</span>
-                </div>
-                <div class="ring-meta">
-                  <span class="ring-side">Black</span>
-                  <span id="accBlackName" class="ring-player">Black</span>
-                  <span id="scoredBlackMoves" class="ring-acpl" title="Discretionary moves scored by Stockfish. Book moves count. Forced moves are excluded from decision counts but count as 100% in game accuracy."></span>
-                  <span id="acplBlackVal" class="ring-acpl">-- ACPL</span>
-                  <span id="accuracyRefBlack" class="ring-acpl hidden"></span>
-                  <span id="qualityBlackVal" class="ring-acpl" title="Out of 100. Larger Stockfish expected-score losses carry more weight."></span>
-                  <span id="worstBlackVal" class="ring-acpl" title="Largest single-move Stockfish expected-score loss."></span>
-                </div>
-              </div>
-            </div>
-
-            <section id="performanceContext" class="performance-context hidden" aria-label="Performance context">
-              <p id="peerWhiteContext" class="hidden"></p>
-              <p id="peerBlackContext" class="hidden"></p>
-              <p id="personalContext" class="hidden"></p>
-            </section>
-
-            <div id="phaseStrip" class="phase-strip hidden">
-              <div class="phase-item">
-                <span class="phase-label">Opening</span>
-                <span id="phaseOpeningVal" class="phase-val">--</span>
-                <div class="phase-bar"><div id="phaseOpeningBar" class="phase-bar-fill"></div></div>
-              </div>
-              <div class="phase-item">
-                <span class="phase-label">Middlegame</span>
-                <span id="phaseMiddleVal" class="phase-val">--</span>
-                <div class="phase-bar"><div id="phaseMiddleBar" class="phase-bar-fill"></div></div>
-              </div>
-              <div class="phase-item">
-                <span class="phase-label">Endgame</span>
-                <span id="phaseEndVal" class="phase-val">--</span>
-                <div class="phase-bar"><div id="phaseEndBar" class="phase-bar-fill"></div></div>
-              </div>
-            </div>
-
-            <table class="breakdown-table" aria-label="Move classification breakdown">
+            <table class="breakdown-table" aria-labelledby="gradesTitle">
               <thead>
                 <tr>
-                  <th>Classification</th>
+                  <th>Grade</th>
                   <th class="num">White</th>
                   <th class="num">Black</th>
                 </tr>
               </thead>
               <tbody id="breakdownBody"></tbody>
             </table>
-          </div>
+          </section>
+
+          <details id="scoringDetails" class="scoring-details">
+            <summary>Scoring details</summary>
+            <div class="scoring-details-body">
+              <dl class="scoring-grid">
+                <dt></dt><dd class="scoring-head">White</dd><dd class="scoring-head">Black</dd>
+                <dt>Scored decisions</dt><dd id="scoredWhiteMoves" title="Discretionary moves scored by Stockfish. Book moves count. Forced moves are excluded from decision counts but count as 100% in game accuracy."></dd><dd id="scoredBlackMoves"></dd>
+                <dt>Average centipawn loss</dt><dd id="acplWhiteVal">—</dd><dd id="acplBlackVal">—</dd>
+                <dt>Reference scores</dt><dd id="accuracyRefWhite">—</dd><dd id="accuracyRefBlack">—</dd>
+                <dt title="Out of 100. Larger Stockfish expected-score losses carry more weight.">Decision quality</dt><dd id="qualityWhiteVal">—</dd><dd id="qualityBlackVal">—</dd>
+                <dt title="Largest single-move Stockfish expected-score loss.">Biggest loss</dt><dd id="worstWhiteVal">—</dd><dd id="worstBlackVal">—</dd>
+              </dl>
+
+              <div id="phaseStrip" class="phase-strip hidden">
+                <div class="phase-item">
+                  <span class="phase-label">Opening</span>
+                  <span id="phaseOpeningVal" class="phase-val">—</span>
+                </div>
+                <div class="phase-item">
+                  <span class="phase-label">Middlegame</span>
+                  <span id="phaseMiddleVal" class="phase-val">—</span>
+                </div>
+                <div class="phase-item">
+                  <span class="phase-label">Endgame</span>
+                  <span id="phaseEndVal" class="phase-val">—</span>
+                </div>
+              </div>
+
+              <section id="performanceContext" class="performance-context hidden" aria-label="Performance context">
+                <p id="peerWhiteContext" class="hidden"></p>
+                <p id="peerBlackContext" class="hidden"></p>
+                <p id="personalContext" class="hidden"></p>
+              </section>
+            </div>
+          </details>
+
+          <details id="openingStudy" class="opening-study hidden">
+            <summary>Opening study <span id="openingStudyName"></span></summary>
+            <div class="opening-study-content">
+              <p id="openingDeparture"></p>
+              <button id="openingDepartureBtn" class="btn btn-sm btn-secondary hidden" type="button">Go to departure</button>
+              <div id="openingChoices" class="opening-choices"></div>
+              <p id="openingSample" class="opening-sample"></p>
+            </div>
+          </details>
+
         </div>
 
         <!-- Pinned Primary Guided Footer -->
@@ -429,14 +416,14 @@
       <div id="panelMoves" class="tab-panel hidden" role="tabpanel" aria-labelledby="tabMovesBtn">
         <div class="inspector-scroll">
           <div class="section-header">
-            <h3>Algebraic Notation</h3>
+            <h3>Moves</h3>
             <div class="moves-export">
               <span id="exportStatus" class="export-status" role="status"></span>
               <button id="copyPgnBtn" class="btn btn-sm btn-secondary" type="button" title="Copy the game as PGN with evaluations, grades, and Stockfish's better lines">Copy PGN</button>
               <button id="downloadPgnBtn" class="btn btn-sm btn-secondary" type="button" title="Save the game as an annotated .pgn file">Download</button>
             </div>
           </div>
-          <div id="moveList" class="move-list" role="listbox" aria-label="Game move list"></div>
+          <div id="moveList" class="move-list" role="group" aria-label="Game moves"></div>
         </div>
       </div>
 
