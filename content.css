@@ -16,32 +16,34 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 9px;
+  gap: 8px;
   padding: 10px 16px;
   border-radius: 8px;
+  /* One border and a flat surface: no gradient, glow or stacked shadows on Chess.com's page. */
   border: 1px solid #45423d;
-  background: linear-gradient(180deg, #2d2b28 0%, #1f1d1a 100%);
+  background: #262421;
   color: #f3f1ec;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   font-size: 15px;
   font-weight: 700;
   letter-spacing: 0.01em;
   cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease, box-shadow 0.15s ease;
-  box-shadow: 0 3px 0 #12110f, 0 4px 12px rgba(0, 0, 0, 0.25);
+  transition: background-color 120ms ease-out, border-color 120ms ease-out, transform 120ms ease-out;
+  box-shadow: none;
   box-sizing: border-box;
 }
 
-.clgr-review-btn:hover:not(:disabled) {
-  background: linear-gradient(180deg, #383531 0%, #262421 100%);
-  border-color: #81b64c;
-  color: #ffffff;
-  box-shadow: 0 3px 0 #12110f, 0 4px 16px rgba(129, 182, 76, 0.22);
+@media (hover: hover) and (pointer: fine) {
+  .clgr-review-btn:hover:not(:disabled) {
+    background: #302e2a;
+    border-color: #5f5b54;
+    color: #ffffff;
+  }
 }
 
 .clgr-review-btn:active:not(:disabled) {
-  transform: translateY(1px);
-  box-shadow: 0 2px 0 #12110f;
+  transform: scale(0.98);
+  background: #1f1d1a;
 }
 
 .clgr-review-btn:focus-visible {
@@ -94,6 +96,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .clgr-review-btn { transition: none; }
+  .clgr-review-btn:active:not(:disabled) { transform: none; }
   .clgr-spinner { animation: none; }
 }
 

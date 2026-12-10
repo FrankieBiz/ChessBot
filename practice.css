@@ -26,6 +26,20 @@
   color: var(--text-muted);
 }
 
+/* Empty lines take no gap in the panel's column. */
+.puzzle-context:empty,
+.drill-top-row strong:empty { display: none; }
+
+/* No puzzle on the board: an empty, quieter board, not a position to solve. */
+.board-container-wrap.is-idle .chessboard-mount { opacity: 0.6; }
+
+.drill-done-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin-top: var(--s-2);
+}
+
 .report-summary,
 .report-empty {
   font-size: 12.5px;
@@ -69,8 +83,8 @@
 
 .focus-badge {
   margin-left: 6px;
-  padding: 1px 7px;
-  border-radius: 999px;
+  padding: 1px 6px;
+  border-radius: 4px;
   font-size: 12px;
   font-weight: 700;
   color: #c2e59d;

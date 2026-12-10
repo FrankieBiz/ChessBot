@@ -31,9 +31,43 @@ export function setPieceSet(name) {
   return activePieceSet;
 }
 
+/**
+ * Keep the drawing the size of its mount. cm-chessboard draws in pixels measured when it last redrew, and
+ * redraws on a deferred observer, so a board measured while the page was still laying out (or hidden) can
+ * stay larger than its mount and lose files and ranks to the clip. A viewBox makes the drawing scale to the
+ * mount whatever it was measured at, and an immediate observer redraws it at the real size.
+ */
+function keepFitted(board, element) {
+  const view = board.view;
+  const syncViewBox = () => {
+    if (view.svg && view.width > 0) view.svg.setAttribute("viewBox", `0 0 ${view.width} ${view.height}`);
+  };
+  const redraw = view.redrawBoard.bind(view);
+  view.redrawBoard = () => {
+    redraw();
+    syncViewBox();
+  };
+  syncViewBox();
+  if (typeof ResizeObserver === "undefined") return;
+  const observer = new ResizeObserver(() => {
+    if (!board.state) {
+      observer.disconnect();
+      return;
+    }
+    view.handleResize();
+    syncViewBox();
+  });
+  observer.observe(element);
+  const destroy = board.destroy.bind(board);
+  board.destroy = () => {
+    observer.disconnect();
+    return destroy();
+  };
+}
+
 /** A board with ChessBot's pieces, arrows, markers, and promotion picker. */
-export function createBoard(element, { orientation = "w", position = FEN.start, coordinates = true } = {}) {
-  return new Chessboard(element, {
+export function createBoard(element, { orientation = "w", position = FEN.start, coordinates = true, animationDuration = 160 } = {}) {
+  const board = new Chessboard(element, {
     position,
     orientation: orientation === "b" ? COLOR.black : COLOR.white,
     assetsUrl: "./vendor/cm-chessboard/assets/",
@@ -43,10 +77,12 @@ export function createBoard(element, { orientation = "w", position = FEN.start, 
       cssClass: "default",
       showCoordinates: coordinates,
       pieces: { file: PIECE_SETS[activePieceSet] },
-      animationDuration: 180,
+      animationDuration,
     },
     extensions: [{ class: Arrows }, { class: Markers }, { class: PromotionDialog }],
   });
+  keepFitted(board, element);
+  return board;
 }
 
 /**

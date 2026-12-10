@@ -39,7 +39,7 @@
     <section class="board-column">
       <div class="board-frame">
         <div class="board-stage">
-          <div id="boardThemeWrap" class="board-container-wrap theme-tournament">
+          <div id="boardThemeWrap" class="board-container-wrap theme-tournament is-idle">
             <div id="board" class="chessboard-mount"></div>
           </div>
         </div>
@@ -76,7 +76,10 @@
           <div id="sessionDone" class="drill-done hidden">
             <h2 id="sessionDoneTitle">Done for today</h2>
             <p id="sessionDoneText"></p>
-            <button id="backToDailyBtn" class="btn btn-secondary hidden" type="button">Back to today's puzzles</button>
+            <div class="drill-done-actions">
+              <a id="reviewGameLink" class="btn btn-secondary" href="./review.html">Review a game</a>
+              <button id="backToDailyBtn" class="btn btn-secondary hidden" type="button">Back to today's puzzles</button>
+            </div>
           </div>
         </div>
       </div>
