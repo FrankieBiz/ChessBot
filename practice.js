@@ -354,7 +354,7 @@ function finishSession() {
   dom.doneTitle.textContent = title;
   dom.doneText.textContent = text;
   // With nothing saved yet, reviewing a game is the one thing to do here.
-  dom.reviewGameLink.className = `btn ${puzzles.length ? "btn-secondary" : "btn-primary-cta"}`;
+  dom.reviewGameLink.className = `btn ${puzzles.length ? "btn-secondary" : "btn-primary"}`;
   if (state.skipped) {
     showNotice(`${plural(state.skipped, "saved puzzle")} couldn't be rebuilt and ${state.skipped === 1 ? "was" : "were"} skipped.`);
   }

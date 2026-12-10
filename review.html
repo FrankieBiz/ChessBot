@@ -87,9 +87,10 @@
 
   <div id="progressBarWrap" class="progress-wrap hidden" aria-live="polite">
     <div class="progress-track">
-      <div id="progressFill" class="progress-fill" style="width: 0%"></div>
+      <div id="progressFill" class="progress-fill"></div>
     </div>
-    <span id="progressLabel" class="progress-label">Initializing Stockfish WASM...</span>
+    <span id="progressLabel" class="progress-label">Loading Stockfish…</span>
+    <button id="retryAnalysisBtn" class="btn btn-sm btn-secondary hidden" type="button">Try again</button>
     <a id="reportErrorLink" class="progress-report hidden" target="_blank" rel="noopener noreferrer"
       href="https://github.com/FrankieBiz/ChessBot/issues/new/choose">Report this problem</a>
   </div>
@@ -235,7 +236,7 @@
           <!-- The selected move: grade, one consequence, one primary action. Engine detail waits under Analysis details. -->
           <section id="coachCard" class="coach-card" aria-labelledby="moveHeadline">
             <div class="coach-title-row">
-              <span id="moveBadge" class="class-badge badge-neutral" aria-hidden="true"></span>
+              <span id="moveBadge" class="grade-mark grade-mark-card is-empty" aria-hidden="true"></span>
               <h2 id="moveHeadline" class="move-headline">Game review</h2>
               <span id="moveGradeLabel" class="move-grade-label hidden"></span>
               <span id="checkingLabel" class="checking-label hidden" title="A deeper Stockfish search may still change this grade">Checking</span>
@@ -444,7 +445,7 @@
           <div id="drillControls" class="drill-controls hidden">
             <button id="drillHintBtn" class="btn btn-secondary" type="button">Hint</button>
             <button id="drillRevealBtn" class="btn btn-secondary" type="button">Show Answer</button>
-            <button id="drillNextBtn" class="btn btn-primary-cta hidden" type="button">Next Mistake →</button>
+            <button id="drillNextBtn" class="btn btn-primary hidden" type="button">Next Mistake →</button>
           </div>
 
           <div id="drillDoneCard" class="drill-done hidden">
@@ -532,7 +533,7 @@
       </label>
 
       <div class="drawer-footer">
-        <button id="saveSettingsBtn" class="btn btn-accent" type="button">Save Settings</button>
+        <button id="saveSettingsBtn" class="btn btn-primary" type="button">Save Settings</button>
         <span id="settingsSavedMsg" class="saved-msg"></span>
       </div>
 
@@ -600,7 +601,7 @@
         <button id="closePgnModalBtn" class="btn btn-close" type="button" aria-label="Close"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button>
       </div>
       <div class="modal-body">
-        <div id="pgnErrorBanner" class="pgn-error hidden"></div>
+        <div id="pgnErrorBanner" class="pgn-error hidden" role="alert"></div>
         <label class="field">
           <span>Your Color</span>
           <select id="pgnColorSelect">
@@ -623,7 +624,7 @@
       </div>
       <div class="modal-footer">
         <button id="cancelPgnBtn" class="btn btn-secondary" type="button">Cancel</button>
-        <button id="loadPgnConfirmBtn" class="btn btn-accent" type="button">Analyze Game</button>
+        <button id="loadPgnConfirmBtn" class="btn btn-primary" type="button">Analyze Game</button>
       </div>
     </div>
   </div>

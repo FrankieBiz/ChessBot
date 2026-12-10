@@ -153,6 +153,8 @@ function playSound(kind = "move") {
 }
 
 const state = {
+  // The message when Stockfish stopped mid-review, shown with a way to try again.
+  engineError: "",
   gameMeta: null,
   gameHeaders: null,
   positions: [],
@@ -434,6 +436,7 @@ const dom = {
   settingsDrawer: document.getElementById("settingsDrawer"),
   reportProblemLink: document.getElementById("reportProblemLink"),
   reportErrorLink: document.getElementById("reportErrorLink"),
+  retryAnalysisBtn: document.getElementById("retryAnalysisBtn"),
   closeSettingsBtn: document.getElementById("closeSettingsBtn"),
   themeChips: Array.from(document.querySelectorAll(".theme-chip")),
   pieceChips: Array.from(document.querySelectorAll(".piece-chip")),
@@ -745,7 +748,7 @@ function recordedRating(gameRating, pgnRating) {
 /** Put a position on the board. Every position change goes through here so drawings and the threat follow it. */
 function showPosition(fen, animated = true) {
   state.shownFen = fen;
-  board.setPosition(fen, animated);
+  board.setPosition(fen, animated && !reducedMotion());
   renderShapeLayer();
   if (state.showThreat) refreshThreat();
 }
@@ -1345,11 +1348,18 @@ async function recordReviewedGame(runId, depth) {
   }
 }
 
+/** The progress bar's fill, as a transform so it never animates layout. */
+function setProgress(percent) {
+  dom.progressFill.style.transform = `scaleX(${(Math.max(0, Math.min(100, percent)) / 100).toFixed(3)})`;
+}
+
 async function runFullAnalysis() {
   if (!state.positions.length || state.isAnalyzing) return;
 
   const runId = ++state.analysisRunId;
   state.isAnalyzing = true;
+  state.engineError = "";
+  dom.retryAnalysisBtn.classList.add("hidden");
   updateExportButtons();
   const depth = Number(dom.depthSelect.value) || 16;
 
@@ -1358,7 +1368,7 @@ async function runFullAnalysis() {
   clearPerformanceContext();
   dom.progressBarWrap.classList.remove("hidden");
   dom.reportErrorLink.classList.add("hidden");
-  dom.progressFill.style.width = "0%";
+  setProgress(0);
   dom.progressLabel.textContent = "Loading Stockfish 19…";
   dom.reanalyzeBtn.disabled = true;
   state.evals.fill(null);
@@ -1393,11 +1403,11 @@ async function runFullAnalysis() {
       dom.progressLabel.textContent = `Loading Stockfish 19 · ${engines}…`;
     } else if (quickDone < decisions) {
       dom.progressLabel.textContent = `Stockfish 19 · quick pass ${quickDone} of ${decisions} moves · depth ${depth} · ${engines}`;
-      dom.progressFill.style.width = `${Math.round(quickDone / Math.max(1, decisions) * 50)}%`;
+      setProgress(quickDone / Math.max(1, decisions) * 50);
     } else {
       const checked = deepTotal - state.pendingPlies.size;
       dom.progressLabel.textContent = `Stockfish 19 · checking close calls deeper · ${checked} of ${deepTotal} · ${engines}`;
-      dom.progressFill.style.width = `${50 + Math.round(checked / Math.max(1, deepTotal) * 50)}%`;
+      setProgress(50 + checked / Math.max(1, deepTotal) * 50);
     }
   };
   // Results arrive out of order from several engines; draw them at most every 100 ms.
@@ -1505,7 +1515,7 @@ async function runFullAnalysis() {
     pool.close();
     if (enginePool === pool) enginePool = null;
     state.isAnalyzing = false;
-    dom.progressFill.style.width = "100%";
+    setProgress(100);
     dom.progressLabel.textContent = "Stockfish 19 review complete";
     setTimeout(() => {
       if (runId === state.analysisRunId) {
@@ -1532,20 +1542,40 @@ async function runFullAnalysis() {
     if (runId !== state.analysisRunId) return;
     pool?.abort();
     if (enginePool === pool) enginePool = null;
-    dom.progressLabel.textContent = `Engine error: ${err.message}`;
+    dom.progressLabel.textContent = `Stockfish stopped: ${err.message}`;
     dom.reportErrorLink.href = reportUrl(err.message, pool?.size);
     dom.reportErrorLink.classList.remove("hidden");
+    // Recovery sits beside the error: try the review again, or report it.
+    state.engineError = err.message || "Stockfish stopped.";
+    dom.retryAnalysisBtn.classList.remove("hidden");
   } finally {
     if (runId === state.analysisRunId) {
       state.isAnalyzing = false;
       dom.reanalyzeBtn.disabled = false;
       updateExportButtons();
+      if (state.engineError && state.currentPly === 0 && !state.exploring) renderCoachCard(0);
     }
   }
 }
 
+// Stepping faster than a piece can move (held arrow keys, the wheel, scrubbing the chart) settles each position at once.
+const RAPID_STEP_MS = 220;
+let lastStepAt = 0;
+let steppingTimer = null;
+
+function markStep() {
+  const now = performance.now();
+  const rapid = now - lastStepAt < RAPID_STEP_MS;
+  lastStepAt = now;
+  document.documentElement.classList.toggle("is-stepping", rapid);
+  clearTimeout(steppingTimer);
+  if (rapid) steppingTimer = setTimeout(() => document.documentElement.classList.remove("is-stepping"), RAPID_STEP_MS + 40);
+  return rapid;
+}
+
 function goToPly(ply, animate = true, withSound = false) {
   if (!state.positions.length) return;
+  animate = animate && !markStep() && !reducedMotion();
   stopBestLineAnimation();
   hideLinePreview();
   const clamped = Math.max(0, Math.min(state.positions.length - 1, ply));
@@ -1864,6 +1894,12 @@ function renderInvitationCard() {
   }
   const invitation = state.invitation;
   const start = { kind: "start", label: ACTION_LABELS.start };
+  if (state.engineError && !state.isAnalyzing) {
+    dom.moveHeadline.textContent = "The review stopped";
+    dom.moveSubline.textContent = `Stockfish couldn't finish this game: ${state.engineError}`;
+    renderActions([{ kind: "reanalyze", label: "Try again", primary: true }, start]);
+    return;
+  }
   if (invitation.kind === "pending") {
     dom.moveHeadline.textContent = meta.opening || "Game review";
     dom.moveSubline.textContent = state.isAnalyzing
@@ -2128,6 +2164,8 @@ function runCoachAction(kind) {
     goToPly(1, !reducedMotion(), true);
   } else if (kind === "load") {
     openPgnModal();
+  } else if (kind === "reanalyze") {
+    runFullAnalysis();
   } else if (kind === "retry") {
     retryCurrentMove();
   } else if (kind === "reply" || kind === "hideReply") {
@@ -3295,6 +3333,8 @@ dom.flipBoardBtn.addEventListener("click", () => {
 });
 
 dom.snapBackBtn.addEventListener("click", exitVariation);
+
+dom.retryAnalysisBtn.addEventListener("click", () => runFullAnalysis());
 
 dom.reanalyzeBtn.addEventListener("click", () => {
   if (state.positions.length) {

@@ -8,7 +8,7 @@
   margin: 10px auto 0;
   padding: 0 24px;
   color: var(--warning);
-  font-size: 12.5px;
+  font-size: var(--fs-caption);
 }
 
 .cap-input {
@@ -42,7 +42,7 @@
 
 .report-summary,
 .report-empty {
-  font-size: 12.5px;
+  font-size: var(--fs-caption);
   color: var(--text-secondary);
 }
 

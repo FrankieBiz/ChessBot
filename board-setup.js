@@ -114,7 +114,8 @@ export function createBoard(element, { orientation = "w", position = FEN.start, 
       cssClass: "default",
       showCoordinates: coordinates,
       pieces: { file: PIECE_SETS[activePieceSet] },
-      animationDuration,
+      // Reduced motion: pieces arrive without sliding.
+      animationDuration: globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 0 : animationDuration,
     },
     extensions: [{ class: Arrows }, { class: Markers }, { class: PromotionDialog }],
   });
