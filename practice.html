@@ -12,7 +12,7 @@
   <link rel="stylesheet" href="./review.css" />
   <link rel="stylesheet" href="./practice.css" />
 </head>
-<body>
+<body class="page-practice">
   <header class="topbar">
     <div class="topbar-left">
       <img src="./icons/icon.svg" alt="" class="brand-icon" />
@@ -38,10 +38,12 @@
   <main class="studio">
     <section class="board-column">
       <div class="board-frame">
-        <div class="board-stage">
-          <div id="boardThemeWrap" class="board-container-wrap theme-tournament">
+        <div class="board-stage board-grid no-rail">
+          <ol id="rankCoords" class="board-coords coords-ranks" aria-hidden="true"></ol>
+          <div id="boardThemeWrap" class="board-container-wrap theme-tournament is-idle">
             <div id="board" class="chessboard-mount"></div>
           </div>
+          <ol id="fileCoords" class="board-coords coords-files" aria-hidden="true"></ol>
         </div>
       </div>
     </section>
@@ -70,13 +72,16 @@
             <button id="revealBtn" class="btn btn-secondary" type="button">Show Answer</button>
             <button id="showLineBtn" class="btn btn-secondary hidden" type="button">Show line</button>
             <a id="openGameLink" class="btn btn-secondary hidden" href="./review.html" target="_blank" rel="noopener">Open game</a>
-            <button id="nextBtn" class="btn btn-primary-cta hidden" type="button">Next →</button>
+            <button id="nextBtn" class="btn btn-primary hidden" type="button">Next →</button>
           </div>
 
           <div id="sessionDone" class="drill-done hidden">
             <h2 id="sessionDoneTitle">Done for today</h2>
             <p id="sessionDoneText"></p>
-            <button id="backToDailyBtn" class="btn btn-secondary hidden" type="button">Back to today's puzzles</button>
+            <div class="drill-done-actions">
+              <a id="reviewGameLink" class="btn btn-secondary" href="./review.html">Review a game</a>
+              <button id="backToDailyBtn" class="btn btn-secondary hidden" type="button">Back to today's puzzles</button>
+            </div>
           </div>
         </div>
       </div>

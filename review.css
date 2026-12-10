@@ -40,10 +40,19 @@
   --fs-caption: 12px;
   --lh-caption: 16px;
   --control-h: 32px;
-  --eval-w: 36px;
+  /* One radius system: 2px for the board and rail, 4px for tags and kbd, 6px for controls, 8px for panels. */
+  --radius-xs: 4px;
   --radius-sm: 6px;
   --radius-md: 8px;
   --radius-lg: 8px;
+  /* Motion: 120ms for feedback, 160ms for deliberate piece movement, 200ms for menus and dialogs.
+     Only transform and opacity move. Repeated stepping, scrubbing and reduced motion settle immediately. */
+  --dur-fast: 120ms;
+  --dur-piece: 160ms;
+  --dur-medium: 200ms;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
   --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
@@ -208,11 +217,20 @@ html, body {
   line-height: var(--lh-label);
   font-weight: 600;
   cursor: pointer;
-  transition: background-color 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out, opacity 0.15s ease-out, transform 0.1s ease-out;
+  /* Colour changes are instant; only the press scale moves. */
+  transition: transform var(--dur-fast) var(--ease-out);
 }
 
-.btn:active:not(:disabled) {
-  transform: translateY(1px);
+/* Press: one 0.98 scale for every button and pressable control. */
+.btn:active:not(:disabled),
+.tab-btn:active:not(:disabled),
+.moment-pill:active,
+.menu-item:active:not(:disabled),
+.recent-item:active:not(:disabled),
+.theme-chip:active,
+.piece-chip:active,
+.opening-choice:active:not(:disabled) {
+  transform: scale(0.98);
 }
 
 .btn:disabled {
@@ -227,68 +245,8 @@ html, body {
 }
 
 .btn-secondary:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.09);
+  background: var(--surface-hover);
   border-color: var(--border-strong);
-}
-
-.btn-accent {
-  background: var(--accent);
-  color: #0f1609;
-  font-weight: 700;
-}
-
-.btn-accent:hover:not(:disabled) {
-  background: var(--accent-bright);
-}
-
-.btn-primary-cta {
-  background: var(--accent);
-  color: #0e1508;
-  font-size: 14px;
-  font-weight: 700;
-  padding: 10px 18px;
-  border-radius: var(--radius-md);
-}
-
-.btn-primary-cta:hover:not(:disabled) {
-  background: var(--accent-bright);
-}
-
-.btn-primary-cta:active:not(:disabled) {
-  transform: scale(0.98);
-  background: var(--accent);
-}
-
-.btn-warn {
-  background: rgba(235, 147, 56, 0.14);
-  border-color: rgba(235, 147, 56, 0.36);
-  color: #fbc687;
-}
-
-.btn-warn:hover:not(:disabled) {
-  background: rgba(235, 147, 56, 0.24);
-  border-color: var(--warning);
-}
-
-.btn-coach {
-  background: rgba(38, 198, 218, 0.11);
-  border-color: rgba(38, 198, 218, 0.32);
-  color: #9be5f2;
-}
-
-.btn-coach:hover:not(:disabled) {
-  background: rgba(38, 198, 218, 0.2);
-  border-color: var(--brilliant);
-}
-
-.btn-ghost {
-  background: transparent;
-  color: var(--text-muted);
-}
-
-.btn-ghost:hover {
-  color: var(--text);
-  background: rgba(255, 255, 255, 0.06);
 }
 
 .btn-icon {
@@ -307,6 +265,26 @@ html, body {
   border-color: var(--border-strong);
 }
 
+.btn-close {
+  width: var(--control-h);
+  height: var(--control-h);
+  min-height: 0;
+  padding: 0;
+  background: transparent;
+  border-color: var(--border);
+  color: var(--text-secondary);
+}
+
+.btn-close .ico { width: 16px; height: 16px; }
+
+.btn-close:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+}
+
+.btn-close:active:not(:disabled) { background: var(--surface-2); }
+
 .btn-sm {
   min-height: 28px;
   padding: 0 var(--s-2);
@@ -318,9 +296,9 @@ html, body {
 .progress-wrap {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 6px 22px;
-  background: rgba(20, 19, 17, 0.96);
+  gap: var(--s-3);
+  padding: var(--s-2) var(--gutter);
+  background: var(--bg-elevated);
   border-bottom: 1px solid var(--border);
 }
 
@@ -328,14 +306,17 @@ html, body {
   flex: 1;
   height: 4px;
   background: rgba(255, 255, 255, 0.08);
-  border-radius: 999px;
+  border-radius: 2px;
   overflow: hidden;
 }
 
 .progress-fill {
   height: 100%;
+  width: 100%;
   background: var(--accent);
-  transition: width 0.2s ease;
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+  transition: transform var(--dur-medium) var(--ease-out);
 }
 
 .progress-label {
@@ -404,8 +385,8 @@ html, body {
   align-items: center;
   justify-content: space-between;
   gap: var(--s-3);
-  /* Starts where the board starts: eval bar plus the stage gap. */
-  padding: 0 0 0 calc(var(--eval-w) + var(--s-2));
+  /* Starts where the board starts: the rail, the rank gutter and their gaps. */
+  padding: 0 0 0 calc(8px + 16px + 2 * var(--s-1));
   font-size: var(--fs-label);
   line-height: var(--lh-label);
 }
@@ -468,56 +449,102 @@ html, body {
   color: #e4e1db;
 }
 
-.board-stage {
-  display: flex;
+/* The board grid: the evaluation rail, the rank gutter and the board on one row, the file gutter under the board.
+   The rail and the rank labels run exactly from the first rank to the last. */
+.board-grid {
+  --rail-w: 8px;
+  --coord-w: 16px;
+  display: grid;
+  grid-template-columns: var(--rail-w) var(--coord-w) minmax(0, 576px);
+  grid-template-rows: auto var(--coord-w);
+  column-gap: var(--s-1);
   align-items: stretch;
-  gap: var(--s-2);
 }
 
-/* Vertical Evaluation Bar */
+.board-grid.no-rail {
+  grid-template-columns: var(--coord-w) minmax(0, 576px);
+}
+
+.board-grid > .eval-bar { grid-column: 1; grid-row: 1; }
+.board-grid > .coords-ranks { grid-column: -3; grid-row: 1; }
+.board-grid > .board-container-wrap { grid-column: -2; grid-row: 1; }
+.board-grid > .coords-files { grid-column: -2; grid-row: 2; }
+
+.board-coords {
+  list-style: none;
+  display: grid;
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  font-weight: 600;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+.board-coords li {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.coords-ranks { grid-template-rows: repeat(8, 1fr); }
+.coords-ranks li { justify-content: flex-end; padding-right: 2px; }
+.coords-files { grid-template-columns: repeat(8, 1fr); }
+
+/* Evaluation rail: flat ivory over charcoal, with a tick at the midpoint. White's share grows from White's side. */
 .eval-bar {
   position: relative;
-  width: var(--eval-w);
-  min-width: var(--eval-w);
-  background: linear-gradient(180deg, #34312c, #1f1d1a);
-  border: 1px solid rgba(0, 0, 0, 0.55);
-  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.05);
-  border-radius: 6px;
+  width: var(--rail-w);
+  background: #2a2824;
+  border-radius: 2px;
   overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-}
-
-.eval-bar.flipped {
-  justify-content: flex-start;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5);
 }
 
 .eval-fill-white {
-  width: 100%;
-  background: linear-gradient(90deg, #dcd9d1, #f4f2ec 45%, #e6e3dc);
-  box-shadow: 0 -1px 0 rgba(0, 0, 0, 0.25);
-  transition: height 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+  position: absolute;
+  inset: 0;
+  background: #f0ead6;
+  transform-origin: 50% 100%;
+  transform: scaleY(0.5);
+  transition: transform var(--dur-fast, 120ms) var(--ease-out, ease-out);
 }
 
-.eval-score-label {
+.eval-bar.flipped .eval-fill-white { transform-origin: 50% 0%; }
+.eval-bar.is-unknown .eval-fill-white { opacity: 0.35; }
+
+.eval-mid {
   position: absolute;
   left: 0;
   right: 0;
-  bottom: 6px;
-  text-align: center;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 800;
-  color: #141311;
-  pointer-events: none;
-  z-index: 2;
+  top: calc(50% - 0.5px);
+  height: 1px;
+  background: #8a857b;
+  mix-blend-mode: difference;
 }
 
-.eval-score-label.top-dark {
-  bottom: auto;
-  top: 6px;
-  color: #f1efe9;
+/* The signed score has a fixed place beside the player name, from White's side. */
+.eval-readout {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--s-1);
+  margin-left: var(--s-2);
+  padding-left: var(--s-2);
+  border-left: 1px solid var(--border);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  white-space: nowrap;
+}
+
+.eval-readout-side { color: var(--text-muted); }
+
+.eval-readout-value {
+  display: inline-block;
+  min-width: 5ch;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
 }
 
 /* min-width: 0 on each flex and grid ancestor lets the board shrink with the viewport. */
@@ -528,48 +555,30 @@ html, body {
 
 .board-container-wrap {
   position: relative;
-  flex: 1;
   min-width: 0;
   aspect-ratio: 1 / 1;
   max-width: 576px;
 }
 
+/* The playing field: the Tournament squares with a single 1px charcoal edge. No top light, no piece shadow. */
 .chessboard-mount {
-  container-type: inline-size;
   width: 100%;
   height: 100%;
-  border-radius: 6px;
+  border-radius: 2px;
   overflow: hidden;
-  box-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.6),
-    0 2px 4px rgba(0, 0, 0, 0.35),
-    0 22px 44px -14px rgba(0, 0, 0, 0.7);
+  box-shadow: 0 0 0 1px #1a1916;
 }
 
-/* Hairline inner rim and soft top light so the board reads as one physical surface. */
-.board-container-wrap::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: 6px;
-  pointer-events: none;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.06), transparent 28%);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+/* The board library sizes its drawing in pixels; keep it to the mount so a stale measurement can't clip files or ranks.
+   board-setup.js gives the drawing a viewBox, so it scales to this size. */
+.chessboard-mount > div,
+.line-preview-board > div {
+  width: 100% !important;
+  height: 100% !important;
 }
 
-/* Pieces sit on the board with a faint contact shadow. */
-.cm-chessboard .pieces-layer .pieces {
-  filter: drop-shadow(0 1.2px 1px rgba(20, 16, 10, 0.32));
-}
-
-/* Coordinates: small, semibold, and tinted to the square they sit on. */
-.cm-chessboard .coordinates .coordinate {
-  font-family: var(--font-sans);
-  /* The board library sets font-size inline, at a quarter of a square. That is 9px on a phone board, so this takes
-     the same quarter-square (3.125cqw of the board) but never goes under 12px. */
-  font-size: max(12px, 3.125cqw) !important;
-  font-weight: 700;
-  letter-spacing: 0.02em;
+.chessboard-mount svg.cm-chessboard {
+  display: block;
 }
 
 /* Board themes (override cm-chessboard default squares). Each pairs a light and dark square.
@@ -579,7 +588,6 @@ html, body {
 .theme-tournament .cm-chessboard .coordinates .coordinate.white { fill: #5f7d4e; }
 .theme-tournament .cm-chessboard .coordinates .coordinate.black { fill: #f0ead6; }
 .theme-tournament { --last-move: #e6c93c; }
-.theme-tournament .chessboard-mount { box-shadow: 0 0 0 2px #0c0b09, 0 0 0 3px rgba(255, 255, 255, 0.1); }
 
 .theme-emerald .cm-chessboard .board .square.white { fill: #ecebd0; }
 .theme-emerald .cm-chessboard .board .square.black { fill: #6f9654; }
@@ -724,11 +732,11 @@ html, body {
 
 /* Variation Banner */
 .banner {
-  padding: 9px 12px;
+  padding: var(--s-2) var(--s-3);
   border-radius: var(--radius-md);
   border: 1px solid var(--border);
   background: var(--surface);
-  font-size: 12.5px;
+  font-size: var(--fs-caption);
 }
 
 .banner-variation {
@@ -736,8 +744,8 @@ html, body {
   align-items: center;
   justify-content: space-between;
   gap: var(--s-3);
-  border-color: rgba(129, 182, 76, 0.42);
-  background: rgba(129, 182, 76, 0.08);
+  border-color: var(--border-strong);
+  background: var(--surface);
 }
 
 .variation-info {
@@ -749,18 +757,18 @@ html, body {
 
 .variation-pill {
   font-size: 12px;
-  font-weight: 800;
-  background: rgba(129, 182, 76, 0.22);
-  color: #c4e79f;
-  padding: 2px 6px;
-  border-radius: 4px;
+  font-weight: 700;
+  background: var(--surface-hover);
+  color: var(--text-secondary);
+  padding: 2px var(--s-2);
+  border-radius: var(--radius-xs);
 }
 
 .variation-eval-tag {
   font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 700;
-  color: #c4e79f;
+  color: var(--text);
 }
 
 .variation-eval-tag:empty {
@@ -809,15 +817,9 @@ html, body {
   line-height: var(--lh-label);
   font-weight: 600;
   cursor: pointer;
-  transition: color 0.14s ease-out, border-color 0.14s ease-out;
 }
 
-.tab-btn:hover {
-  color: var(--text);
-  border-bottom-color: var(--border-strong);
-}
-
-.tab-btn:active { color: #ffffff; }
+.tab-btn:active:not(.active) { color: var(--text-secondary); }
 
 /* The tab touches the panel edge, so its focus ring sits inside instead of being clipped. */
 .tab-btn:focus-visible { outline-offset: -2px; }
@@ -862,8 +864,7 @@ html, body {
   padding: 2px 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  transition: border-left-color 0.2s ease-out;
+  gap: var(--s-3);
 }
 
 .coach-card-top {
@@ -885,26 +886,9 @@ html, body {
   margin-bottom: var(--s-1);
 }
 
-.class-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  font-size: 12px;
-  font-weight: 800;
-  color: #11100e;
-  flex-shrink: 0;
-}
-
-.badge-neutral {
-  background: rgba(255, 255, 255, 0.09);
-  color: var(--text-muted);
-}
-
 .move-headline {
-  font-size: 17px;
+  font-size: var(--fs-title);
+  line-height: var(--lh-title);
   font-weight: 700;
   letter-spacing: -0.01em;
 }
@@ -982,7 +966,7 @@ html, body {
   border-radius: var(--radius-sm);
   padding: 8px 10px;
   color: var(--text-secondary);
-  font-size: 12.5px;
+  font-size: var(--fs-caption);
 }
 
 .deep-evidence {
@@ -1063,7 +1047,7 @@ html, body {
 }
 
 .coach-output p {
-  font-size: 12.5px;
+  font-size: var(--fs-caption);
   color: #e4f2f5;
   line-height: 1.5;
 }
@@ -1084,8 +1068,8 @@ html, body {
 }
 
 .section-header h3 {
-  font-size: var(--fs-label);
-  line-height: var(--lh-label);
+  font-size: var(--fs-title);
+  line-height: var(--lh-title);
   font-weight: 600;
   color: var(--text);
 }
@@ -1208,7 +1192,7 @@ html, body {
   background: rgba(255, 255, 255, 0.035);
   color: var(--text);
   cursor: pointer;
-  transition: transform 0.1s ease, background 0.14s ease;
+  transition: transform var(--dur-fast) var(--ease-out);
 }
 
 .moment-pill.blunder {
@@ -1245,87 +1229,6 @@ html, body {
   border: 1px solid var(--border);
 }
 
-.accuracy-rings-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--s-3);
-}
-
-.ring-card {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 4px 0;
-}
-
-.ring-svg-wrap {
-  position: relative;
-  width: 64px;
-  height: 64px;
-  flex-shrink: 0;
-}
-
-.ring-svg {
-  width: 100%;
-  height: 100%;
-  transform: rotate(-90deg);
-}
-
-.ring-track {
-  fill: none;
-  stroke: rgba(255, 255, 255, 0.09);
-  stroke-width: 4.5;
-}
-
-.ring-progress {
-  fill: none;
-  stroke: var(--accent);
-  stroke-width: 4.5;
-  stroke-linecap: round;
-  stroke-dasharray: 138.23;
-  stroke-dashoffset: 138.23;
-  transition: stroke-dashoffset 0.55s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.ring-white .ring-progress {
-  stroke: #f0eee8;
-}
-
-.ring-black .ring-progress {
-  stroke: #81b64c;
-}
-
-.ring-num {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-family: var(--font-mono);
-  font-size: 13px;
-  font-weight: 800;
-  color: var(--text);
-}
-
-.ring-meta {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.ring-side {
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-.ring-player {
-  font-size: 13px;
-  font-weight: 700;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 /* Phase Strip */
 .phase-strip {
   display: grid;
@@ -1349,25 +1252,8 @@ html, body {
 
 .phase-val {
   font-family: var(--font-mono);
-  font-size: 13px;
+  font-size: var(--fs-body);
   font-weight: 700;
-}
-
-.phase-bar {
-  width: 100%;
-  height: 3px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
-  overflow: hidden;
-  margin-top: 3px;
-}
-
-.phase-bar-fill {
-  height: 100%;
-  width: 0%;
-  background: var(--accent);
-  border-radius: 999px;
-  transition: width 0.35s ease;
 }
 
 /* Breakdown Table */
@@ -1423,16 +1309,6 @@ html, body {
   gap: var(--s-2);
 }
 
-.mini-dot {
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  color: #11100e;
-}
 
 /* Pinned Guided Footer */
 .guided-footer {
@@ -1444,8 +1320,10 @@ html, body {
   border-top: 1px solid var(--border);
 }
 
-.guided-back-btn {
-  padding: 10px 14px;
+.guided-back-btn,
+.guided-next-btn {
+  min-height: 40px;
+  padding: 0 var(--s-4);
 }
 
 /* Move List Tab */
@@ -1478,7 +1356,7 @@ html, body {
 
 .move-cell {
   display: grid;
-  grid-template-columns: calc(var(--san-ch) * 1ch) 20px;
+  grid-template-columns: calc(var(--san-ch) * 1ch) 16px;
   column-gap: var(--s-2);
   justify-content: start;
   align-items: center;
@@ -1502,28 +1380,7 @@ html, body {
   font-weight: 700;
 }
 
-.move-cell-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  color: #11100e;
-}
-
-/* A quick-pass grade that a deeper check may still change. */
-.move-cell.is-provisional .move-cell-badge {
-  opacity: 0.55;
-  animation: provisional-pulse 1.6s ease-in-out infinite;
-}
-
-@keyframes provisional-pulse {
-  50% { opacity: 0.85; }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .move-cell.is-provisional .move-cell-badge { animation: none; }
   .square-badge { animation: none; }
   .btn, .tab-btn, .theme-chip, .piece-chip { transition: none; }
   .btn:active:not(:disabled), .theme-chip:active, .piece-chip:active { transform: none; }
@@ -1560,11 +1417,11 @@ html, body {
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.1);
   border: 1px solid var(--border-strong);
-  transition: background 0.15s ease, transform 0.15s ease;
+  transition: transform var(--dur-fast) var(--ease-out);
 }
 
 .drill-dot.current {
-  border-color: #f59e0b;
+  border-color: var(--accent);
   transform: scale(1.25);
 }
 
@@ -1574,13 +1431,13 @@ html, body {
 }
 
 .drill-prompt {
-  font-size: 13px;
+  font-size: var(--fs-body);
   color: #e6dfd5;
-  line-height: 1.52;
+  line-height: var(--lh-body);
   background: rgba(0, 0, 0, 0.25);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  padding: 13px;
+  padding: var(--s-3);
 }
 
 .drill-prompt.success {
@@ -1618,7 +1475,7 @@ html, body {
 
 .drill-done p {
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-body);
 }
 
 /* Theme Picker in Settings */
@@ -1669,11 +1526,11 @@ html, body {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 11px;
-  border-radius: 8px;
-  background: rgba(129, 182, 76, 0.11);
-  border: 1px solid rgba(129, 182, 76, 0.25);
-  color: #c2e59d;
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
   font-size: 12px;
   font-weight: 600;
 }
@@ -1691,7 +1548,7 @@ html, body {
   background: rgba(224, 82, 79, 0.12);
   border: 1px solid rgba(224, 82, 79, 0.35);
   color: #fca5a5;
-  font-size: 12.5px;
+  font-size: var(--fs-caption);
 }
 
 /* Drawer & Modal */
@@ -1726,27 +1583,28 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 15px 18px;
+  padding: var(--s-3) var(--s-4);
   border-bottom: 1px solid var(--border);
 }
 
 .drawer-header h2,
 .modal-header h2 {
-  font-size: 15px;
+  font-size: var(--fs-title);
+  line-height: var(--lh-title);
   font-weight: 700;
 }
 
 .drawer-body,
 .modal-body {
-  padding: 16px 18px;
+  padding: var(--s-4);
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--s-4);
   overflow-y: auto;
 }
 
 .drawer-note {
-  font-size: 12.5px;
+  font-size: var(--fs-caption);
   color: var(--text-muted);
   line-height: 1.5;
 }
@@ -1754,8 +1612,9 @@ html, body {
 .field {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  font-size: 12px;
+  gap: var(--s-1);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
   color: var(--text-muted);
 }
 
@@ -1764,11 +1623,11 @@ html, body {
 .field textarea {
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  padding: var(--s-2) var(--s-3);
   color: var(--text);
   font-family: inherit;
-  font-size: 13px;
+  font-size: var(--fs-body);
   outline: none;
 }
 
@@ -1790,6 +1649,14 @@ html, body {
 .field textarea:focus-visible {
   outline: 2px solid var(--accent-bright);
   outline-offset: 0;
+}
+
+.field input[type="checkbox"] {
+  /* The browser's blue would be a second accent. */
+  accent-color: var(--accent);
+  width: 16px;
+  height: 16px;
+  margin: 0;
 }
 
 .field input[type="checkbox"]:focus-visible { outline-offset: 2px; }
@@ -1828,7 +1695,7 @@ html, body {
 }
 
 .modal-footer {
-  padding: 12px 18px;
+  padding: var(--s-3) var(--s-4);
   border-top: 1px solid var(--border);
 }
 
@@ -1902,12 +1769,6 @@ html, body {
   flex-shrink: 0;
 }
 
-.ring-acpl {
-  font-size: 12px;
-  line-height: 1.55;
-  color: var(--text-muted);
-}
-
 .moment-pill.great {
   border-color: rgba(92, 139, 176, 0.55);
   color: #9bc4e6;
@@ -1928,7 +1789,7 @@ a.btn {
   margin: 8px auto 0;
   padding: 0 24px;
   color: var(--warning);
-  font-size: 12.5px;
+  font-size: var(--fs-caption);
 }
 
 .field.field-inline {
@@ -1963,9 +1824,8 @@ a.btn {
   cursor: pointer;
 }
 
-.line-move:hover,
 .line-move:focus-visible {
-  background: rgba(129, 182, 76, 0.22);
+  background: var(--surface-hover);
   color: #fff;
 }
 
@@ -2005,42 +1865,6 @@ a.btn {
   border: 1px solid transparent;
   font-size: var(--fs-label);
   line-height: var(--lh-label);
-}
-
-.move-comment {
-  /* Indented to the move columns, so the box starts where the move cells start. */
-  margin: var(--s-1) 0 var(--s-2) calc(var(--move-num-w) + var(--s-1));
-  padding: var(--s-2) var(--s-3);
-  border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.025);
-  border-radius: var(--radius-sm);
-  font-family: var(--font-sans);
-  font-size: var(--fs-caption);
-  line-height: var(--lh-label);
-  color: var(--text-secondary);
-}
-
-.move-comment.is-provisional {
-  opacity: 0.7;
-}
-
-.move-comment-grade {
-  font-weight: 700;
-  color: var(--comment-color, var(--text));
-}
-
-.move-comment-swing {
-  margin-left: 6px;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-.move-comment .line-moves {
-  display: flex;
-  margin-top: 2px;
-  font-size: 12px;
-  color: var(--text-secondary);
 }
 
 .moves-export {
@@ -2166,7 +1990,7 @@ a.btn {
   display: grid;
   grid-template-columns: minmax(170px, auto) 1fr;
   gap: 6px 14px;
-  font-size: 12.5px;
+  font-size: var(--fs-caption);
 }
 
 .shortcuts-body dt {
@@ -2188,9 +2012,69 @@ a.btn {
   color: #c8c5be;
 }
 
-/* Phones: brand on its own row, controls below it as one even row, board first at full width. */
+/* Disclosure menus (More, Board options). They exist for the phone layout. */
+.phone-only { display: none; }
+.menu-anchor { position: relative; }
+
+.menu-panel {
+  position: absolute;
+  top: calc(100% + var(--s-1));
+  right: 0;
+  z-index: 60;
+  min-width: 200px;
+  display: flex;
+  flex-direction: column;
+  padding: var(--s-1);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-float);
+}
+
+.menu-panel-up {
+  top: auto;
+  bottom: calc(100% + var(--s-1));
+}
+
+.menu-item,
+.menu-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  min-height: 44px;
+  padding: 0 var(--s-3);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-body);
+  text-align: left;
+  cursor: pointer;
+}
+
+.menu-field { cursor: default; color: var(--text-secondary); }
+
+.menu-field select {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font: inherit;
+  font-size: var(--fs-label);
+  padding: var(--s-1) var(--s-2);
+}
+
+.menu-item:active:not(:disabled) { background: var(--surface-2); }
+.menu-item:disabled { opacity: 0.38; cursor: not-allowed; }
+.menu-item:focus-visible,
+.menu-field select:focus-visible { outline-offset: -2px; }
+
+/* Phones: one header row (game title, Practice, More), the board at full width, Previous and Next right under it. */
 @media (max-width: 600px) {
   :root { --gutter: 12px; }
+  .phone-only { display: block; }
   .topbar {
     height: auto;
     flex-direction: column;
@@ -2201,29 +2085,60 @@ a.btn {
   }
   .topbar-controls { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--s-1); }
   .topbar-controls .depth-control { flex: 1 1 0; min-width: 0; height: 40px; padding: 0 var(--s-2); margin-right: var(--s-1); }
-  .depth-control-compact > span { display: none; }
   .depth-control select { width: 100%; min-width: 0; text-overflow: ellipsis; }
-  .topbar-controls .btn-icon,
-  .topbar-controls #reanalyzeBtn,
-  .topbar-controls #pastePgnBtn,
-  .topbar-controls #practiceBtn { width: 40px; height: 40px; min-height: 40px; padding: 0; flex: none; position: relative; }
-  /* Labels drop out on phones; each button keeps its icon and an aria-label. */
-  #reanalyzeBtn > span, #pastePgnBtn > span, #practiceBtn > span:not(.tab-count) { display: none; }
-  #practiceBtn .tab-count { position: absolute; top: -6px; right: -6px; min-width: 18px; padding: 1px 4px; text-align: center; background: var(--surface-hover); border: 1px solid var(--border-strong); border-radius: 9px; color: var(--text); }
-  .topbar-controls > .btn:not(.btn-icon):not(#reanalyzeBtn):not(#pastePgnBtn):not(#practiceBtn) { flex: none; min-height: 40px; }
-  .studio { padding: var(--s-3) var(--gutter) var(--s-5); gap: var(--s-4); }
-  .board-frame { padding: var(--s-3); }
-  :root { --eval-w: 32px; }
+  .topbar-controls > .btn { flex: none; min-height: 40px; }
+
+  /* Review: the game title, Practice and More share one row; depth, re-analysis, sound and settings live in More. */
+  .page-review .topbar {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--s-2);
+    min-height: 56px;
+  }
+  .page-review .topbar-left { flex: 1 1 auto; gap: var(--s-2); }
+  .page-review .brand-icon { width: 24px; height: 24px; }
+  .page-review .brand-title-row { display: none; }
+  .page-review .game-meta {
+    font-size: var(--fs-body);
+    line-height: var(--lh-body);
+    font-weight: 600;
+    color: var(--text);
+  }
+  .page-review .topbar-controls { flex: none; gap: var(--s-2); }
+  .page-review .topbar-controls > .depth-control,
+  .page-review #reanalyzeBtn,
+  .page-review #pastePgnBtn,
+  .page-review #soundToggleBtn,
+  .page-review #settingsBtn { display: none; }
+  .page-review #practiceBtn,
+  .page-review #moreBtn { min-height: 44px; padding: 0 var(--s-3); }
+  #practiceBtn .tab-count { min-width: 18px; padding: 0 var(--s-1); text-align: center; background: var(--surface-hover); border: 1px solid var(--border-strong); border-radius: 4px; color: var(--text); }
+  #practiceBtn .ico { display: none; }
+
+  .studio { padding: var(--s-3) var(--gutter) var(--s-5); gap: var(--s-3); }
+  /* The board gets the width: a tighter frame on phones. */
+  .board-frame { padding: var(--s-2); }
+  .board-grid { --coord-w: 14px; }
   .shortcut-bar { display: none; }
-  .accuracy-rings-row { grid-template-columns: 1fr; }
-  .accuracy-rings-row .ring-card + .ring-card { border-top: 1px solid var(--border); padding-top: 12px; }
   .progress-wrap { flex-wrap: wrap; gap: 6px 12px; padding: 8px 12px; }
   .progress-track { flex: 1 1 100%; }
   .progress-label { white-space: normal; min-width: 0; }
+
+  /* Previous and Next under the position; the rarer board commands go in Board options. */
+  .nav-controls { grid-template-columns: 1fr 1fr 44px; }
   .nav-controls .btn-nav { height: 44px; }
+  .nav-controls #navFirstBtn,
+  .nav-controls #navLastBtn,
+  .nav-controls #navPlayBtn,
+  .nav-controls #flipBoardBtn,
+  .nav-controls #threatBtn { display: none; }
+  .board-menu-anchor > .btn-nav { width: 44px; }
+
   .inspector-scroll { padding: var(--s-4); }
-  .guided-footer { padding: var(--s-3) var(--s-4); }
+  /* The buttons under the board are the phone's navigation; the panel footer would repeat them. */
+  .guided-footer { display: none; }
   .sidebar-tabs { padding: 0 var(--s-4); gap: var(--s-5); }
+  .tab-btn { height: 48px; }
 }
 
 /* Interaction states for the controls that lacked them.
@@ -2236,7 +2151,11 @@ a.btn {
   .chart-tabs button:hover:not(:disabled):not(.active) { color: var(--text); background: rgba(255, 255, 255, 0.06); }
   .count-jump:hover:not(:disabled) { color: #ffffff; text-decoration-color: rgba(255, 255, 255, 0.8); }
   .move-cell:hover:not(:disabled):not(.active) { background: rgba(255, 255, 255, 0.06); }
-  .recent-item:hover:not(:disabled) { border-color: var(--accent); background: var(--surface); }
+  .recent-item:hover:not(:disabled) { border-color: var(--border-strong); background: var(--surface-hover); }
+  .line-move:hover { background: var(--surface-hover); color: #fff; }
+  .menu-item:hover:not(:disabled) { background: var(--surface-hover); }
+  .tab-btn:hover:not(.active) { color: var(--text); border-bottom-color: var(--border-strong); }
+  .btn-icon:hover:not(:disabled), .btn-nav:hover:not(:disabled) { background: var(--surface-hover); }
   .theme-chip:hover:not(:disabled):not(.active),
   .piece-chip:hover:not(:disabled):not(.active) { background: rgba(255, 255, 255, 0.07); border-color: var(--border-strong); color: var(--text); }
   .moment-pill:hover:not(:disabled) { background: rgba(255, 255, 255, 0.08); }
@@ -2267,4 +2186,314 @@ a.btn {
 
 @media (prefers-reduced-motion: reduce) {
   .opening-choice, .chart-tabs button, .count-jump, .move-cell, .recent-item { transition: none; }
+}
+
+/* ── Review card: one explanation, one primary action (3.9) ─────────────────────────────────────── */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.move-grade-label {
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  font-weight: 600;
+  color: var(--grade-color, var(--text-secondary));
+}
+
+/* A provisional grade says so in words; nothing pulses. */
+.checking-label {
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  font-weight: 600;
+  color: var(--text-muted);
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  padding: 0 var(--s-1);
+}
+
+.btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #0f1609;
+  font-weight: 700;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--accent-bright);
+  border-color: var(--accent-bright);
+}
+
+.coach-actions .btn:not(.btn-sm) {
+  min-height: 36px;
+}
+
+.analysis-details {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.analysis-details > summary {
+  cursor: pointer;
+  padding: var(--s-2) 0 0;
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  font-weight: 600;
+  color: var(--text-muted);
+  list-style-position: inside;
+}
+
+.analysis-details > summary:hover { color: var(--text); }
+
+.analysis-details-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  padding-top: var(--s-3);
+}
+
+.coach-more {
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  color: var(--text-secondary);
+}
+
+/* The review's answer arrows, drawn in the shape layer: solid, with a dark edge. */
+.shape-layer .answer-arrow {
+  fill: none;
+  stroke-linecap: round;
+}
+
+.shape-layer .answer-arrow-edge { stroke-width: 0.25; }
+.shape-layer .answer-arrow-reply,
+.shape-layer .answer-arrow-better { stroke-width: 0.17; }
+
+/* The played move: a faint amber wash where it started, amber corner marks where it landed. */
+.cm-chessboard .markers .marker.marker-played-from {
+  fill: #e0a43a;
+  opacity: 0.28;
+}
+
+.cm-chessboard .markers .marker.marker-played-to {
+  stroke: #e0a43a;
+  stroke-width: 3px;
+  opacity: 0.95;
+}
+
+/* ── Grade marks: two optical sizes (3.9) ───────────────────────────────────────────────────────── */
+/* A bare glyph beside a move. Routine grades stay in neutral ink; the rest keep their grade colour. */
+.grade-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  color: var(--grade-color, var(--text-secondary));
+}
+
+.grade-mark .grade-icon { width: 100%; height: 100%; }
+.grade-mark.grade-tone-routine { color: var(--text-muted); }
+.move-cell.is-provisional .grade-mark { opacity: 0.6; }
+.grade-mark-card { width: 20px; height: 20px; }
+.grade-mark-card.is-empty { width: 0; }
+
+/* 12px glyphs, drawn on their own 12-unit grid. */
+.table-class-cell .grade-mark,
+.moment-pill .grade-icon-small { width: 12px; height: 12px; }
+.moment-pill .grade-icon-small { display: inline-block; margin-left: var(--s-1); vertical-align: -1px; }
+
+/* ── Game accuracy, printed once (3.9) ───────────────────────────────────────────────────────────── */
+.accuracy-line {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s-4);
+}
+
+.accuracy-player {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-2);
+  min-width: 0;
+  padding-bottom: var(--s-2);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.accuracy-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.accuracy-name > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; }
+
+.you-tag {
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  font-weight: 600;
+  color: var(--text-secondary);
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  padding: 0 var(--s-1);
+}
+
+/* 24px tabular figures on one baseline; a dash holds the same place while the score is unknown. */
+.accuracy-value {
+  font-size: 24px;
+  line-height: 32px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  min-width: 4ch;
+  text-align: right;
+}
+
+.accuracy-value.is-empty { color: var(--text-muted); }
+
+.btn-quiet {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-muted);
+}
+
+.btn-quiet:hover:not(:disabled) { color: var(--text); background: var(--surface-hover); }
+
+/* Scoring details: the reference scores and per-side figures, folded away. */
+.scoring-details,
+.opening-study {
+  border-top: 1px solid var(--border-subtle);
+  background: none;
+  border-bottom: 0;
+}
+
+.scoring-details > summary,
+.opening-study > summary {
+  cursor: pointer;
+  padding: var(--s-3) 0;
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.scoring-details-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  padding-bottom: var(--s-3);
+}
+
+.scoring-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  column-gap: var(--s-4);
+  row-gap: var(--s-1);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+}
+
+.scoring-grid dt { color: var(--text-muted); }
+.scoring-grid dd { text-align: right; font-variant-numeric: tabular-nums; color: var(--text-secondary); min-width: 9ch; }
+.scoring-grid .scoring-head { color: var(--text-muted); font-weight: 600; }
+
+/* ── The scoresheet move list (3.9) ──────────────────────────────────────────────────────────────── */
+/* The selected move's explanation, under its pair, with a short rule in the grade colour over the side that moved. */
+.move-expansion {
+  display: grid;
+  grid-template-columns: var(--move-num-w) minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: var(--s-1);
+  margin: 0 0 var(--s-2);
+}
+
+.move-expansion-rule {
+  grid-row: 1;
+  height: 2px;
+  width: 24px;
+  margin-left: var(--s-2);
+  background: var(--grade-color, var(--border-strong));
+}
+
+.move-expansion.side-w .move-expansion-rule { grid-column: 2; }
+.move-expansion.side-b .move-expansion-rule { grid-column: 3; }
+
+.move-expansion-body {
+  grid-row: 2;
+  grid-column: 2 / -1;
+  padding: var(--s-2) var(--s-2) 0;
+  font-family: var(--font-sans);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-label);
+  color: var(--text-secondary);
+}
+
+.move-expansion-grade {
+  font-weight: 700;
+  color: var(--grade-color, var(--text));
+}
+
+.move-expansion-swing {
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.move-expansion .line-moves {
+  display: flex;
+  margin-top: var(--s-1);
+  font-size: var(--fs-caption);
+  color: var(--text-secondary);
+}
+
+/* ── One interaction vocabulary (3.9) ───────────────────────────────────────────────────────────── */
+/* Disabled is muted and static: no hover change, no press. */
+.btn:disabled,
+.menu-item:disabled { transform: none; }
+
+/* Stepping quickly through moves, or scrubbing the chart, settles at once. */
+.is-stepping .eval-fill-white,
+.is-stepping .progress-fill { transition: none; }
+.is-stepping .square-badge { animation: none; }
+
+/* Reduced motion: every change settles immediately, state stays visible. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0s !important;
+    animation-duration: 0s !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+  .btn:active:not(:disabled),
+  .tab-btn:active,
+  .moment-pill:active,
+  .menu-item:active,
+  .recent-item:active,
+  .theme-chip:active,
+  .piece-chip:active,
+  .opening-choice:active { transform: none; }
+}
+
+/* Narrow panels: one player per row, so a name never shrinks to an ellipsis beside the score. */
+@media (max-width: 600px) {
+  .accuracy-line { grid-template-columns: minmax(0, 1fr); gap: var(--s-2); }
+}
+
+/* The smallest phones: the rating gives way so the name and the score both stay readable. */
+@media (max-width: 360px) {
+  .player-strip .player-rating { display: none; }
 }

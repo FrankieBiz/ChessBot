@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="./vendor/cm-chessboard/assets/extensions/promotion-dialog/promotion-dialog.css" />
   <link rel="stylesheet" href="./review.css" />
 </head>
-<body>
+<body class="page-review">
   <header class="topbar">
     <div class="topbar-left">
       <img src="./icons/icon.svg" alt="" class="brand-icon" />
@@ -56,6 +56,29 @@
         <svg id="soundOffIcon" class="ico hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
       </button>
 
+      <div class="menu-anchor phone-only">
+        <button id="moreBtn" class="btn btn-secondary" type="button" aria-expanded="false" aria-controls="moreMenu">
+          <span>More</span>
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+        <div id="moreMenu" class="menu-panel hidden" aria-label="More">
+          <label class="menu-field" for="moreDepthSelect">
+            <span>Depth</span>
+            <select id="moreDepthSelect">
+              <option value="12">12 (Fast)</option>
+              <option value="14">14</option>
+              <option value="16" selected>16 (Balanced)</option>
+              <option value="18">18 (Deep)</option>
+              <option value="20">20 (Maximum)</option>
+            </select>
+          </label>
+          <button type="button" class="menu-item" data-proxy="reanalyzeBtn">Re-analyze</button>
+          <button type="button" class="menu-item" data-proxy="pastePgnBtn">Load PGN</button>
+          <button type="button" class="menu-item" data-proxy="soundToggleBtn" id="moreSoundItem">Move sounds: on</button>
+          <button type="button" class="menu-item" data-proxy="settingsBtn">Settings</button>
+        </div>
+      </div>
+
       <button id="settingsBtn" class="btn btn-icon" type="button" title="Settings & AI Coach" aria-label="Settings">
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
       </button>
@@ -64,13 +87,16 @@
 
   <div id="progressBarWrap" class="progress-wrap hidden" aria-live="polite">
     <div class="progress-track">
-      <div id="progressFill" class="progress-fill" style="width: 0%"></div>
+      <div id="progressFill" class="progress-fill"></div>
     </div>
-    <span id="progressLabel" class="progress-label">Initializing Stockfish WASM...</span>
+    <span id="progressLabel" class="progress-label">Loading Stockfish…</span>
+    <button id="retryAnalysisBtn" class="btn btn-sm btn-secondary hidden" type="button">Try again</button>
     <a id="reportErrorLink" class="progress-report hidden" target="_blank" rel="noopener noreferrer"
       href="https://github.com/FrankieBiz/ChessBot/issues/new/choose">Report this problem</a>
   </div>
   <p id="trainingNotice" class="training-notice hidden" role="status"></p>
+
+  <p id="moveAnnouncer" class="sr-only" aria-live="polite"></p>
 
   <main class="studio">
     <!-- Left Column: Centerpiece Board Stage -->
@@ -88,17 +114,19 @@
           </div>
         </div>
 
-        <div class="board-stage">
-          <div class="eval-bar" id="evalBar" aria-label="Engine evaluation">
-            <div class="eval-fill-white" id="evalFillWhite" style="height: 50%"></div>
-            <span class="eval-score-label" id="evalScoreLabel">0.0</span>
+        <div class="board-stage board-grid">
+          <!-- White's share on the review's win-probability curve, flat and aligned to the first and last ranks. -->
+          <div class="eval-bar is-unknown" id="evalBar" role="img" aria-label="Evaluation: not evaluated yet">
+            <div class="eval-fill-white" id="evalFillWhite"></div>
+            <span class="eval-mid" aria-hidden="true"></span>
           </div>
-
+          <ol id="rankCoords" class="board-coords coords-ranks" aria-hidden="true"></ol>
           <div id="boardThemeWrap" class="board-container-wrap theme-tournament">
             <div id="board" class="chessboard-mount"></div>
             <div id="squareBadgeOverlay" class="square-badge hidden" aria-hidden="true"></div>
             <svg id="shapeLayer" class="shape-layer" viewBox="0 0 8 8" aria-hidden="true"></svg>
           </div>
+          <ol id="fileCoords" class="board-coords coords-files" aria-hidden="true"></ol>
         </div>
 
         <div class="player-strip" id="bottomPlayerStrip">
@@ -106,6 +134,10 @@
             <span class="player-swatch" id="bottomPlayerSwatch"></span>
             <span class="player-name" id="bottomPlayerName">You</span>
             <span class="player-rating" id="bottomPlayerRating"></span>
+            <span class="eval-readout" title="Stockfish's evaluation, from White's side">
+              <span class="eval-readout-side">White</span>
+              <span id="evalScoreLabel" class="eval-readout-value">—</span>
+            </span>
           </div>
           <div class="captured-strip">
             <span id="bottomCapturedPieces" class="captured-pieces"></span>
@@ -117,11 +149,11 @@
       <!-- Variation exploration banner -->
       <div id="variationBanner" class="banner banner-variation hidden">
         <div class="variation-info">
-          <span class="variation-pill">Variation</span>
+          <span id="variationPill" class="variation-pill">Variation</span>
           <strong id="variationMovesText"></strong>
           <span id="variationEvalTag" class="variation-eval-tag"></span>
         </div>
-        <button id="snapBackBtn" class="btn btn-sm btn-secondary" type="button">Back to Main Line</button>
+        <button id="snapBackBtn" class="btn btn-sm btn-secondary" type="button">Back to game</button>
       </div>
 
       <!-- What the side that just moved threatens (X) -->
@@ -157,6 +189,18 @@
         <button id="flipBoardBtn" class="btn btn-nav" type="button" title="Flip Board (F)" aria-label="Flip board">
           <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
         </button>
+        <div class="menu-anchor phone-only board-menu-anchor">
+          <button id="boardMenuBtn" class="btn btn-nav" type="button" aria-expanded="false" aria-controls="boardMenu" aria-label="Board options">
+            <svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
+          </button>
+          <div id="boardMenu" class="menu-panel menu-panel-up hidden" aria-label="Board options">
+            <button type="button" class="menu-item" data-proxy="navFirstBtn">First move</button>
+            <button type="button" class="menu-item" data-proxy="navLastBtn">Last move</button>
+            <button type="button" class="menu-item" data-proxy="navPlayBtn">Play through the game</button>
+            <button type="button" class="menu-item" data-proxy="flipBoardBtn">Flip board</button>
+            <button type="button" class="menu-item" data-proxy="threatBtn">Show threat</button>
+          </div>
+        </div>
         <button id="threatBtn" class="btn btn-nav" type="button" title="Show threat (X)" aria-label="Show threat" aria-pressed="false">
           <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><line x1="12" y1="1" x2="12" y2="4"/><line x1="12" y1="20" x2="12" y2="23"/><line x1="1" y1="12" x2="4" y2="12"/><line x1="20" y1="12" x2="23" y2="12"/></svg>
         </button>
@@ -175,104 +219,105 @@
     <!-- Right Column: Unified Studio Inspector -->
     <aside class="inspector">
       <nav class="sidebar-tabs" role="tablist">
-        <button id="tabReviewBtn" class="tab-btn active" type="button" role="tab" aria-selected="true">
+        <button id="tabReviewBtn" class="tab-btn active" type="button" role="tab" aria-selected="true" aria-controls="panelReview">
           Review
         </button>
-        <button id="tabMovesBtn" class="tab-btn" type="button" role="tab" aria-selected="false">
+        <button id="tabMovesBtn" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panelMoves" tabindex="-1">
           Moves <span id="plyCounter" class="tab-count">0</span>
         </button>
-        <button id="tabDrillsBtn" class="tab-btn" type="button" role="tab" aria-selected="false">
+        <button id="tabDrillsBtn" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panelDrills" tabindex="-1">
           Mistakes <span id="drillCountBadge" class="tab-count hidden">0</span>
         </button>
       </nav>
 
       <!-- TAB 1: GUIDED REVIEW -->
-      <div id="panelReview" class="tab-panel">
+      <div id="panelReview" class="tab-panel" role="tabpanel" aria-labelledby="tabReviewBtn">
         <div class="inspector-scroll">
-          <!-- Coach Card -->
-          <div id="coachCard" class="coach-card">
-            <div class="coach-card-top">
-              <div class="coach-body">
-                <div class="coach-title-row">
-                  <span id="moveBadge" class="class-badge badge-neutral">•</span>
-                  <h2 id="moveHeadline" class="move-headline">Game Review Ready</h2>
-                  <span id="coachMotifTag" class="motif-tag hidden"></span>
+          <!-- The selected move: grade, one consequence, one primary action. Engine detail waits under Analysis details. -->
+          <section id="coachCard" class="coach-card" aria-labelledby="moveHeadline">
+            <div class="coach-title-row">
+              <span id="moveBadge" class="grade-mark grade-mark-card is-empty" aria-hidden="true"></span>
+              <h2 id="moveHeadline" class="move-headline">Game review</h2>
+              <span id="moveGradeLabel" class="move-grade-label hidden"></span>
+              <span id="checkingLabel" class="checking-label hidden" title="A deeper Stockfish search may still change this grade">Checking</span>
+            </div>
+            <p id="moveSubline" class="coach-text">Load a game to review it with local Stockfish.</p>
+            <div id="coachActionsRow" class="coach-actions hidden"></div>
+
+            <details id="analysisDetails" class="analysis-details hidden">
+              <summary>Analysis details</summary>
+              <div class="analysis-details-body">
+                <p id="coachMoreText" class="coach-more hidden"></p>
+                <span id="coachMotifTag" class="motif-tag hidden"></span>
+
+                <div id="evalDeltaStrip" class="eval-delta-strip hidden">
+                  <span id="evalDeltaText"></span>
+                  <span id="moveAccuracyPill" class="move-acc-pill"></span>
+                  <span id="engineLossText" class="practical-impact"></span>
+                  <span id="practicalImpactText" class="practical-impact hidden"></span>
+                  <span id="moveDifficultyText" class="practical-impact hidden"></span>
+                  <span id="temptingMoveText" class="practical-impact hidden"></span>
+                  <span id="gradeConfidenceText" class="practical-impact hidden"></span>
                 </div>
-                <p id="moveSubline" class="coach-text">
-                  Click Start Review below to step through your game with local Stockfish MultiPV coaching.
-                </p>
+
+                <div id="pvLinesBox" class="pv-lines-box hidden">
+                  <div id="pvLineWrap" class="pv-line hidden">
+                    <span class="pv-rank">1</span>
+                    <span id="pvEval1" class="pv-eval"></span>
+                    <span id="pvLineText" class="line-moves"></span>
+                  </div>
+                  <div id="pvLine2Wrap" class="pv-line pv-line-secondary hidden">
+                    <span class="pv-rank">2</span>
+                    <span id="pvEval2" class="pv-eval"></span>
+                    <span id="pvLine2Text" class="line-moves"></span>
+                  </div>
+                </div>
+
+                <div id="coachReply" class="move-evidence hidden">
+                  <p id="coachReplyText"></p>
+                </div>
+
+                <div class="coach-actions">
+                  <button id="showBestLineBtn" class="btn btn-sm btn-secondary hidden" type="button">Play best line</button>
+                  <button id="playReplyBtn" class="btn btn-sm btn-secondary hidden" type="button">Play reply line</button>
+                  <button id="deepCheckBtn" class="btn btn-sm btn-secondary" type="button" aria-controls="deepCheckResult" title="Use a separate, deeper Stockfish search on this game move">Deep check</button>
+                  <button id="explainMistakeBtn" class="btn btn-sm btn-secondary hidden" type="button">AI explain</button>
+                </div>
+
+                <div id="deepCheckResult" class="move-evidence deep-evidence hidden" role="status">
+                  <p id="deepCheckStatus"></p>
+                  <p id="deepCheckLine" class="deep-evidence-line"></p>
+                  <button id="playDeepLineBtn" class="btn btn-sm btn-secondary hidden" type="button">Play deeper line</button>
+                </div>
+
+                <div id="aiCoachOutput" class="coach-output hidden">
+                  <div class="coach-output-header">AI coach</div>
+                  <p id="aiCoachText"></p>
+                </div>
+              </div>
+            </details>
+          </section>
+
+          <!-- Game accuracy, printed once per player on one baseline. -->
+          <section class="section-block accuracy-block" aria-labelledby="accuracyTitle">
+            <div class="section-header">
+              <h3 id="accuracyTitle" title="Game accuracy uses a Chess.com-compatible CAPS2 calibration.">Game accuracy</h3>
+              <span id="gameResultTag" class="result-tag"></span>
+            </div>
+            <div class="accuracy-line">
+              <div class="accuracy-player">
+                <span class="accuracy-name"><span class="player-swatch white" aria-hidden="true"></span><span id="accWhiteName">White</span><span id="accWhiteYou" class="you-tag hidden">You</span></span>
+                <span id="accWhiteVal" class="accuracy-value" title="White game accuracy (Chess.com-compatible CAPS2 calibration)">—</span>
+              </div>
+              <div class="accuracy-player">
+                <span class="accuracy-name"><span class="player-swatch black" aria-hidden="true"></span><span id="accBlackName">Black</span><span id="accBlackYou" class="you-tag hidden">You</span></span>
+                <span id="accBlackVal" class="accuracy-value" title="Black game accuracy (Chess.com-compatible CAPS2 calibration)">—</span>
               </div>
             </div>
-
-            <div id="evalDeltaStrip" class="eval-delta-strip hidden">
-              <span id="evalDeltaText"></span>
-              <span id="moveAccuracyPill" class="move-acc-pill"></span>
-              <span id="engineLossText" class="practical-impact"></span>
-              <span id="practicalImpactText" class="practical-impact hidden"></span>
-              <span id="moveDifficultyText" class="practical-impact hidden"></span>
-              <span id="temptingMoveText" class="practical-impact hidden"></span>
-              <span id="gradeConfidenceText" class="practical-impact hidden"></span>
-            </div>
-
-            <!-- Dual-Line MultiPV 2 Engine Lines -->
-            <div id="pvLinesBox" class="pv-lines-box hidden">
-              <div id="pvLineWrap" class="pv-line hidden">
-                <span class="pv-rank pv-rank-1">#1</span>
-                <span id="pvEval1" class="pv-eval"></span>
-                <span id="pvLineText" class="line-moves"></span>
-              </div>
-              <div id="pvLine2Wrap" class="pv-line pv-line-secondary hidden">
-                <span class="pv-rank pv-rank-2">#2</span>
-                <span id="pvEval2" class="pv-eval"></span>
-                <span id="pvLine2Text" class="line-moves"></span>
-              </div>
-            </div>
-
-            <div id="coachActionsRow" class="coach-actions hidden">
-              <button id="retryThisMoveBtn" class="btn btn-sm btn-warn hidden" type="button">
-                Retry Move
-              </button>
-              <button id="showBestLineBtn" class="btn btn-sm btn-secondary hidden" type="button">
-                Show Best Line
-              </button>
-              <button id="deepCheckBtn" class="btn btn-sm btn-secondary" type="button" aria-controls="deepCheckResult" title="Use a separate, deeper Stockfish search on this game move">Deep Check</button>
-              <button id="explainMistakeBtn" class="btn btn-sm btn-coach hidden" type="button">
-                AI Deep Explain
-              </button>
-            </div>
-
-            <div id="coachReply" class="move-evidence hidden">
-              <p id="coachReplyText"></p>
-              <div class="coach-actions">
-                <button id="showReplyBtn" class="btn btn-sm btn-secondary" type="button" aria-pressed="false">Show on board</button>
-                <button id="playReplyBtn" class="btn btn-sm btn-secondary" type="button">Play reply line</button>
-              </div>
-            </div>
-
-            <div id="deepCheckResult" class="move-evidence deep-evidence hidden" role="status">
-              <p id="deepCheckStatus"></p>
-              <p id="deepCheckLine" class="deep-evidence-line"></p>
-              <button id="playDeepLineBtn" class="btn btn-sm btn-secondary hidden" type="button">Play deeper line</button>
-            </div>
-
-            <div id="aiCoachOutput" class="coach-output hidden">
-              <div class="coach-output-header">AI Coach</div>
-              <p id="aiCoachText"></p>
-            </div>
-          </div>
-
-          <details id="openingStudy" class="opening-study hidden">
-            <summary>Opening study <span id="openingStudyName"></span></summary>
-            <div class="opening-study-content">
-              <p id="openingDeparture"></p>
-              <button id="openingDepartureBtn" class="btn btn-sm btn-secondary hidden" type="button">Go to departure</button>
-              <div id="openingChoices" class="opening-choices"></div>
-              <p id="openingSample" class="opening-sample"></p>
-            </div>
-          </details>
+          </section>
 
           <!-- Evaluation Graph + Key Moments -->
-          <div class="section-block">
+          <div class="section-block chart-block">
             <div class="section-header">
               <h3 id="chartTitle">Advantage</h3>
               <div id="chartTabs" class="chart-tabs hidden" role="tablist" aria-label="Chart">
@@ -292,120 +337,99 @@
             </div>
           </div>
 
-          <!-- Accuracy rings, ACPL, phase scores, and move grades -->
-          <div class="section-block">
+          <!-- Move grades: the ones in this game first; each nonzero count jumps to that side's next such move. -->
+          <section class="section-block" aria-labelledby="gradesTitle">
             <div class="section-header">
-              <h3 title="Game accuracy uses a Chess.com-compatible CAPS2 calibration. ACPL is average centipawn loss. The Lichess-style score and Chess.com's own score are shown under each ring when available.">Performance</h3>
-              <div class="summary-tags">
-                <span id="gameResultTag" class="result-tag"></span>
-              </div>
+              <h3 id="gradesTitle">Move grades</h3>
+              <button id="allGradesBtn" class="btn btn-sm btn-quiet" type="button" aria-pressed="false">All grades</button>
             </div>
-
-            <div class="accuracy-rings-row">
-              <div class="ring-card ring-white">
-                <div class="ring-svg-wrap">
-                  <svg viewBox="0 0 56 56" class="ring-svg">
-                    <circle class="ring-track" cx="28" cy="28" r="22"/>
-                    <circle id="accWhiteRing" class="ring-progress" cx="28" cy="28" r="22"/>
-                  </svg>
-                  <span id="accWhiteVal" class="ring-num" title="White game accuracy (Chess.com-compatible CAPS2 calibration)">--</span>
-                </div>
-                <div class="ring-meta">
-                  <span class="ring-side">White</span>
-                  <span id="accWhiteName" class="ring-player">White</span>
-                  <span id="scoredWhiteMoves" class="ring-acpl" title="Discretionary moves scored by Stockfish. Book moves count. Forced moves are excluded from decision counts but count as 100% in game accuracy."></span>
-                  <span id="acplWhiteVal" class="ring-acpl">-- ACPL</span>
-                  <span id="accuracyRefWhite" class="ring-acpl hidden"></span>
-                  <span id="qualityWhiteVal" class="ring-acpl" title="Out of 100. Larger Stockfish expected-score losses carry more weight."></span>
-                  <span id="worstWhiteVal" class="ring-acpl" title="Largest single-move Stockfish expected-score loss."></span>
-                </div>
-              </div>
-
-              <div class="ring-card ring-black">
-                <div class="ring-svg-wrap">
-                  <svg viewBox="0 0 56 56" class="ring-svg">
-                    <circle class="ring-track" cx="28" cy="28" r="22"/>
-                    <circle id="accBlackRing" class="ring-progress" cx="28" cy="28" r="22"/>
-                  </svg>
-                  <span id="accBlackVal" class="ring-num" title="Black game accuracy (Chess.com-compatible CAPS2 calibration)">--</span>
-                </div>
-                <div class="ring-meta">
-                  <span class="ring-side">Black</span>
-                  <span id="accBlackName" class="ring-player">Black</span>
-                  <span id="scoredBlackMoves" class="ring-acpl" title="Discretionary moves scored by Stockfish. Book moves count. Forced moves are excluded from decision counts but count as 100% in game accuracy."></span>
-                  <span id="acplBlackVal" class="ring-acpl">-- ACPL</span>
-                  <span id="accuracyRefBlack" class="ring-acpl hidden"></span>
-                  <span id="qualityBlackVal" class="ring-acpl" title="Out of 100. Larger Stockfish expected-score losses carry more weight."></span>
-                  <span id="worstBlackVal" class="ring-acpl" title="Largest single-move Stockfish expected-score loss."></span>
-                </div>
-              </div>
-            </div>
-
-            <section id="performanceContext" class="performance-context hidden" aria-label="Performance context">
-              <p id="peerWhiteContext" class="hidden"></p>
-              <p id="peerBlackContext" class="hidden"></p>
-              <p id="personalContext" class="hidden"></p>
-            </section>
-
-            <div id="phaseStrip" class="phase-strip hidden">
-              <div class="phase-item">
-                <span class="phase-label">Opening</span>
-                <span id="phaseOpeningVal" class="phase-val">--</span>
-                <div class="phase-bar"><div id="phaseOpeningBar" class="phase-bar-fill"></div></div>
-              </div>
-              <div class="phase-item">
-                <span class="phase-label">Middlegame</span>
-                <span id="phaseMiddleVal" class="phase-val">--</span>
-                <div class="phase-bar"><div id="phaseMiddleBar" class="phase-bar-fill"></div></div>
-              </div>
-              <div class="phase-item">
-                <span class="phase-label">Endgame</span>
-                <span id="phaseEndVal" class="phase-val">--</span>
-                <div class="phase-bar"><div id="phaseEndBar" class="phase-bar-fill"></div></div>
-              </div>
-            </div>
-
-            <table class="breakdown-table" aria-label="Move classification breakdown">
+            <table class="breakdown-table" aria-labelledby="gradesTitle">
               <thead>
                 <tr>
-                  <th>Classification</th>
+                  <th>Grade</th>
                   <th class="num">White</th>
                   <th class="num">Black</th>
                 </tr>
               </thead>
               <tbody id="breakdownBody"></tbody>
             </table>
-          </div>
+          </section>
+
+          <details id="scoringDetails" class="scoring-details">
+            <summary>Scoring details</summary>
+            <div class="scoring-details-body">
+              <dl class="scoring-grid">
+                <dt></dt><dd class="scoring-head">White</dd><dd class="scoring-head">Black</dd>
+                <dt>Scored decisions</dt><dd id="scoredWhiteMoves" title="Discretionary moves scored by Stockfish. Book moves count. Forced moves are excluded from decision counts but count as 100% in game accuracy."></dd><dd id="scoredBlackMoves"></dd>
+                <dt>Average centipawn loss</dt><dd id="acplWhiteVal">—</dd><dd id="acplBlackVal">—</dd>
+                <dt>Reference scores</dt><dd id="accuracyRefWhite">—</dd><dd id="accuracyRefBlack">—</dd>
+                <dt title="Out of 100. Larger Stockfish expected-score losses carry more weight.">Decision quality</dt><dd id="qualityWhiteVal">—</dd><dd id="qualityBlackVal">—</dd>
+                <dt title="Largest single-move Stockfish expected-score loss.">Biggest loss</dt><dd id="worstWhiteVal">—</dd><dd id="worstBlackVal">—</dd>
+              </dl>
+
+              <div id="phaseStrip" class="phase-strip hidden">
+                <div class="phase-item">
+                  <span class="phase-label">Opening</span>
+                  <span id="phaseOpeningVal" class="phase-val">—</span>
+                </div>
+                <div class="phase-item">
+                  <span class="phase-label">Middlegame</span>
+                  <span id="phaseMiddleVal" class="phase-val">—</span>
+                </div>
+                <div class="phase-item">
+                  <span class="phase-label">Endgame</span>
+                  <span id="phaseEndVal" class="phase-val">—</span>
+                </div>
+              </div>
+
+              <section id="performanceContext" class="performance-context hidden" aria-label="Performance context">
+                <p id="peerWhiteContext" class="hidden"></p>
+                <p id="peerBlackContext" class="hidden"></p>
+                <p id="personalContext" class="hidden"></p>
+              </section>
+            </div>
+          </details>
+
+          <details id="openingStudy" class="opening-study hidden">
+            <summary>Opening study <span id="openingStudyName"></span></summary>
+            <div class="opening-study-content">
+              <p id="openingDeparture"></p>
+              <button id="openingDepartureBtn" class="btn btn-sm btn-secondary hidden" type="button">Go to departure</button>
+              <div id="openingChoices" class="opening-choices"></div>
+              <p id="openingSample" class="opening-sample"></p>
+            </div>
+          </details>
+
         </div>
 
         <!-- Pinned Primary Guided Footer -->
-        <div class="guided-footer">
+        <div id="guidedFooter" class="guided-footer">
           <button id="guidedPrevBtn" class="btn btn-secondary guided-back-btn" type="button" title="Previous move (ArrowLeft)">
-            ← Back
+            Back
           </button>
-          <button id="guidedNextBtn" class="btn btn-primary-cta" type="button" title="Next move (ArrowRight / Enter)">
-            Start Review →
+          <button id="guidedNextBtn" class="btn btn-secondary guided-next-btn" type="button" title="Next move (ArrowRight / Enter)">
+            Next move
           </button>
         </div>
       </div>
 
       <!-- TAB 2: FULL MOVE LIST -->
-      <div id="panelMoves" class="tab-panel hidden">
+      <div id="panelMoves" class="tab-panel hidden" role="tabpanel" aria-labelledby="tabMovesBtn">
         <div class="inspector-scroll">
           <div class="section-header">
-            <h3>Algebraic Notation</h3>
+            <h3>Moves</h3>
             <div class="moves-export">
               <span id="exportStatus" class="export-status" role="status"></span>
               <button id="copyPgnBtn" class="btn btn-sm btn-secondary" type="button" title="Copy the game as PGN with evaluations, grades, and Stockfish's better lines">Copy PGN</button>
               <button id="downloadPgnBtn" class="btn btn-sm btn-secondary" type="button" title="Save the game as an annotated .pgn file">Download</button>
             </div>
           </div>
-          <div id="moveList" class="move-list" role="listbox" aria-label="Game move list"></div>
+          <div id="moveList" class="move-list" role="group" aria-label="Game moves"></div>
         </div>
       </div>
 
       <!-- TAB 3: RETRY YOUR MISTAKES DRILL TRAINER -->
-      <div id="panelDrills" class="tab-panel hidden">
+      <div id="panelDrills" class="tab-panel hidden" role="tabpanel" aria-labelledby="tabDrillsBtn">
         <div class="inspector-scroll drill-panel">
           <div class="drill-top-row">
             <span class="drill-badge">Mistake trainer</span>
@@ -421,7 +445,7 @@
           <div id="drillControls" class="drill-controls hidden">
             <button id="drillHintBtn" class="btn btn-secondary" type="button">Hint</button>
             <button id="drillRevealBtn" class="btn btn-secondary" type="button">Show Answer</button>
-            <button id="drillNextBtn" class="btn btn-primary-cta hidden" type="button">Next Mistake →</button>
+            <button id="drillNextBtn" class="btn btn-primary hidden" type="button">Next Mistake →</button>
           </div>
 
           <div id="drillDoneCard" class="drill-done hidden">
@@ -439,7 +463,7 @@
   <aside id="settingsDrawer" class="drawer hidden" aria-label="Settings and AI Coach">
     <div class="drawer-header">
       <h2>Settings & AI Coach</h2>
-      <button id="closeSettingsBtn" class="btn btn-ghost" type="button" aria-label="Close">✕</button>
+      <button id="closeSettingsBtn" class="btn btn-close" type="button" aria-label="Close settings"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button>
     </div>
 
     <div class="drawer-body">
@@ -509,7 +533,7 @@
       </label>
 
       <div class="drawer-footer">
-        <button id="saveSettingsBtn" class="btn btn-accent" type="button">Save Settings</button>
+        <button id="saveSettingsBtn" class="btn btn-primary" type="button">Save Settings</button>
         <span id="settingsSavedMsg" class="saved-msg"></span>
       </div>
 
@@ -528,7 +552,7 @@
     <div class="modal shortcuts-modal" role="dialog" aria-modal="true" aria-labelledby="shortcutsTitle">
       <div class="modal-header">
         <h2 id="shortcutsTitle">Shortcuts</h2>
-        <button id="closeShortcutsBtn" class="btn btn-ghost" type="button" aria-label="Close">✕</button>
+        <button id="closeShortcutsBtn" class="btn btn-close" type="button" aria-label="Close shortcuts"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button>
       </div>
       <div class="modal-body shortcuts-body">
         <section>
@@ -574,10 +598,10 @@
     <div class="modal">
       <div class="modal-header">
         <h2>Load Game PGN</h2>
-        <button id="closePgnModalBtn" class="btn btn-ghost" type="button" aria-label="Close">✕</button>
+        <button id="closePgnModalBtn" class="btn btn-close" type="button" aria-label="Close"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button>
       </div>
       <div class="modal-body">
-        <div id="pgnErrorBanner" class="pgn-error hidden"></div>
+        <div id="pgnErrorBanner" class="pgn-error hidden" role="alert"></div>
         <label class="field">
           <span>Your Color</span>
           <select id="pgnColorSelect">
@@ -600,7 +624,7 @@
       </div>
       <div class="modal-footer">
         <button id="cancelPgnBtn" class="btn btn-secondary" type="button">Cancel</button>
-        <button id="loadPgnConfirmBtn" class="btn btn-accent" type="button">Analyze Game</button>
+        <button id="loadPgnConfirmBtn" class="btn btn-primary" type="button">Analyze Game</button>
       </div>
     </div>
   </div>

@@ -2,7 +2,10 @@ import { gradeIcon } from "./grade-icons.js";
 import { Chess, DEFAULT_POSITION } from "./vendor/chess.js/chess.js";
 import { COLOR, INPUT_EVENT_TYPE } from "./vendor/cm-chessboard/src/Chessboard.js";
 import { MARKER_TYPE } from "./vendor/cm-chessboard/src/extensions/markers/Markers.js";
-import { createBoard, requestPromotion, normalizePieceSet, setPieceSet } from "./board-setup.js";
+import {
+  clearPlayedMove, createBoard, markPlayedMove, normalizePieceSet, renderCoordinates, requestPromotion, setPieceSet,
+} from "./board-setup.js";
+import { evalScale, firstSentence, gradeTone, moveActions, openingInvitation } from "./review-guide.js";
 import {
   ACCURACY_MODEL_VERSION,
   CLASSIFICATIONS,
@@ -26,7 +29,7 @@ import { EnginePool, enginePoolSize } from "./engine-pool.js";
 import { runReview } from "./review-run.js";
 import { AI_PRESETS, coachEndpoint, coachRequestBody, migrateCoachSettings } from "./coach-api.js";
 import { coachEvidence } from "./coach-evidence.js";
-import { findTactic, reviewTactics, tacticArrows } from "./motifs.js";
+import { findTactic, reviewTactics } from "./motifs.js";
 import { captureGain, describeThreat, lineSteps, threatFen } from "./lines.js";
 import { arrowLine, makeShape, shapeColor, squareAt, squareCenter, toggleShape } from "./board-shapes.js";
 import { annotatedPgn, GRADE_NAG, mistakeComment, pgnFileName, swingText } from "./annotated-pgn.js";
@@ -55,12 +58,9 @@ import { STOCKFISH_WORKER_PATH } from "./vendor/stockfish/engine-config.js";
 const extension = globalThis.browser ?? globalThis.chrome;
 const trainingArea = extension?.storage?.local ?? webStorageArea(globalThis.localStorage);
 const SVG_NS = "http://www.w3.org/2000/svg";
-const RING_CIRCUMFERENCE = 2 * Math.PI * 22;
+// Arrows drawn while a line plays or a variation is evaluated. The review's own answers use the shape layer.
 const ARROW_BEST = { class: "arrow-best" };
-const ARROW_PLAYED_BAD = { class: "arrow-played-bad" };
-const ARROW_BRILLIANT = { class: "arrow-brilliant" };
 const ARROW_COACH_REPLY = { class: "arrow-coach-reply" };
-const ARROW_TACTIC = { class: "arrow-tactic" };
 const BOOK_CLASSIFICATION = { key: "book", label: "Book", symbol: "📖", color: "#a88865" };
 const REVIEW_CLASSIFICATIONS = { ...CLASSIFICATIONS, book: BOOK_CLASSIFICATION };
 
@@ -153,6 +153,8 @@ function playSound(kind = "move") {
 }
 
 const state = {
+  // The message when Stockfish stopped mid-review, shown with a way to try again.
+  engineError: "",
   gameMeta: null,
   gameHeaders: null,
   positions: [],
@@ -188,7 +190,13 @@ const state = {
   variationBasePly: 0,
   variationUci: [],
   variationMoves: [],
+  // Names a position shown without moves, such as the position before a mistake under "Show better move".
+  variationLabel: "",
   variationEvalRunId: 0,
+  // The one engine arrow that answers a question ("Show reply", "Show better move"), on the position it belongs to.
+  answerArrow: null,
+  // The review's invitation at the starting position, once the review has finished.
+  invitation: { kind: "pending" },
   // The latest evaluation of the variation position, so a threat can be judged against it.
   variationEval: null,
   boardEpoch: 0,
@@ -216,6 +224,12 @@ const state = {
     apiKey: "",
   },
 };
+
+const reducedMotionQuery = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+/** Reduced motion settles every change immediately, in script as in CSS. */
+function reducedMotion() {
+  return Boolean(reducedMotionQuery?.matches);
+}
 
 let board = null;
 let engine = null;
@@ -277,6 +291,8 @@ const dom = {
   evalBar: document.getElementById("evalBar"),
   evalFillWhite: document.getElementById("evalFillWhite"),
   evalScoreLabel: document.getElementById("evalScoreLabel"),
+  rankCoords: document.getElementById("rankCoords"),
+  fileCoords: document.getElementById("fileCoords"),
   boardThemeWrap: document.getElementById("boardThemeWrap"),
   boardEl: document.getElementById("board"),
   squareBadgeOverlay: document.getElementById("squareBadgeOverlay"),
@@ -298,6 +314,7 @@ const dom = {
 
   variationBanner: document.getElementById("variationBanner"),
   variationMovesText: document.getElementById("variationMovesText"),
+  variationPill: document.getElementById("variationPill"),
   variationEvalTag: document.getElementById("variationEvalTag"),
   snapBackBtn: document.getElementById("snapBackBtn"),
 
@@ -340,11 +357,14 @@ const dom = {
   pvEval2: document.getElementById("pvEval2"),
   pvLine2Text: document.getElementById("pvLine2Text"),
   coachActionsRow: document.getElementById("coachActionsRow"),
-  retryThisMoveBtn: document.getElementById("retryThisMoveBtn"),
+  moveGradeLabel: document.getElementById("moveGradeLabel"),
+  checkingLabel: document.getElementById("checkingLabel"),
+  analysisDetails: document.getElementById("analysisDetails"),
+  coachMoreText: document.getElementById("coachMoreText"),
+  moveAnnouncer: document.getElementById("moveAnnouncer"),
   showBestLineBtn: document.getElementById("showBestLineBtn"),
   coachReply: document.getElementById("coachReply"),
   coachReplyText: document.getElementById("coachReplyText"),
-  showReplyBtn: document.getElementById("showReplyBtn"),
   playReplyBtn: document.getElementById("playReplyBtn"),
   deepCheckBtn: document.getElementById("deepCheckBtn"),
   deepCheckResult: document.getElementById("deepCheckResult"),
@@ -356,6 +376,7 @@ const dom = {
   aiCoachText: document.getElementById("aiCoachText"),
   guidedPrevBtn: document.getElementById("guidedPrevBtn"),
   guidedNextBtn: document.getElementById("guidedNextBtn"),
+  guidedFooter: document.getElementById("guidedFooter"),
 
   evalGraphSvg: document.getElementById("evalGraphSvg"),
   evalGraphWrap: document.getElementById("evalGraphWrap"),
@@ -374,25 +395,23 @@ const dom = {
   gameResultTag: document.getElementById("gameResultTag"),
   accWhiteName: document.getElementById("accWhiteName"),
   accWhiteVal: document.getElementById("accWhiteVal"),
-  accWhiteRing: document.getElementById("accWhiteRing"),
+  accWhiteYou: document.getElementById("accWhiteYou"),
   accuracyRefWhite: document.getElementById("accuracyRefWhite"),
   acplWhiteVal: document.getElementById("acplWhiteVal"),
   qualityWhiteVal: document.getElementById("qualityWhiteVal"),
   worstWhiteVal: document.getElementById("worstWhiteVal"),
   accBlackName: document.getElementById("accBlackName"),
   accBlackVal: document.getElementById("accBlackVal"),
-  accBlackRing: document.getElementById("accBlackRing"),
+  accBlackYou: document.getElementById("accBlackYou"),
+  allGradesBtn: document.getElementById("allGradesBtn"),
   accuracyRefBlack: document.getElementById("accuracyRefBlack"),
   acplBlackVal: document.getElementById("acplBlackVal"),
   qualityBlackVal: document.getElementById("qualityBlackVal"),
   worstBlackVal: document.getElementById("worstBlackVal"),
   phaseStrip: document.getElementById("phaseStrip"),
   phaseOpeningVal: document.getElementById("phaseOpeningVal"),
-  phaseOpeningBar: document.getElementById("phaseOpeningBar"),
   phaseMiddleVal: document.getElementById("phaseMiddleVal"),
-  phaseMiddleBar: document.getElementById("phaseMiddleBar"),
   phaseEndVal: document.getElementById("phaseEndVal"),
-  phaseEndBar: document.getElementById("phaseEndBar"),
   scoredWhiteMoves: document.getElementById("scoredWhiteMoves"),
   scoredBlackMoves: document.getElementById("scoredBlackMoves"),
   performanceContext: document.getElementById("performanceContext"),
@@ -417,6 +436,7 @@ const dom = {
   settingsDrawer: document.getElementById("settingsDrawer"),
   reportProblemLink: document.getElementById("reportProblemLink"),
   reportErrorLink: document.getElementById("reportErrorLink"),
+  retryAnalysisBtn: document.getElementById("retryAnalysisBtn"),
   closeSettingsBtn: document.getElementById("closeSettingsBtn"),
   themeChips: Array.from(document.querySelectorAll(".theme-chip")),
   pieceChips: Array.from(document.querySelectorAll(".piece-chip")),
@@ -494,6 +514,9 @@ dom.pieceChips.forEach((chip) => {
 function updateSoundIcon() {
   dom.soundOnIcon.classList.toggle("hidden", !state.soundEnabled);
   dom.soundOffIcon.classList.toggle("hidden", state.soundEnabled);
+  dom.soundToggleBtn.setAttribute("aria-pressed", String(state.soundEnabled));
+  const item = document.getElementById("moreSoundItem");
+  if (item) item.textContent = `Move sounds: ${state.soundEnabled ? "on" : "off"}`;
 }
 
 function updatePlayIcon(isPlaying) {
@@ -502,27 +525,23 @@ function updatePlayIcon(isPlaying) {
   dom.navPlayBtn.classList.toggle("playing", isPlaying);
 }
 
-function updateAccuracyRing(valEl, ringEl, value) {
+/** One game accuracy, to one decimal; a dash keeps its place while there is no score. */
+function setAccuracyValue(valEl, value) {
   if (value === null || value === undefined || Number.isNaN(value)) {
-    valEl.textContent = "--";
-    valEl.title = "Game accuracy (Chess.com-compatible CAPS2 calibration)";
-    ringEl.style.strokeDashoffset = String(RING_CIRCUMFERENCE);
+    valEl.textContent = "—";
+    valEl.classList.add("is-empty");
     return;
   }
-  const clamped = Math.max(0, Math.min(100, value));
-  valEl.textContent = `${clamped.toFixed(1)}%`;
-  valEl.title = `Game accuracy (Chess.com-compatible CAPS2 calibration) · ${clamped.toFixed(1)}%`;
-  const offset = RING_CIRCUMFERENCE * (1 - clamped / 100);
-  ringEl.style.strokeDashoffset = offset.toFixed(2);
+  valEl.textContent = Math.max(0, Math.min(100, value)).toFixed(1);
+  valEl.classList.remove("is-empty");
 }
 
 /** The Lichess-style number and, when supplied by the Chess.com API, Chess.com's own score. */
 function setAccuracyDetails(element, lichess, chesscom) {
   const parts = [];
-  if (Number.isFinite(lichess)) parts.push(`Lichess-style ${lichess.toFixed(1)}%`);
-  if (Number.isFinite(chesscom)) parts.push(`Chess.com ${chesscom.toFixed(1)}%`);
-  element.textContent = parts.join(" · ");
-  element.classList.toggle("hidden", parts.length === 0);
+  if (Number.isFinite(lichess)) parts.push(`Lichess-style ${lichess.toFixed(1)}`);
+  if (Number.isFinite(chesscom)) parts.push(`Chess.com ${chesscom.toFixed(1)}`);
+  element.textContent = parts.length ? parts.join(" · ") : "—";
   element.title = "Lichess-style game accuracy uses Lichess's volatility/harmonic blend. Chess.com is the Game Review score stored by Chess.com, when available.";
 }
 
@@ -539,6 +558,7 @@ function switchTab(tabName) {
     const active = key === tabName;
     btn.classList.toggle("active", active);
     btn.setAttribute("aria-selected", String(active));
+    btn.tabIndex = active ? 0 : -1;
     panel.classList.toggle("hidden", !active);
   }
 
@@ -560,6 +580,95 @@ document.addEventListener("visibilitychange", () => {
 dom.tabReviewBtn.addEventListener("click", () => switchTab("review"));
 dom.tabMovesBtn.addEventListener("click", () => switchTab("moves"));
 dom.tabDrillsBtn.addEventListener("click", () => switchTab("drills"));
+
+// Arrow keys, Home and End move between the tabs, as in any tab list; they never step through the game here.
+dom.tabReviewBtn.parentElement.addEventListener("keydown", (event) => {
+  const tabs = [[dom.tabReviewBtn, "review"], [dom.tabMovesBtn, "moves"], [dom.tabDrillsBtn, "drills"]];
+  const index = tabs.findIndex(([button]) => button === document.activeElement);
+  if (index < 0) return;
+  const next = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: tabs.length - 1 }[event.key];
+  if (next === undefined) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const [button, name] = tabs[(next + tabs.length) % tabs.length];
+  switchTab(name);
+  button.focus();
+});
+
+// ── Disclosure menus: More in the phone header, Board options under the phone board ────────────────
+// Each item stands in for a control the phone layout hides. Escape, an outside press or a choice closes the
+// menu and returns focus to its button; a dialog opened from it returns focus there when it closes.
+const menuClosers = [];
+let dialogReturn = null;
+
+function rememberFocus() {
+  const active = document.activeElement;
+  dialogReturn = active && active !== document.body ? active : null;
+}
+
+function restoreFocus() {
+  const target = dialogReturn;
+  dialogReturn = null;
+  if (target?.isConnected && target.offsetParent !== null) target.focus({ preventScroll: true });
+}
+
+function setupMenu(button, panel, onOpen = () => {}) {
+  if (!button || !panel) return;
+  const items = () => [...panel.querySelectorAll("select, button:not(:disabled)")];
+  const close = (restore = true) => {
+    if (panel.classList.contains("hidden")) return;
+    panel.classList.add("hidden");
+    button.setAttribute("aria-expanded", "false");
+    if (restore) button.focus({ preventScroll: true });
+  };
+  const open = () => {
+    for (const closer of menuClosers) closer(false);
+    onOpen();
+    for (const item of panel.querySelectorAll("[data-proxy]")) {
+      item.disabled = Boolean(document.getElementById(item.dataset.proxy)?.disabled);
+    }
+    panel.classList.remove("hidden");
+    button.setAttribute("aria-expanded", "true");
+    items()[0]?.focus({ preventScroll: true });
+  };
+  menuClosers.push(close);
+  button.addEventListener("click", () => (panel.classList.contains("hidden") ? open() : close()));
+  panel.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      event.stopPropagation();
+      close();
+      return;
+    }
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    if (event.target.tagName === "SELECT") return;
+    event.preventDefault();
+    event.stopPropagation();
+    const list = items();
+    const index = list.indexOf(document.activeElement);
+    list[(index + (event.key === "ArrowDown" ? 1 : -1) + list.length) % list.length]?.focus();
+  });
+  panel.addEventListener("click", (event) => {
+    const item = event.target.closest("[data-proxy]");
+    if (!item) return;
+    close(false);
+    button.focus({ preventScroll: true });
+    document.getElementById(item.dataset.proxy)?.click();
+  });
+  document.addEventListener("pointerdown", (event) => {
+    if (!panel.contains(event.target) && !button.contains(event.target)) close(false);
+  });
+}
+
+const moreDepthSelect = document.getElementById("moreDepthSelect");
+setupMenu(document.getElementById("moreBtn"), document.getElementById("moreMenu"), () => {
+  moreDepthSelect.value = dom.depthSelect.value;
+  moreDepthSelect.disabled = dom.depthSelect.disabled;
+});
+moreDepthSelect?.addEventListener("change", () => {
+  dom.depthSelect.value = moreDepthSelect.value;
+  dom.depthSelect.dispatchEvent(new Event("change"));
+});
+setupMenu(document.getElementById("boardMenuBtn"), document.getElementById("boardMenu"));
 
 function parseUci(uci) {
   if (!uci || uci.length < 4) return null;
@@ -639,7 +748,7 @@ function recordedRating(gameRating, pgnRating) {
 /** Put a position on the board. Every position change goes through here so drawings and the threat follow it. */
 function showPosition(fen, animated = true) {
   state.shownFen = fen;
-  board.setPosition(fen, animated);
+  board.setPosition(fen, animated && !reducedMotion());
   renderShapeLayer();
   if (state.showThreat) refreshThreat();
 }
@@ -651,6 +760,7 @@ function initBoard(orientation = "w") {
 
   state.orientation = orientation;
   board = createBoard(dom.boardEl, { orientation });
+  renderCoordinates(dom.rankCoords, dom.fileCoords, orientation);
   enableBoardInput();
 }
 
@@ -788,7 +898,7 @@ function commitBoardMove(activeChess, move) {
   state.variationMoves.push(moveObj.san);
   state.coachReplyPly = null;
   board.removeArrows();
-  board.removeMarkers(MARKER_TYPE.frameDanger);
+  clearPlayedMove(board);
   dom.squareBadgeOverlay.classList.add("hidden");
   updateCapturedPieces(activeChess.fen());
   renderVariationBanner();
@@ -854,7 +964,10 @@ function getActiveChessInstance() {
 function renderVariationBanner() {
   if (state.exploring) {
     dom.variationBanner.classList.remove("hidden");
-    dom.variationMovesText.textContent = state.variationMoves.join(" ");
+    // A labelled position (the board before a mistake) names itself until a move is played from it.
+    const labelled = state.variationLabel && !state.variationMoves.length;
+    dom.variationPill.textContent = labelled ? "Position" : "Variation";
+    dom.variationMovesText.textContent = labelled ? state.variationLabel : state.variationMoves.join(" ");
   } else {
     dom.variationBanner.classList.add("hidden");
     dom.variationMovesText.textContent = "";
@@ -958,6 +1071,7 @@ function clearVariationState() {
   state.variationBasePly = 0;
   state.variationUci = [];
   state.variationMoves = [];
+  state.variationLabel = "";
 }
 
 function exitVariation() {
@@ -991,7 +1105,7 @@ function playVariationOnBoard(basePly, pvMoves, arrow, prefix = []) {
   state.variationUci = prefix.slice();
   state.variationMoves = prefix.length ? sim.history().slice(-prefix.length) : [];
   board.removeArrows();
-  board.removeMarkers(MARKER_TYPE.frameDanger);
+  clearPlayedMove(board);
   dom.squareBadgeOverlay.classList.add("hidden");
   showPosition(sim.fen(), true);
   updateCapturedPieces(sim.fen());
@@ -1075,7 +1189,10 @@ function loadGameFromPayload(payload) {
     white: { username: whiteName, ...recordedRating(payload.white?.rating, headers.WhiteElo), result: payload.white?.result || "" },
     black: { username: blackName, ...recordedRating(payload.black?.rating, headers.BlackElo), result: payload.black?.result || "" },
     playedColor: knownSide || payload.playedColor || positions[1].move.color,
+    // Whether the player's side is known. A PGN nobody owns names sides instead of saying "you".
+    sideKnown: Boolean(knownSide),
   };
+  state.invitation = { kind: "pending" };
 
   state.positions = positions;
   state.bookMoves = bookMoves;
@@ -1231,11 +1348,18 @@ async function recordReviewedGame(runId, depth) {
   }
 }
 
+/** The progress bar's fill, as a transform so it never animates layout. */
+function setProgress(percent) {
+  dom.progressFill.style.transform = `scaleX(${(Math.max(0, Math.min(100, percent)) / 100).toFixed(3)})`;
+}
+
 async function runFullAnalysis() {
   if (!state.positions.length || state.isAnalyzing) return;
 
   const runId = ++state.analysisRunId;
   state.isAnalyzing = true;
+  state.engineError = "";
+  dom.retryAnalysisBtn.classList.add("hidden");
   updateExportButtons();
   const depth = Number(dom.depthSelect.value) || 16;
 
@@ -1244,11 +1368,12 @@ async function runFullAnalysis() {
   clearPerformanceContext();
   dom.progressBarWrap.classList.remove("hidden");
   dom.reportErrorLink.classList.add("hidden");
-  dom.progressFill.style.width = "0%";
+  setProgress(0);
   dom.progressLabel.textContent = "Loading Stockfish 19…";
   dom.reanalyzeBtn.disabled = true;
   state.evals.fill(null);
   state.moveReviews.fill(null);
+  state.invitation = { kind: "pending" };
   state.coachCache.clear();
   state.humanForecasts.clear();
   state.humanForecastTried.clear();
@@ -1278,11 +1403,11 @@ async function runFullAnalysis() {
       dom.progressLabel.textContent = `Loading Stockfish 19 · ${engines}…`;
     } else if (quickDone < decisions) {
       dom.progressLabel.textContent = `Stockfish 19 · quick pass ${quickDone} of ${decisions} moves · depth ${depth} · ${engines}`;
-      dom.progressFill.style.width = `${Math.round(quickDone / Math.max(1, decisions) * 50)}%`;
+      setProgress(quickDone / Math.max(1, decisions) * 50);
     } else {
       const checked = deepTotal - state.pendingPlies.size;
       dom.progressLabel.textContent = `Stockfish 19 · checking close calls deeper · ${checked} of ${deepTotal} · ${engines}`;
-      dom.progressFill.style.width = `${50 + Math.round(checked / Math.max(1, deepTotal) * 50)}%`;
+      setProgress(50 + checked / Math.max(1, deepTotal) * 50);
     }
   };
   // Results arrive out of order from several engines; draw them at most every 100 ms.
@@ -1390,7 +1515,7 @@ async function runFullAnalysis() {
     pool.close();
     if (enginePool === pool) enginePool = null;
     state.isAnalyzing = false;
-    dom.progressFill.style.width = "100%";
+    setProgress(100);
     dom.progressLabel.textContent = "Stockfish 19 review complete";
     setTimeout(() => {
       if (runId === state.analysisRunId) {
@@ -1398,6 +1523,7 @@ async function runFullAnalysis() {
       }
     }, 1200);
 
+    refreshInvitation();
     updateScoreboard();
     renderPeerPerformance(depth);
     renderEvalGraph();
@@ -1416,20 +1542,40 @@ async function runFullAnalysis() {
     if (runId !== state.analysisRunId) return;
     pool?.abort();
     if (enginePool === pool) enginePool = null;
-    dom.progressLabel.textContent = `Engine error: ${err.message}`;
+    dom.progressLabel.textContent = `Stockfish stopped: ${err.message}`;
     dom.reportErrorLink.href = reportUrl(err.message, pool?.size);
     dom.reportErrorLink.classList.remove("hidden");
+    // Recovery sits beside the error: try the review again, or report it.
+    state.engineError = err.message || "Stockfish stopped.";
+    dom.retryAnalysisBtn.classList.remove("hidden");
   } finally {
     if (runId === state.analysisRunId) {
       state.isAnalyzing = false;
       dom.reanalyzeBtn.disabled = false;
       updateExportButtons();
+      if (state.engineError && state.currentPly === 0 && !state.exploring) renderCoachCard(0);
     }
   }
 }
 
+// Stepping faster than a piece can move (held arrow keys, the wheel, scrubbing the chart) settles each position at once.
+const RAPID_STEP_MS = 220;
+let lastStepAt = 0;
+let steppingTimer = null;
+
+function markStep() {
+  const now = performance.now();
+  const rapid = now - lastStepAt < RAPID_STEP_MS;
+  lastStepAt = now;
+  document.documentElement.classList.toggle("is-stepping", rapid);
+  clearTimeout(steppingTimer);
+  if (rapid) steppingTimer = setTimeout(() => document.documentElement.classList.remove("is-stepping"), RAPID_STEP_MS + 40);
+  return rapid;
+}
+
 function goToPly(ply, animate = true, withSound = false) {
   if (!state.positions.length) return;
+  animate = animate && !markStep() && !reducedMotion();
   stopBestLineAnimation();
   hideLinePreview();
   const clamped = Math.max(0, Math.min(state.positions.length - 1, ply));
@@ -1446,13 +1592,11 @@ function goToPly(ply, animate = true, withSound = false) {
 
   const pos = state.positions[clamped];
   if (board) {
+    state.answerArrow = null;
     showPosition(pos.fen, animate);
-    board.removeMarkers(MARKER_TYPE.square);
     board.removeMarkers(MARKER_TYPE.circle);
-    if (pos.move && !state.drillActive) {
-      board.addMarker(MARKER_TYPE.square, pos.move.from);
-      board.addMarker(MARKER_TYPE.square, pos.move.to);
-    }
+    if (pos.move && !state.drillActive) markPlayedMove(board, pos.move.from, pos.move.to);
+    else clearPlayedMove(board);
   }
 
   if (withSound && pos.move) {
@@ -1468,28 +1612,28 @@ function goToPly(ply, animate = true, withSound = false) {
   renderOpeningStudy();
   updateGuidedCta(clamped);
   highlightActiveMoveInList(clamped);
+  announceMove(clamped);
   renderEvalGraph();
 }
 
 function updateGuidedCta(ply) {
   const lastPly = state.positions.length - 1;
   dom.guidedPrevBtn.disabled = ply <= 0;
+  // At the start the review card holds the choice (the invitation or move 1), so the footer steps aside.
+  dom.guidedFooter.classList.toggle("hidden", ply === 0);
 
-  if (ply === 0) {
-    dom.guidedNextBtn.textContent = "Start Review →";
-    dom.guidedNextBtn.disabled = lastPly === 0;
-  } else if (ply >= lastPly) {
+  if (ply >= lastPly && lastPly > 0) {
     const mistakes = getPlayerMistakePlies();
     if (mistakes.length > 0) {
-      dom.guidedNextBtn.textContent = `Retry Your ${mistakes.length} Mistake${mistakes.length > 1 ? "s" : ""} →`;
+      dom.guidedNextBtn.textContent = `Retry your ${mistakes.length} mistake${mistakes.length > 1 ? "s" : ""}`;
       dom.guidedNextBtn.disabled = false;
     } else {
-      dom.guidedNextBtn.textContent = "Review Complete ✓";
+      dom.guidedNextBtn.textContent = "Review complete";
       dom.guidedNextBtn.disabled = true;
     }
   } else {
-    dom.guidedNextBtn.textContent = "Next Move →";
-    dom.guidedNextBtn.disabled = false;
+    dom.guidedNextBtn.textContent = "Next move";
+    dom.guidedNextBtn.disabled = lastPly === 0;
   }
 }
 
@@ -1511,94 +1655,86 @@ dom.guidedNextBtn.addEventListener("click", () => {
 });
 
 function updateEvalBarFromData(evalData) {
-  // The bar, chart, grades, and accuracy share the Lichess win-probability curve. The tooltip keeps
+  // The rail, chart, grades, and accuracy share the Lichess win-probability curve. The title keeps
   // Stockfish's WDL estimate, which is a different calibration.
-  const winWhite = evalData?.eval ? evalToWinWhite(evalData.eval) : 50;
-  const label = evalData ? formatEval(evalData.eval) : "0.0";
-
+  const scale = evalScale(evalData);
   dom.evalBar.classList.toggle("flipped", state.orientation === "b");
-  dom.evalFillWhite.style.height = `${Math.max(4, Math.min(96, winWhite))}%`;
-  dom.evalScoreLabel.textContent = evalData?.checkmate ? "#" : label;
+  dom.evalBar.classList.toggle("is-unknown", !scale.known);
+  dom.evalFillWhite.style.transform = `scaleY(${(scale.whitePct / 100).toFixed(4)})`;
+  dom.evalScoreLabel.textContent = scale.label;
+  dom.evalBar.setAttribute("aria-label", `Evaluation: ${scale.description}`);
   const wdl = evalData?.wdl;
   dom.evalBar.title = wdl
     ? `White · win ${wdl.win / 10}% · draw ${wdl.draw / 10}% · loss ${wdl.loss / 10}%`
-    : "White win probability on the Lichess curve";
-
-  const whiteAdvantage = winWhite >= 50;
-  const whiteAtBottom = state.orientation === "w";
-  const placeAtTop = (whiteAdvantage && !whiteAtBottom) || (!whiteAdvantage && whiteAtBottom);
-  dom.evalScoreLabel.classList.toggle("top-dark", placeAtTop);
+    : scale.known ? "White's expected score on the Lichess curve" : "Not evaluated yet";
 }
 
 function updateEvalBar(ply) {
   updateEvalBarFromData(state.evals[ply]);
 }
 
+/**
+ * The game position carries no engine arrows of its own. "Show reply" puts one arrow on it: the opponent's
+ * verified answer to the played move. A drill shows nothing until it is solved.
+ */
 function updateArrowsForPly(ply) {
   // A variation draws its own arrows; the game move's arrows return when it ends.
   if (!board || state.exploring) return;
   board.removeArrows();
-  board.removeMarkers(MARKER_TYPE.frameDanger);
-
-  if (state.drillActive && !state.drillSolved) return;
-  if (ply <= 0) return;
-
-  const pos = state.positions[ply];
+  state.answerArrow = null;
   const review = state.moveReviews[ply];
-  if (!pos || !pos.move || !review) return;
-  if (state.coachReplyPly === ply && review.coachReply) {
-    const { from, to, square } = review.coachReply;
-    board.addArrow(ARROW_COACH_REPLY, from, to);
-    board.addMarker(MARKER_TYPE.frameDanger, square);
-    // When the reply is a tactic, show what it attacks.
-    const allowed = review.tactics?.allowed;
-    if (allowed && allowed.san === review.coachReply.san) {
-      for (const [start, end] of tacticArrows(allowed)) board.addArrow(ARROW_TACTIC, start, end);
-      for (const { square: target } of allowed.targets) {
-        if (target !== square) board.addMarker(MARKER_TYPE.frameDanger, target);
-      }
-    }
-    return;
+  const reply = review?.coachReply;
+  if (ply > 0 && reply && state.coachReplyPly === ply && !(state.drillActive && !state.drillSolved)) {
+    state.answerArrow = { key: shapeKey(state.positions[ply].fen), from: reply.from, to: reply.to, kind: "reply" };
   }
-
-  const clsKey = review.classification.key;
-  const isError = clsKey === "inaccuracy" || clsKey === "mistake" || clsKey === "miss" || clsKey === "blunder";
-
-  if (isError) {
-    board.addArrow(ARROW_PLAYED_BAD, pos.move.from, pos.move.to);
-    const best = parseUci(review.bestMoveUci);
-    if (best) {
-      board.addArrow(ARROW_BEST, best.from, best.to);
-    }
-  } else if (clsKey === "brilliant") {
-    board.addArrow(ARROW_BRILLIANT, pos.move.from, pos.move.to);
-  } else {
-    const best = parseUci(review.bestMoveUci);
-    if (best) {
-      board.addArrow(ARROW_BEST, best.from, best.to);
-    }
-  }
+  renderShapeLayer();
 }
 
 function renderCoachReply(ply) {
   const reply = state.moveReviews[ply]?.coachReply;
   dom.coachReply.classList.toggle("hidden", !reply);
-  if (!reply) return;
-  dom.coachReplyText.textContent = reply.text;
-  const shown = state.coachReplyPly === ply;
-  dom.showReplyBtn.setAttribute("aria-pressed", String(shown));
-  dom.showReplyBtn.textContent = shown ? "Hide reply arrow" : "Show on board";
+  dom.playReplyBtn.classList.toggle("hidden", !reply);
+  if (reply) dom.coachReplyText.textContent = reply.text;
 }
 
-dom.showReplyBtn.addEventListener("click", () => {
+function toggleReply() {
   const ply = state.currentPly;
   if (!state.moveReviews[ply]?.coachReply) return;
   stopAutoplay();
   if (state.exploring) exitVariation();
   state.coachReplyPly = state.coachReplyPly === ply ? null : ply;
   updateArrowsForPly(ply);
-  renderCoachReply(ply);
-});
+  renderCoachCard(ply);
+}
+
+/** Restore the position before the move and draw Stockfish's choice there, labelled, with a way back. */
+function showBetterMove(ply = state.currentPly) {
+  const review = state.moveReviews[ply];
+  const best = parseUci(review?.bestMoveUci);
+  const before = state.positions[ply - 1];
+  if (!best || !before || !board) return;
+  stopAutoplay();
+  stopBestLineAnimation();
+  state.boardEpoch++;
+  state.variationEvalRunId++;
+  state.coachReplyPly = null;
+  state.exploring = true;
+  state.variationBasePly = ply - 1;
+  state.variationUci = [];
+  state.variationMoves = [];
+  const { number, color } = state.positions[ply].move;
+  state.variationLabel = `Before ${gameMoveLabel(ply)} · Stockfish plays ${number}${color === "w" ? "." : "..."} ${review.bestSan || `${best.from}-${best.to}`}`;
+  board.removeArrows();
+  clearPlayedMove(board);
+  dom.squareBadgeOverlay.classList.add("hidden");
+  state.answerArrow = { key: shapeKey(before.fen), from: best.from, to: best.to, kind: "better" };
+  showPosition(before.fen, !reducedMotion());
+  updateCapturedPieces(before.fen);
+  updateEvalBar(ply - 1);
+  renderVariationBanner();
+  renderCoachCard(ply);
+  dom.snapBackBtn.focus({ preventScroll: true });
+}
 
 dom.playReplyBtn.addEventListener("click", () => {
   const ply = state.currentPly;
@@ -1672,87 +1808,183 @@ dom.playDeepLineBtn.addEventListener("click", () => {
 });
 window.addEventListener("pagehide", cancelDeepCheck);
 
-function renderCoachCard(ply) {
-  dom.aiCoachOutput.classList.add("hidden");
-  dom.moveBadge.title = "";
-  renderCoachReply(ply);
-  renderDeepCheck(ply);
+/** "10. Ng5" or "10... Rd8" for a game move. */
+function moveTitle(ply) {
+  const move = state.positions[ply].move;
+  return `${move.number}${move.color === "w" ? "." : "..."} ${move.san}`;
+}
 
-  if (ply === 0) {
-    dom.coachCard.style.borderLeftColor = "#81b64c";
-    dom.moveBadge.className = "class-badge badge-neutral";
-    dom.moveBadge.style.background = "";
-    dom.moveBadge.style.color = "";
-    dom.moveBadge.textContent = "•";
-    dom.coachMotifTag.classList.add("hidden");
-    dom.moveHeadline.textContent = state.gameMeta?.opening || "Game Review Ready";
-    dom.moveSubline.textContent = state.isAnalyzing
-      ? "Local Stockfish MultiPV is evaluating your game. You can start stepping through moves right away!"
-      : "Click Start Review below (or press Enter / ArrowRight) to walk through every move with engine scoring and tactical coaching.";
-    dom.evalDeltaStrip.classList.add("hidden");
-    dom.pvLinesBox.classList.add("hidden");
-    dom.coachActionsRow.classList.add("hidden");
-    return;
-  }
-
-  const posBefore = state.positions[ply - 1];
-  const posAfter = state.positions[ply];
+/** The local coach's explanation of a reviewed move: a title, text and tag. */
+function moveInsight(ply) {
   const review = state.moveReviews[ply];
-  const moveNum = posAfter.move.number;
-  const movePrefix = posAfter.move.color === "w" ? `${moveNum}.` : `${moveNum}...`;
-
-  if (!review) {
-    dom.coachCard.style.borderLeftColor = "#55514a";
-    dom.moveBadge.className = "class-badge badge-neutral";
-    dom.moveBadge.style.background = "";
-    dom.moveBadge.style.color = "";
-    dom.moveBadge.textContent = "…";
-    dom.coachMotifTag.classList.add("hidden");
-    dom.moveHeadline.textContent = `${movePrefix} ${posAfter.move.san}`;
-    dom.moveSubline.textContent = "Stockfish MultiPV is evaluating this position...";
-    dom.evalDeltaStrip.classList.add("hidden");
-    dom.pvLinesBox.classList.add("hidden");
-    dom.coachActionsRow.classList.add("hidden");
-    return;
+  const posAfter = state.positions[ply];
+  if (review.book) {
+    return { title: `${posAfter.move.san} is a book move`, text: review.book.name || "Recorded in the bundled opening book.", tag: review.book.eco };
   }
-
-  const cls = displayClassification(review);
-  const insight = review.book ? {
-    title: `${posAfter.move.san} is a book move`,
-    text: review.book.name || "Recorded in the bundled opening book.",
-    tag: review.book.eco,
-  } : generateLocalCoachInsight({
+  return generateLocalCoachInsight({
     ChessClass: Chess,
-    fenBefore: posBefore.fen,
+    fenBefore: state.positions[ply - 1].fen,
     fenAfter: posAfter.fen,
     move: posAfter.move,
     evalBefore: state.evals[ply - 1],
     evalAfter: { eval: review.playedEval, bestMove: review.playedPv[1] },
     review,
   });
+}
 
-  dom.coachCard.style.borderLeftColor = cls.color;
-  dom.moveBadge.className = "class-badge";
-  dom.moveBadge.style.background = cls.color;
-  dom.moveBadge.style.color = badgeTextColor(cls.color);
-  dom.moveBadge.replaceChildren(gradeIcon(cls.key, cls.label));
-  dom.moveBadge.title = review.book ? `Book · Stockfish grade ${review.classification.label}` : cls.label;
-  dom.moveHeadline.textContent = `${movePrefix} ${insight.title}`;
-  dom.moveSubline.textContent = insight.text;
-
-  if (insight.tag) {
-    dom.coachMotifTag.textContent = insight.tag;
-    dom.coachMotifTag.classList.remove("hidden");
-  } else {
-    dom.coachMotifTag.classList.add("hidden");
+/** Moves the invitation can consider: every reviewed move with its training priority. */
+function invitationEntries() {
+  const entries = [];
+  for (let ply = 1; ply < state.positions.length; ply++) {
+    const review = state.moveReviews[ply];
+    if (!review) continue;
+    entries.push({
+      ply, color: state.positions[ply].move.color, key: displayClassification(review).key,
+      provisional: Boolean(review.provisional), priority: trainingPriority(review),
+    });
   }
+  return entries;
+}
+
+function refreshInvitation() {
+  const sideKnown = Boolean(state.gameMeta?.sideKnown);
+  state.invitation = openingInvitation(invitationEntries(), {
+    playedColor: sideKnown ? state.gameMeta.playedColor : null,
+    analyzing: state.isAnalyzing || !state.moveReviews.some(Boolean),
+  });
+}
+
+const ACTION_LABELS = {
+  retry: "Retry move", reply: "Show reply", hideReply: "Hide reply", better: "Show better move", back: "Back to game",
+  start: "Start from move 1", load: "Load PGN",
+};
+
+function actionButton(kind, label, primary) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = `btn ${primary ? "btn-primary" : "btn-secondary"}`;
+  button.dataset.action = kind;
+  button.textContent = label;
+  if (kind === "reply" || kind === "hideReply") button.setAttribute("aria-pressed", String(kind === "hideReply"));
+  return button;
+}
+
+function renderActions(actions) {
+  dom.coachActionsRow.replaceChildren(...actions.map(({ kind, label, primary }) => actionButton(kind, label, primary)));
+  dom.coachActionsRow.classList.toggle("hidden", actions.length === 0);
+}
+
+function sideName(color) {
+  return color === "b" ? "Black" : "White";
+}
+
+/** The starting position: an invitation to the moment that mattered, with move 1 one click away. */
+function renderInvitationCard() {
+  const meta = state.gameMeta;
+  dom.moveBadge.className = "grade-mark grade-mark-card is-empty";
+  dom.moveBadge.replaceChildren();
+  dom.moveGradeLabel.classList.add("hidden");
+  dom.checkingLabel.classList.add("hidden");
+  dom.analysisDetails.classList.add("hidden");
+  if (!meta) {
+    dom.moveHeadline.textContent = "Review a game";
+    dom.moveSubline.textContent = "Finish a game on Chess.com, or load a PGN, to review it with Stockfish on this device.";
+    renderActions([{ kind: "load", label: ACTION_LABELS.load, primary: true }]);
+    return;
+  }
+  const invitation = state.invitation;
+  const start = { kind: "start", label: ACTION_LABELS.start };
+  if (state.engineError && !state.isAnalyzing) {
+    dom.moveHeadline.textContent = "The review stopped";
+    dom.moveSubline.textContent = `Stockfish couldn't finish this game: ${state.engineError}`;
+    renderActions([{ kind: "reanalyze", label: "Try again", primary: true }, start]);
+    return;
+  }
+  if (invitation.kind === "pending") {
+    dom.moveHeadline.textContent = meta.opening || "Game review";
+    dom.moveSubline.textContent = state.isAnalyzing
+      ? "Stockfish is reviewing the game. The moment that mattered most appears here when it finishes; you can start stepping now."
+      : "Reviewing the game…";
+    renderActions([{ ...start, primary: true }]);
+    return;
+  }
+  if (invitation.kind === "start") {
+    dom.moveHeadline.textContent = meta.sideKnown ? "No mistakes to retry" : "A clean game";
+    dom.moveSubline.textContent = meta.sideKnown
+      ? "Stockfish found no mistake, miss or blunder in your moves. Step through from the first move."
+      : "Stockfish found no mistake, miss or blunder in this game. Step through from the first move.";
+    renderActions([{ ...start, primary: true }]);
+    return;
+  }
+  const { ply } = invitation;
+  const review = state.moveReviews[ply];
+  const cls = displayClassification(review);
+  const owner = meta.sideKnown && invitation.color === meta.playedColor ? "Your" : `${sideName(invitation.color)}'s`;
+  dom.moveHeadline.textContent = invitation.kind === "error" ? `${owner} turning point` : `${owner} best moment`;
+  setCardGlyph(cls);
+  const reason = firstSentence(moveInsight(ply).text);
+  dom.moveSubline.textContent = `${moveTitle(ply)} · ${cls.label}. ${reason}`;
+  renderActions([{ kind: "invite", label: `Review ${moveTitle(ply)}`, primary: true }, start]);
+}
+
+/** The card's grade: the bare 16px glyph in the grade's colour. The solid badge is kept for the board square. */
+function setCardGlyph(cls) {
+  dom.moveBadge.className = "grade-mark grade-mark-card";
+  dom.moveBadge.style.setProperty("--grade-color", cls.color);
+  dom.moveBadge.replaceChildren(gradeIcon(cls.key));
+}
+
+function renderCoachCard(ply) {
+  dom.aiCoachOutput.classList.add("hidden");
+  dom.moveBadge.title = "";
+  renderCoachReply(ply);
+  renderDeepCheck(ply);
+
+  if (ply === 0 || !state.positions.length) {
+    renderInvitationCard();
+    return;
+  }
+
+  const posBefore = state.positions[ply - 1];
+  const posAfter = state.positions[ply];
+  const review = state.moveReviews[ply];
+  dom.moveHeadline.textContent = moveTitle(ply);
+
+  if (!review) {
+    dom.moveBadge.className = "grade-mark grade-mark-card is-empty";
+    dom.moveBadge.replaceChildren();
+    dom.moveGradeLabel.classList.add("hidden");
+    dom.checkingLabel.classList.remove("hidden");
+    dom.moveSubline.textContent = "Stockfish hasn't reached this move yet.";
+    dom.analysisDetails.classList.add("hidden");
+    renderActions([]);
+    return;
+  }
+
+  const cls = displayClassification(review);
+  const insight = moveInsight(ply);
+  setCardGlyph(cls);
+  dom.moveGradeLabel.textContent = cls.label;
+  dom.moveGradeLabel.style.setProperty("--grade-color", cls.color);
+  dom.moveGradeLabel.classList.remove("hidden");
+  dom.moveGradeLabel.title = review.book ? `Book · Stockfish grade ${review.classification.label}` : "";
+  dom.checkingLabel.classList.toggle("hidden", !review.provisional);
+
+  // One consequence in ordinary chess language; the rest of the coach's text waits under Analysis details.
+  const consequence = firstSentence(insight.text);
+  dom.moveSubline.textContent = consequence;
+  const more = insight.text.trim().slice(consequence.length).trim();
+  dom.coachMoreText.textContent = more;
+  dom.coachMoreText.classList.toggle("hidden", !more);
+  dom.coachMotifTag.textContent = insight.tag || "";
+  dom.coachMotifTag.classList.toggle("hidden", !insight.tag);
 
   const evalBeforeStr = formatEval(state.evals[ply - 1]?.eval);
   const evalAfterStr = formatEval(review.playedEval);
   dom.evalDeltaText.textContent = `Best ${evalBeforeStr} · played ${evalAfterStr} · ${review.cpLoss} cp lost`;
   dom.engineLossText.textContent = `Engine expected-score loss ${review.winLoss.toFixed(1)} pts`;
   dom.engineLossText.title = `Stockfish depth ${review.depth}. Expected-score loss uses the Lichess win-probability curve. This loss drives the move grade and move accuracy; game accuracy uses a Chess.com-compatible calibration.`;
-  dom.moveAccuracyPill.textContent = review.forced ? "Only legal move" : `Move: ${review.accuracy.toFixed(0)}%`;
+  dom.moveAccuracyPill.textContent = review.forced ? "Only legal move" : `Move accuracy ${review.accuracy.toFixed(0)}%`;
   dom.moveAccuracyPill.title = review.forced
     ? "The only legal move scores 100%."
     : "Lichess-style move accuracy. Game accuracy uses a Chess.com-compatible calibration.";
@@ -1794,19 +2026,47 @@ function renderCoachCard(ply) {
     dom.showBestLineBtn.classList.add("hidden");
   }
 
-  const isPlayerError =
-    posAfter.move.color === state.gameMeta?.playedColor &&
-    (cls.key === "mistake" || cls.key === "miss" || cls.key === "blunder");
-  dom.retryThisMoveBtn.classList.toggle("hidden", !isPlayerError);
-
   dom.explainMistakeBtn.classList.remove("hidden");
-  dom.explainMistakeBtn.textContent = isPlayerError ? "AI Deep Explain" : "AI Explain";
-  dom.coachActionsRow.classList.remove("hidden");
+  dom.explainMistakeBtn.textContent = "AI explain";
+  dom.analysisDetails.classList.remove("hidden");
+
+  // One primary action. The better move is offered only when Stockfish's choice differs from the game move.
+  const bestUci = review.bestMoveUci;
+  const { primary, secondary } = moveActions({
+    key: cls.key,
+    moverIsPlayer: posAfter.move.color === state.gameMeta?.playedColor,
+    hasReply: Boolean(review.coachReply),
+    hasBetter: Boolean(bestUci && bestUci !== posAfter.move.uci && review.bestSan),
+  });
+  const shownBetter = state.exploring && state.variationLabel && state.variationBasePly === ply - 1;
+  const replyShown = state.coachReplyPly === ply;
+  const label = (kind) => {
+    if (kind === "reply") return replyShown ? ACTION_LABELS.hideReply : ACTION_LABELS.reply;
+    if (kind === "better") return shownBetter ? ACTION_LABELS.back : ACTION_LABELS.better;
+    return ACTION_LABELS[kind];
+  };
+  const kindFor = (kind) => (kind === "reply" && replyShown ? "hideReply" : kind === "better" && shownBetter ? "back" : kind);
+  renderActions([
+    ...(primary ? [{ kind: kindFor(primary), label: label(primary), primary: true }] : []),
+    ...secondary.map((kind) => ({ kind: kindFor(kind), label: label(kind), primary: false })),
+  ]);
 
   if (state.coachCache.has(ply)) {
     dom.aiCoachText.textContent = state.coachCache.get(ply);
     dom.aiCoachOutput.classList.remove("hidden");
   }
+}
+
+/** Say the move and its grade once, for screen readers, when the selected move changes. */
+function announceMove(ply) {
+  if (!ply || !state.positions[ply]) {
+    dom.moveAnnouncer.textContent = ply === 0 && state.positions.length ? "Starting position" : "";
+    return;
+  }
+  const review = state.moveReviews[ply];
+  dom.moveAnnouncer.textContent = review
+    ? `${moveTitle(ply)}, ${displayClassification(review).label}${review.provisional ? ", checking" : ""}`
+    : moveTitle(ply);
 }
 
 function renderDifficulty(ply, review) {
@@ -1883,7 +2143,7 @@ async function requestHumanForecast(ply) {
   }
 }
 
-dom.retryThisMoveBtn.addEventListener("click", () => {
+function retryCurrentMove() {
   const ply = state.currentPly;
   const plies = getPlayerMistakePlies();
   const idx = plies.indexOf(ply);
@@ -1893,6 +2153,38 @@ dom.retryThisMoveBtn.addEventListener("click", () => {
     switchTab("drills");
     loadCurrentDrillStep();
   }
+}
+
+function runCoachAction(kind) {
+  if (kind === "invite" && state.invitation.ply) {
+    stopAutoplay();
+    goToPly(state.invitation.ply, !reducedMotion(), true);
+  } else if (kind === "start") {
+    stopAutoplay();
+    goToPly(1, !reducedMotion(), true);
+  } else if (kind === "load") {
+    openPgnModal();
+  } else if (kind === "reanalyze") {
+    runFullAnalysis();
+  } else if (kind === "retry") {
+    retryCurrentMove();
+  } else if (kind === "reply" || kind === "hideReply") {
+    toggleReply();
+  } else if (kind === "better") {
+    showBetterMove();
+  } else if (kind === "back") {
+    exitVariation();
+  }
+}
+
+dom.coachActionsRow.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-action]");
+  if (!button) return;
+  const kind = button.dataset.action;
+  runCoachAction(kind);
+  // The card re-renders its buttons; keep keyboard focus on the action the player chose.
+  const again = dom.coachActionsRow.querySelector(`[data-action="${kind === "reply" ? "hideReply" : kind === "hideReply" ? "reply" : kind}"]`);
+  if (again && document.activeElement === document.body) again.focus({ preventScroll: true });
 });
 
 function renderKeyMoments() {
@@ -1926,7 +2218,7 @@ function renderKeyMoments() {
     btn.type = "button";
     btn.className = `moment-pill ${m.cls.key}`;
     btn.textContent = `${prefix}${m.san}`;
-    btn.appendChild(gradeIcon(m.cls.key, m.cls.label));
+    btn.appendChild(gradeIcon(m.cls.key, m.cls.label, { small: true }));
     btn.title = `Jump to ${m.cls.label}`;
     btn.addEventListener("click", () => {
       if (state.drillActive) exitDrillMode();
@@ -1937,14 +2229,8 @@ function renderKeyMoments() {
   dom.keyMomentsList.replaceChildren(frag);
 }
 
-function updatePhaseBar(valEl, barEl, score) {
-  if (score === null || score === undefined) {
-    valEl.textContent = "—";
-    barEl.style.width = "0%";
-    return;
-  }
-  valEl.textContent = `${score.toFixed(0)}%`;
-  barEl.style.width = `${Math.max(4, Math.min(100, score))}%`;
+function updatePhaseValue(valEl, score) {
+  valEl.textContent = score === null || score === undefined ? "—" : `${score.toFixed(0)}%`;
 }
 
 function setPerformanceLine(element, text) {
@@ -2029,13 +2315,16 @@ function updateScoreboard() {
   const whiteAcpl = computeACPL(whiteCpLosses);
   const blackAcpl = computeACPL(blackCpLosses);
 
-  updateAccuracyRing(dom.accWhiteVal, dom.accWhiteRing, whiteAcc);
-  updateAccuracyRing(dom.accBlackVal, dom.accBlackRing, blackAcc);
+  setAccuracyValue(dom.accWhiteVal, whiteAcc);
+  setAccuracyValue(dom.accBlackVal, blackAcc);
+  const you = state.gameMeta?.sideKnown ? state.gameMeta.playedColor : null;
+  dom.accWhiteYou.classList.toggle("hidden", you !== "w");
+  dom.accBlackYou.classList.toggle("hidden", you !== "b");
   const reference = state.gameMeta?.accuracies ?? state.gameMeta?.chesscomAccuracy;
   setAccuracyDetails(dom.accuracyRefWhite, whiteLichess, reference?.white);
   setAccuracyDetails(dom.accuracyRefBlack, blackLichess, reference?.black);
-  dom.acplWhiteVal.textContent = whiteAcpl !== null ? `${whiteAcpl} ACPL` : "-- ACPL";
-  dom.acplBlackVal.textContent = blackAcpl !== null ? `${blackAcpl} ACPL` : "-- ACPL";
+  dom.acplWhiteVal.textContent = whiteAcpl !== null ? String(whiteAcpl) : "—";
+  dom.acplBlackVal.textContent = blackAcpl !== null ? String(blackAcpl) : "—";
 
   for (const [color, qualityEl, peakEl, countEl, count] of [
     ["w", dom.qualityWhiteVal, dom.worstWhiteVal, dom.scoredWhiteMoves, whiteMoves.length],
@@ -2044,12 +2333,10 @@ function updateScoreboard() {
     const reviews = reviewsByColor[color];
     const uncertain = reviews.filter(({ searchConfidence }) => searchConfidence === "borderline").length;
     const checking = reviews.filter(({ provisional }) => provisional).length;
-    const scores = `${count} scored ${count === 1 ? "decision" : "decisions"}`;
-    countEl.textContent = `${scores}${uncertain ? ` · ${uncertain} uncertain ${uncertain === 1 ? "grade" : "grades"}` : ""}` +
-      `${checking ? ` · ${checking} being checked deeper` : ""}`;
+    countEl.textContent = `${count}${uncertain ? ` · ${uncertain} uncertain` : ""}${checking ? ` · ${checking} checking` : ""}`;
     const quality = computeDecisionQuality(reviews);
-    qualityEl.textContent = quality ? `Decision quality ${quality.score.toFixed(1)}` : "";
-    peakEl.textContent = quality ? `Biggest loss ${quality.biggestLoss.toFixed(0)} pts` : "";
+    qualityEl.textContent = quality ? quality.score.toFixed(1) : "—";
+    peakEl.textContent = quality ? `${quality.biggestLoss.toFixed(0)} pts` : "—";
   }
   renderBreakdownTable(counts);
 
@@ -2065,9 +2352,9 @@ function updateScoreboard() {
     const hasPhaseScores = [insights.opening, insights.middlegame, insights.endgame].some((score) => score !== null);
     dom.phaseStrip.classList.toggle("hidden", !hasPhaseScores);
     if (hasPhaseScores) {
-      updatePhaseBar(dom.phaseOpeningVal, dom.phaseOpeningBar, insights.opening);
-      updatePhaseBar(dom.phaseMiddleVal, dom.phaseMiddleBar, insights.middlegame);
-      updatePhaseBar(dom.phaseEndVal, dom.phaseEndBar, insights.endgame);
+      updatePhaseValue(dom.phaseOpeningVal, insights.opening);
+      updatePhaseValue(dom.phaseMiddleVal, insights.middlegame);
+      updatePhaseValue(dom.phaseEndVal, insights.endgame);
     }
   }
 }
@@ -2103,40 +2390,45 @@ function countCell(key, color, count, label) {
   return cell;
 }
 
+let showAllGrades = false;
+let lastGradeCounts = null;
+
+/** The grades this game has, or every grade on request. Before any grade arrives, every row keeps its place. */
 function renderBreakdownTable(counts) {
+  lastGradeCounts = counts;
+  const present = CLASSIFICATION_ORDER.filter((key) => counts.w[key] + counts.b[key] > 0);
+  const keys = showAllGrades || present.length === 0 ? CLASSIFICATION_ORDER : present;
+  dom.allGradesBtn.classList.toggle("hidden", present.length === 0 || present.length === CLASSIFICATION_ORDER.length);
+  dom.allGradesBtn.textContent = showAllGrades ? "Grades in this game" : "All grades";
+  dom.allGradesBtn.setAttribute("aria-pressed", String(showAllGrades));
   const frag = document.createDocumentFragment();
-  for (const key of CLASSIFICATION_ORDER) {
+  for (const key of keys) {
     const cls = REVIEW_CLASSIFICATIONS[key];
     const tr = document.createElement("tr");
 
     const tdLabel = document.createElement("td");
     const cellSpan = document.createElement("span");
     cellSpan.className = "table-class-cell";
-
-    const dot = document.createElement("span");
-    dot.className = "mini-dot";
-    dot.style.background = cls.color;
-    dot.style.color = badgeTextColor(cls.color);
-    dot.appendChild(gradeIcon(cls.key));
-
+    const glyph = document.createElement("span");
+    glyph.className = `grade-mark grade-tone-${gradeTone(key)}`;
+    glyph.style.setProperty("--grade-color", cls.color);
+    glyph.appendChild(gradeIcon(cls.key, "", { small: true }));
     const nameSpan = document.createElement("span");
     nameSpan.textContent = cls.label;
     if (key === "book") nameSpan.title = "Sound opening move in the bundled Lichess catalog";
-
-    cellSpan.appendChild(dot);
-    cellSpan.appendChild(nameSpan);
+    cellSpan.append(glyph, nameSpan);
     tdLabel.appendChild(cellSpan);
 
-    const tdWhite = countCell(key, "w", counts.w[key], cls.label);
-    const tdBlack = countCell(key, "b", counts.b[key], cls.label);
-
-    tr.appendChild(tdLabel);
-    tr.appendChild(tdWhite);
-    tr.appendChild(tdBlack);
+    tr.append(tdLabel, countCell(key, "w", counts.w[key], cls.label), countCell(key, "b", counts.b[key], cls.label));
     frag.appendChild(tr);
   }
   dom.breakdownBody.replaceChildren(frag);
 }
+
+dom.allGradesBtn.addEventListener("click", () => {
+  showAllGrades = !showAllGrades;
+  if (lastGradeCounts) renderBreakdownTable(lastGradeCounts);
+});
 
 function renderMoveList() {
   const frag = document.createDocumentFragment();
@@ -2145,14 +2437,15 @@ function renderMoveList() {
     const span = document.createElement("span");
     span.className = "move-filler";
     span.textContent = "…";
+    span.setAttribute("aria-hidden", "true");
     return span;
   };
 
-  // One move-text column width for the whole list, so every grade icon sits at the same x.
+  // One move-text column width for the whole list, so every grade glyph sits at the same x.
   const longestSan = Math.max(4, ...state.positions.slice(1).map((position) => position.move.san.length));
   dom.moveList.style.setProperty("--san-ch", String(longestSan));
 
-  // Two moves per row, as on a scoresheet. A comment ends its row, as in Lichess's analysis.
+  // A scoresheet: both sides of a move always share one row. The selected move's explanation opens under its pair.
   let row = null;
   for (let ply = 1; ply <= totalPlies; ply++) {
     const move = state.positions[ply].move;
@@ -2167,14 +2460,7 @@ function renderMoveList() {
       frag.appendChild(row);
     }
     row.appendChild(createMoveCell(ply));
-    const comment = moveListComment(ply);
-    if (comment) {
-      if (move.color === "w") row.appendChild(filler());
-      frag.appendChild(comment);
-      row = null;
-    } else if (move.color === "b") {
-      row = null;
-    }
+    if (move.color === "b") row = null;
   }
 
   if (previewButton && dom.moveList.contains(previewButton)) hideLinePreview();
@@ -2183,38 +2469,61 @@ function renderMoveList() {
   updateExportButtons();
 }
 
-/** "Mistake. g4 was best." with the evaluation change and Stockfish's line, under a graded error. */
-function moveListComment(ply) {
+/**
+ * The selected move's explanation, under its pair: the grade, one consequence, the evaluation change and, for an
+ * error, Stockfish's line. A short rule in the grade's colour sits over the side that moved.
+ */
+function moveExpansion(ply) {
   const review = state.moveReviews[ply];
-  if (!review || review.book) return null;
-  const grade = review.classification.key;
-  if (!mistakeComment(grade, review.bestSan)) return null;
+  const position = state.positions[ply];
+  if (!review || !position?.move) return null;
   const cls = displayClassification(review);
-  const comment = document.createElement("div");
-  comment.className = "move-comment";
-  comment.classList.toggle("is-provisional", Boolean(review.provisional));
-  comment.style.setProperty("--comment-color", cls.color);
+  const expansion = document.createElement("div");
+  expansion.className = `move-expansion side-${position.move.color}`;
+  expansion.classList.toggle("is-provisional", Boolean(review.provisional));
+  expansion.style.setProperty("--grade-color", cls.color);
+  expansion.setAttribute("aria-label", `${moveTitle(ply)} explained`);
 
-  const text = document.createElement("div");
+  const rule = document.createElement("span");
+  rule.className = "move-expansion-rule";
+  rule.setAttribute("aria-hidden", "true");
+  const body = document.createElement("div");
+  body.className = "move-expansion-body";
+
+  const text = document.createElement("p");
   const word = document.createElement("span");
-  word.className = "move-comment-grade";
-  word.textContent = `${cls.label}.`;
-  text.append(word, review.bestSan ? ` ${review.bestSan} was best.` : "");
+  word.className = "move-expansion-grade";
+  word.textContent = `${cls.label}${review.provisional ? " · checking" : ""}.`;
+  text.append(word, ` ${firstSentence(moveInsight(ply).text)}`);
   const swing = document.createElement("span");
-  swing.className = "move-comment-swing";
+  swing.className = "move-expansion-swing";
   swing.textContent = `${formatEval(state.evals[ply - 1]?.eval)} → ${formatEval(review.playedEval)}`;
   swing.title = "Evaluation before and after the move, from White's side";
-  text.append(swing);
-  comment.append(text);
+  text.append(" ", swing);
+  body.append(text);
 
-  const steps = lineSteps(state.positions[ply - 1].fen, state.evals[ply - 1]?.pv, 6);
-  if (steps.length) {
-    const line = document.createElement("div");
-    line.className = "line-moves";
-    renderLineMoves(line, `list-${ply}`, ply - 1, steps);
-    comment.append(line);
+  if (!review.book && mistakeComment(review.classification.key, review.bestSan)) {
+    const steps = lineSteps(state.positions[ply - 1].fen, state.evals[ply - 1]?.pv, 6);
+    if (steps.length) {
+      const line = document.createElement("div");
+      line.className = "line-moves";
+      renderLineMoves(line, `list-${ply}`, ply - 1, steps);
+      body.append(line);
+    }
   }
-  return comment;
+  expansion.append(rule, body);
+  return expansion;
+}
+
+function renderMoveExpansion(ply) {
+  const previous = dom.moveList.querySelector(".move-expansion");
+  if (previous) {
+    if (previewButton && previous.contains(previewButton)) hideLinePreview();
+    previous.remove();
+  }
+  const cell = dom.moveList.querySelector(`.move-cell[data-ply="${ply}"]`);
+  const expansion = cell ? moveExpansion(ply) : null;
+  if (expansion) cell.closest(".move-row").after(expansion);
 }
 
 function createMoveCell(ply) {
@@ -2229,18 +2538,21 @@ function createMoveCell(ply) {
   sanSpan.textContent = pos.move.san;
   btn.appendChild(sanSpan);
 
+  const moveName = `${pos.move.number}${pos.move.color === "w" ? "." : "..."} ${pos.move.san}`;
   if (rev) {
     const cls = displayClassification(rev);
-    const badge = document.createElement("span");
-    badge.className = "move-cell-badge";
-    badge.style.background = cls.color;
-    badge.style.color = badgeTextColor(cls.color);
-    badge.appendChild(gradeIcon(cls.key));
-    badge.title = rev.provisional ? `${cls.label} · checking deeper` : cls.label;
-    badge.setAttribute("aria-hidden", "true");
+    // The bare 16px glyph: routine grades in neutral ink, the rest in their grade colour.
+    const glyph = document.createElement("span");
+    glyph.className = `grade-mark grade-tone-${gradeTone(cls.key)}`;
+    glyph.style.setProperty("--grade-color", cls.color);
+    glyph.appendChild(gradeIcon(cls.key));
+    glyph.title = rev.provisional ? `${cls.label} · checking deeper` : cls.label;
+    glyph.setAttribute("aria-hidden", "true");
     btn.classList.toggle("is-provisional", Boolean(rev.provisional));
-    btn.setAttribute("aria-label", `${pos.move.san}, ${cls.label}${rev.provisional ? ", checking deeper" : ""}`);
-    btn.appendChild(badge);
+    btn.setAttribute("aria-label", `${moveName}, ${cls.label}${rev.provisional ? ", checking" : ""}`);
+    btn.appendChild(glyph);
+  } else {
+    btn.setAttribute("aria-label", moveName);
   }
 
   btn.addEventListener("click", () => {
@@ -2253,9 +2565,12 @@ function createMoveCell(ply) {
 
 function highlightActiveMoveInList(ply) {
   const cells = dom.moveList.querySelectorAll(".move-cell");
+  renderMoveExpansion(ply);
   cells.forEach((cell) => {
     const isActive = Number(cell.dataset.ply) === ply;
     cell.classList.toggle("active", isActive);
+    if (isActive) cell.setAttribute("aria-current", "true");
+    else cell.removeAttribute("aria-current");
     if (isActive && state.activeTab === "moves") {
       const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
       cell.scrollIntoView({ block: "nearest", behavior: reduceMotion ? "auto" : "smooth" });
@@ -2640,7 +2955,8 @@ function markDrillSolved(message, bestUci, mistakePly) {
 
   const best = parseUci(bestUci);
   if (best) {
-    board.addArrow(ARROW_BEST, best.from, best.to);
+    state.answerArrow = { key: shapeKey(state.shownFen), from: best.from, to: best.to, kind: "better" };
+    renderShapeLayer();
   }
 
   if (state.drillIndex < state.drillPlies.length - 1) {
@@ -2773,15 +3089,18 @@ async function explainCurrentMoveWithAi() {
 dom.explainMistakeBtn.addEventListener("click", explainCurrentMoveWithAi);
 
 function openSettingsDrawer() {
+  rememberFocus();
   dom.settingsBackdrop.classList.remove("hidden");
   dom.reportProblemLink.href = reportUrl();
   dom.settingsDrawer.classList.remove("hidden");
   dom.settingsSavedMsg.textContent = "";
+  dom.closeSettingsBtn.focus({ preventScroll: true });
 }
 
 function closeSettingsDrawer() {
   dom.settingsBackdrop.classList.add("hidden");
   dom.settingsDrawer.classList.add("hidden");
+  restoreFocus();
 }
 
 dom.settingsBtn.addEventListener("click", openSettingsDrawer);
@@ -2875,9 +3194,11 @@ dom.soundToggleBtn.addEventListener("click", async () => {
 });
 
 async function openPgnModal() {
+  if (dom.pgnModalBackdrop.classList.contains("hidden")) rememberFocus();
   dom.pgnErrorBanner.classList.add("hidden");
   dom.pgnErrorBanner.textContent = "";
   dom.pgnModalBackdrop.classList.remove("hidden");
+  dom.pgnTextarea.focus({ preventScroll: true });
   try {
     const stored = await extension.storage.local.get("recentGames");
     const recent = Array.isArray(stored.recentGames) ? stored.recentGames : [];
@@ -2916,6 +3237,7 @@ async function openPgnModal() {
 
 function closePgnModal() {
   dom.pgnModalBackdrop.classList.add("hidden");
+  restoreFocus();
 }
 
 dom.pastePgnBtn.addEventListener("click", openPgnModal);
@@ -3000,7 +3322,8 @@ dom.navLastBtn.addEventListener("click", () => {
 dom.flipBoardBtn.addEventListener("click", () => {
   if (!board) return;
   state.orientation = state.orientation === "w" ? "b" : "w";
-  board.setOrientation(state.orientation === "b" ? COLOR.black : COLOR.white, true);
+  board.setOrientation(state.orientation === "b" ? COLOR.black : COLOR.white, !reducedMotion());
+  renderCoordinates(dom.rankCoords, dom.fileCoords, state.orientation);
   renderPlayerStrips();
   updateEvalBar(state.currentPly);
   updateSquareBadgeOverlay(state.currentPly);
@@ -3010,6 +3333,8 @@ dom.flipBoardBtn.addEventListener("click", () => {
 });
 
 dom.snapBackBtn.addEventListener("click", exitVariation);
+
+dom.retryAnalysisBtn.addEventListener("click", () => runFullAnalysis());
 
 dom.reanalyzeBtn.addEventListener("click", () => {
   if (state.positions.length) {
@@ -3056,10 +3381,15 @@ document.addEventListener("keydown", (ev) => {
   if (ev.key === "ArrowLeft" || ev.key === "k" || ev.key === "K") {
     ev.preventDefault();
     stepBack();
+  } else if (ev.key === "Enter" && state.currentPly === 0) {
+    // Enter takes the card's invitation; the arrow keys keep stepping in order.
+    ev.preventDefault();
+    dom.coachActionsRow.querySelector(".btn-primary")?.click();
   } else if (ev.key === "ArrowRight" || ev.key === "Enter" || ev.key === "j" || ev.key === "J") {
     ev.preventDefault();
     stopAutoplay();
-    dom.guidedNextBtn.click();
+    if (state.currentPly === 0) goToPly(1, true, true);
+    else dom.guidedNextBtn.click();
   } else if (ev.key === "ArrowUp" || ev.key === "Home") {
     ev.preventDefault();
     stopAutoplay();
@@ -3073,8 +3403,8 @@ document.addEventListener("keydown", (ev) => {
     toggleAutoplay();
   } else if (ev.key === "f" || ev.key === "F") {
     dom.flipBoardBtn.click();
-  } else if ((ev.key === "r" || ev.key === "R") && !dom.retryThisMoveBtn.classList.contains("hidden")) {
-    dom.retryThisMoveBtn.click();
+  } else if ((ev.key === "r" || ev.key === "R") && dom.coachActionsRow.querySelector('[data-action="retry"]')) {
+    retryCurrentMove();
   }
 });
 
@@ -3131,9 +3461,7 @@ function showLinePreview(button) {
     previewBoard.setPosition(step.fen, false);
   }
   previewOrientation = orientation;
-  previewBoard.removeMarkers(MARKER_TYPE.square);
-  previewBoard.addMarker(MARKER_TYPE.square, step.from);
-  previewBoard.addMarker(MARKER_TYPE.square, step.to);
+  markPlayedMove(previewBoard, step.from, step.to);
   dom.linePreviewLabel.textContent = step.label;
 
   // Above the move when there is room, otherwise below; always inside the window.
@@ -3184,6 +3512,8 @@ document.addEventListener("scroll", hideLinePreview, true);
 
 // ── Arrows and circles drawn with the right mouse button ──────────────────────────────────────────
 const SHAPE_STROKE = { green: "#15781b", red: "#882020", blue: "#003088", yellow: "#e68f00", threat: "#e0524f" };
+// The review's answers: one solid arrow with a dark edge, so it reads on light and dark squares alike.
+const ANSWER_STROKE = { reply: "#e8823c", better: "#81b64c", edge: "#14120f" };
 let drawing = null;
 
 const shapeKey = (fen) => (fen ? fen.split(" ").slice(0, 2).join(" ") : "");
@@ -3215,17 +3545,28 @@ function renderShapeLayer() {
   const shapes = [...(state.shapes.get(key) ?? [])];
   const children = [];
   const threat = state.showThreat && threatView.key === key ? threatView.arrow : null;
-  if (shapes.length || drawing?.current || threat) {
+  const answer = state.answerArrow?.key === key ? state.answerArrow : null;
+  if (shapes.length || drawing?.current || threat || answer) {
     const defs = createSvgEl("defs");
-    for (const [color, stroke] of Object.entries(SHAPE_STROKE)) {
+    const head = (id, fill, size = 4) => {
       const marker = createSvgEl("marker", {
-        id: `shape-head-${color}`, viewBox: "0 0 10 10", refX: 0, refY: 5,
-        markerWidth: 4, markerHeight: 4, orient: "auto", markerUnits: "strokeWidth",
+        id, viewBox: "0 0 10 10", refX: 0, refY: 5,
+        markerWidth: size, markerHeight: size, orient: "auto", markerUnits: "strokeWidth",
       });
-      marker.append(createSvgEl("path", { d: "M0,0 L10,5 L0,10 Z", fill: stroke }));
+      marker.append(createSvgEl("path", { d: "M0,0 L10,5 L0,10 Z", fill }));
       defs.append(marker);
-    }
+    };
+    for (const [color, stroke] of Object.entries(SHAPE_STROKE)) head(`shape-head-${color}`, stroke);
+    // Heads are sized so the edge's head (0.25 wide stroke) is about 0.1 of a square larger than the colour's (0.17).
+    for (const [kind, stroke] of Object.entries(ANSWER_STROKE)) head(`answer-head-${kind}`, stroke, kind === "edge" ? 3.1 : 4);
     children.push(defs);
+  }
+  if (answer) {
+    // The edge is the same arrow drawn wider underneath; its head, scaled by stroke width, rims the coloured one.
+    const line = arrowLine(answer.from, answer.to, state.orientation, 0.68);
+    children.push(createSvgEl("line", { ...line, stroke: ANSWER_STROKE.edge, "marker-end": "url(#answer-head-edge)", class: "answer-arrow answer-arrow-edge" }));
+    const inner = arrowLine(answer.from, answer.to, state.orientation, 0.62);
+    children.push(createSvgEl("line", { ...inner, stroke: ANSWER_STROKE[answer.kind], "marker-end": `url(#answer-head-${answer.kind})`, class: `answer-arrow answer-arrow-${answer.kind}` }));
   }
   if (threat) children.push(shapeElement(threat, { threat }));
   for (const shape of shapes) children.push(shapeElement(shape));
@@ -3394,12 +3735,14 @@ dom.boardThemeWrap.addEventListener("wheel", (event) => {
 
 // ── Shortcut sheet (?) ────────────────────────────────────────────────────────────────────────────
 function openShortcuts() {
+  rememberFocus();
   dom.shortcutsBackdrop.classList.remove("hidden");
   dom.closeShortcutsBtn.focus();
 }
 
 function closeShortcuts() {
   dom.shortcutsBackdrop.classList.add("hidden");
+  restoreFocus();
 }
 
 dom.shortcutsBtn.addEventListener("click", openShortcuts);

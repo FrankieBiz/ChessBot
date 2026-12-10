@@ -1,7 +1,7 @@
 // The Practice page: today's spaced review of saved mistakes, theme practice, and the weakness report.
-import { COLOR, INPUT_EVENT_TYPE } from "./vendor/cm-chessboard/src/Chessboard.js";
+import { COLOR, FEN, INPUT_EVENT_TYPE } from "./vendor/cm-chessboard/src/Chessboard.js";
 import { MARKER_TYPE } from "./vendor/cm-chessboard/src/extensions/markers/Markers.js";
-import { createBoard, requestPromotion, setPieceSet } from "./board-setup.js";
+import { clearPlayedMove, createBoard, markPlayedMove, renderCoordinates, requestPromotion, setPieceSet } from "./board-setup.js";
 import { compareRootMoves } from "./analysis.js";
 import { StockfishEngine } from "./engine.js";
 import { drillHint, drillPrompt, drillRejection, drillSuccess, judgeDrillAttempt } from "./drills.js";
@@ -52,6 +52,7 @@ const dom = {
   doneTitle: byId("sessionDoneTitle"),
   doneText: byId("sessionDoneText"),
   backToDailyBtn: byId("backToDailyBtn"),
+  reviewGameLink: byId("reviewGameLink"),
   reportBody: byId("reportBody"),
 };
 
@@ -78,7 +79,10 @@ try {
 } catch {
   // Keep the default set.
 }
-const board = createBoard(dom.board);
+// Empty until a puzzle loads: a starting position would read as a task to solve.
+const board = createBoard(dom.board, { position: FEN.empty });
+const showCoordinates = (orientation) => renderCoordinates(byId("rankCoords"), byId("fileCoords"), orientation);
+showCoordinates("w");
 const userColor = (puzzle) => (puzzle.color === "b" ? COLOR.black : COLOR.white);
 let engine = null;
 let engineFailed = false;
@@ -169,17 +173,16 @@ function loadCurrentPuzzle() {
     return;
   }
   Object.assign(state, { puzzle, game, outcome: null, finished: false, checking: false, unverifiedAttempt: false });
+  dom.themeWrap.classList.remove("is-idle");
 
   board.setOrientation(userColor(puzzle), false);
+  showCoordinates(puzzle.color === "b" ? "b" : "w");
   board.setPosition(puzzle.fen, false);
   board.removeArrows();
-  board.removeMarkers(MARKER_TYPE.square);
   board.removeMarkers(MARKER_TYPE.circle);
   const last = parseUciMove(puzzle.history.at(-1));
-  if (last) {
-    board.addMarker(MARKER_TYPE.square, last.from);
-    board.addMarker(MARKER_TYPE.square, last.to);
-  }
+  if (last) markPlayedMove(board, last.from, last.to);
+  else clearPlayedMove(board);
   board.disableMoveInput();
   board.enableMoveInput(handleBoardInput, userColor(puzzle));
 
@@ -303,8 +306,10 @@ function finishPuzzle(message, tone) {
 function finishSession() {
   state.puzzle = null;
   board.disableMoveInput();
+  board.setPosition(FEN.empty, false);
+  dom.themeWrap.classList.add("is-idle");
   board.removeArrows();
-  board.removeMarkers(MARKER_TYPE.square);
+  clearPlayedMove(board);
   board.removeMarkers(MARKER_TYPE.circle);
   dom.controls.classList.add("hidden");
   dom.puzzlePrompt.classList.add("hidden");
@@ -348,6 +353,8 @@ function finishSession() {
   }
   dom.doneTitle.textContent = title;
   dom.doneText.textContent = text;
+  // With nothing saved yet, reviewing a game is the one thing to do here.
+  dom.reviewGameLink.className = `btn ${puzzles.length ? "btn-secondary" : "btn-primary"}`;
   if (state.skipped) {
     showNotice(`${plural(state.skipped, "saved puzzle")} couldn't be rebuilt and ${state.skipped === 1 ? "was" : "were"} skipped.`);
   }
