@@ -72,6 +72,8 @@
   </div>
   <p id="trainingNotice" class="training-notice hidden" role="status"></p>
 
+  <p id="moveAnnouncer" class="sr-only" aria-live="polite"></p>
+
   <main class="studio">
     <!-- Left Column: Centerpiece Board Stage -->
     <section class="board-column">
@@ -117,11 +119,11 @@
       <!-- Variation exploration banner -->
       <div id="variationBanner" class="banner banner-variation hidden">
         <div class="variation-info">
-          <span class="variation-pill">Variation</span>
+          <span id="variationPill" class="variation-pill">Variation</span>
           <strong id="variationMovesText"></strong>
           <span id="variationEvalTag" class="variation-eval-tag"></span>
         </div>
-        <button id="snapBackBtn" class="btn btn-sm btn-secondary" type="button">Back to Main Line</button>
+        <button id="snapBackBtn" class="btn btn-sm btn-secondary" type="button">Back to game</button>
       </div>
 
       <!-- What the side that just moved threatens (X) -->
@@ -189,77 +191,70 @@
       <!-- TAB 1: GUIDED REVIEW -->
       <div id="panelReview" class="tab-panel">
         <div class="inspector-scroll">
-          <!-- Coach Card -->
-          <div id="coachCard" class="coach-card">
-            <div class="coach-card-top">
-              <div class="coach-body">
-                <div class="coach-title-row">
-                  <span id="moveBadge" class="class-badge badge-neutral">•</span>
-                  <h2 id="moveHeadline" class="move-headline">Game Review Ready</h2>
-                  <span id="coachMotifTag" class="motif-tag hidden"></span>
+          <!-- The selected move: grade, one consequence, one primary action. Engine detail waits under Analysis details. -->
+          <section id="coachCard" class="coach-card" aria-labelledby="moveHeadline">
+            <div class="coach-title-row">
+              <span id="moveBadge" class="class-badge badge-neutral" aria-hidden="true"></span>
+              <h2 id="moveHeadline" class="move-headline">Game review</h2>
+              <span id="moveGradeLabel" class="move-grade-label hidden"></span>
+              <span id="checkingLabel" class="checking-label hidden" title="A deeper Stockfish search may still change this grade">Checking</span>
+            </div>
+            <p id="moveSubline" class="coach-text">Load a game to review it with local Stockfish.</p>
+            <div id="coachActionsRow" class="coach-actions hidden"></div>
+
+            <details id="analysisDetails" class="analysis-details hidden">
+              <summary>Analysis details</summary>
+              <div class="analysis-details-body">
+                <p id="coachMoreText" class="coach-more hidden"></p>
+                <span id="coachMotifTag" class="motif-tag hidden"></span>
+
+                <div id="evalDeltaStrip" class="eval-delta-strip hidden">
+                  <span id="evalDeltaText"></span>
+                  <span id="moveAccuracyPill" class="move-acc-pill"></span>
+                  <span id="engineLossText" class="practical-impact"></span>
+                  <span id="practicalImpactText" class="practical-impact hidden"></span>
+                  <span id="moveDifficultyText" class="practical-impact hidden"></span>
+                  <span id="temptingMoveText" class="practical-impact hidden"></span>
+                  <span id="gradeConfidenceText" class="practical-impact hidden"></span>
                 </div>
-                <p id="moveSubline" class="coach-text">
-                  Click Start Review below to step through your game with local Stockfish MultiPV coaching.
-                </p>
+
+                <div id="pvLinesBox" class="pv-lines-box hidden">
+                  <div id="pvLineWrap" class="pv-line hidden">
+                    <span class="pv-rank">1</span>
+                    <span id="pvEval1" class="pv-eval"></span>
+                    <span id="pvLineText" class="line-moves"></span>
+                  </div>
+                  <div id="pvLine2Wrap" class="pv-line pv-line-secondary hidden">
+                    <span class="pv-rank">2</span>
+                    <span id="pvEval2" class="pv-eval"></span>
+                    <span id="pvLine2Text" class="line-moves"></span>
+                  </div>
+                </div>
+
+                <div id="coachReply" class="move-evidence hidden">
+                  <p id="coachReplyText"></p>
+                </div>
+
+                <div class="coach-actions">
+                  <button id="showBestLineBtn" class="btn btn-sm btn-secondary hidden" type="button">Play best line</button>
+                  <button id="playReplyBtn" class="btn btn-sm btn-secondary hidden" type="button">Play reply line</button>
+                  <button id="deepCheckBtn" class="btn btn-sm btn-secondary" type="button" aria-controls="deepCheckResult" title="Use a separate, deeper Stockfish search on this game move">Deep check</button>
+                  <button id="explainMistakeBtn" class="btn btn-sm btn-secondary hidden" type="button">AI explain</button>
+                </div>
+
+                <div id="deepCheckResult" class="move-evidence deep-evidence hidden" role="status">
+                  <p id="deepCheckStatus"></p>
+                  <p id="deepCheckLine" class="deep-evidence-line"></p>
+                  <button id="playDeepLineBtn" class="btn btn-sm btn-secondary hidden" type="button">Play deeper line</button>
+                </div>
+
+                <div id="aiCoachOutput" class="coach-output hidden">
+                  <div class="coach-output-header">AI coach</div>
+                  <p id="aiCoachText"></p>
+                </div>
               </div>
-            </div>
-
-            <div id="evalDeltaStrip" class="eval-delta-strip hidden">
-              <span id="evalDeltaText"></span>
-              <span id="moveAccuracyPill" class="move-acc-pill"></span>
-              <span id="engineLossText" class="practical-impact"></span>
-              <span id="practicalImpactText" class="practical-impact hidden"></span>
-              <span id="moveDifficultyText" class="practical-impact hidden"></span>
-              <span id="temptingMoveText" class="practical-impact hidden"></span>
-              <span id="gradeConfidenceText" class="practical-impact hidden"></span>
-            </div>
-
-            <!-- Dual-Line MultiPV 2 Engine Lines -->
-            <div id="pvLinesBox" class="pv-lines-box hidden">
-              <div id="pvLineWrap" class="pv-line hidden">
-                <span class="pv-rank pv-rank-1">#1</span>
-                <span id="pvEval1" class="pv-eval"></span>
-                <span id="pvLineText" class="line-moves"></span>
-              </div>
-              <div id="pvLine2Wrap" class="pv-line pv-line-secondary hidden">
-                <span class="pv-rank pv-rank-2">#2</span>
-                <span id="pvEval2" class="pv-eval"></span>
-                <span id="pvLine2Text" class="line-moves"></span>
-              </div>
-            </div>
-
-            <div id="coachActionsRow" class="coach-actions hidden">
-              <button id="retryThisMoveBtn" class="btn btn-sm btn-warn hidden" type="button">
-                Retry Move
-              </button>
-              <button id="showBestLineBtn" class="btn btn-sm btn-secondary hidden" type="button">
-                Show Best Line
-              </button>
-              <button id="deepCheckBtn" class="btn btn-sm btn-secondary" type="button" aria-controls="deepCheckResult" title="Use a separate, deeper Stockfish search on this game move">Deep Check</button>
-              <button id="explainMistakeBtn" class="btn btn-sm btn-coach hidden" type="button">
-                AI Deep Explain
-              </button>
-            </div>
-
-            <div id="coachReply" class="move-evidence hidden">
-              <p id="coachReplyText"></p>
-              <div class="coach-actions">
-                <button id="showReplyBtn" class="btn btn-sm btn-secondary" type="button" aria-pressed="false">Show on board</button>
-                <button id="playReplyBtn" class="btn btn-sm btn-secondary" type="button">Play reply line</button>
-              </div>
-            </div>
-
-            <div id="deepCheckResult" class="move-evidence deep-evidence hidden" role="status">
-              <p id="deepCheckStatus"></p>
-              <p id="deepCheckLine" class="deep-evidence-line"></p>
-              <button id="playDeepLineBtn" class="btn btn-sm btn-secondary hidden" type="button">Play deeper line</button>
-            </div>
-
-            <div id="aiCoachOutput" class="coach-output hidden">
-              <div class="coach-output-header">AI Coach</div>
-              <p id="aiCoachText"></p>
-            </div>
-          </div>
+            </details>
+          </section>
 
           <details id="openingStudy" class="opening-study hidden">
             <summary>Opening study <span id="openingStudyName"></span></summary>
@@ -379,12 +374,12 @@
         </div>
 
         <!-- Pinned Primary Guided Footer -->
-        <div class="guided-footer">
+        <div id="guidedFooter" class="guided-footer">
           <button id="guidedPrevBtn" class="btn btn-secondary guided-back-btn" type="button" title="Previous move (ArrowLeft)">
-            ← Back
+            Back
           </button>
-          <button id="guidedNextBtn" class="btn btn-primary-cta" type="button" title="Next move (ArrowRight / Enter)">
-            Start Review →
+          <button id="guidedNextBtn" class="btn btn-secondary guided-next-btn" type="button" title="Next move (ArrowRight / Enter)">
+            Next move
           </button>
         </div>
       </div>

@@ -1463,8 +1463,10 @@ html, body {
   border-top: 1px solid var(--border);
 }
 
-.guided-back-btn {
-  padding: 10px 14px;
+.guided-back-btn,
+.guided-next-btn {
+  min-height: 40px;
+  padding: 0 var(--s-4);
 }
 
 /* Move List Tab */
@@ -2294,4 +2296,102 @@ a.btn {
 
 @media (prefers-reduced-motion: reduce) {
   .opening-choice, .chart-tabs button, .count-jump, .move-cell, .recent-item { transition: none; }
+}
+
+/* ── Review card: one explanation, one primary action (3.9) ─────────────────────────────────────── */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.move-grade-label {
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  font-weight: 600;
+  color: var(--grade-color, var(--text-secondary));
+}
+
+/* A provisional grade says so in words; nothing pulses. */
+.checking-label {
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  font-weight: 600;
+  color: var(--text-muted);
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  padding: 0 var(--s-1);
+}
+
+.btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #0f1609;
+  font-weight: 700;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--accent-bright);
+  border-color: var(--accent-bright);
+}
+
+.coach-actions .btn:not(.btn-sm) {
+  min-height: 36px;
+}
+
+.analysis-details {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.analysis-details > summary {
+  cursor: pointer;
+  padding: var(--s-2) 0 0;
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  font-weight: 600;
+  color: var(--text-muted);
+  list-style-position: inside;
+}
+
+.analysis-details > summary:hover { color: var(--text); }
+
+.analysis-details-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  padding-top: var(--s-3);
+}
+
+.coach-more {
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  color: var(--text-secondary);
+}
+
+/* The review's answer arrows, drawn in the shape layer: solid, with a dark edge. */
+.shape-layer .answer-arrow {
+  fill: none;
+  stroke-linecap: round;
+}
+
+.shape-layer .answer-arrow-edge { stroke-width: 0.25; }
+.shape-layer .answer-arrow-reply,
+.shape-layer .answer-arrow-better { stroke-width: 0.17; }
+
+/* The played move: a faint amber wash where it started, amber corner marks where it landed. */
+.cm-chessboard .markers .marker.marker-played-from {
+  fill: #e0a43a;
+  opacity: 0.28;
+}
+
+.cm-chessboard .markers .marker.marker-played-to {
+  stroke: #e0a43a;
+  stroke-width: 3px;
+  opacity: 0.95;
 }

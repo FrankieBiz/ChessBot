@@ -20,6 +20,25 @@ export const PIECE_SETS = {
 };
 export const DEFAULT_PIECE_SET = "staunton";
 
+/**
+ * The played move: a faint amber wash on the square it left and amber corner marks on the square it reached.
+ * Both sit under the pieces, so they never cover a piece or compete with a grade mark.
+ */
+export const PLAYED_FROM = { class: "marker-played-from", slice: "markerSquare" };
+export const PLAYED_TO = { class: "marker-played-to", slice: "markerFrame" };
+
+export function clearPlayedMove(board) {
+  board.removeMarkers(PLAYED_FROM);
+  board.removeMarkers(PLAYED_TO);
+}
+
+export function markPlayedMove(board, from, to) {
+  clearPlayedMove(board);
+  if (!from || !to) return;
+  board.addMarker(PLAYED_FROM, from);
+  board.addMarker(PLAYED_TO, to);
+}
+
 /** A saved or unknown name falls back to the default set. */
 export function normalizePieceSet(name) {
   return Object.hasOwn(PIECE_SETS, name) ? name : DEFAULT_PIECE_SET;
