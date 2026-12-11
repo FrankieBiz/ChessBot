@@ -1,0 +1,39 @@
+# ChessBot privacy policy
+
+Last updated: 10 December 2026. This policy covers the ChessBot browser extension for Chrome and Firefox (store name: ChessBot: Offline Game Review), version 3.10.0 and later.
+
+ChessBot reviews chess games on your computer. Stockfish runs inside the extension. ChessBot has no account, no server, no analytics and no tracking, and it sends nothing to its developers.
+
+## What ChessBot stores on your device
+
+ChessBot keeps the following in the browser's extension storage (`storage.local`) on your computer:
+
+- Your settings: board theme, piece set, sound, and the Chess.com username you enter in Settings or when ChessBot asks for it on Chess.com.
+- The last 15 Chess.com games you opened with the ChessBot Review button, with the players' names and ratings. If the Chess.com page shows your signed-in username, ChessBot saves it with the game to tell which side you played.
+- The games you reviewed and your practice progress: your mistakes as practice puzzles and when each one is due.
+- If you set up AI Coach: the provider, the endpoint address, the model name and the API key you enter.
+
+**Your AI API key is stored in plain text.** It is not encrypted. Other software or people with access to your browser profile could read it. Use a key you can revoke, and clear the API Key field in Settings and save when you stop using AI Coach.
+
+None of this is sent to the ChessBot developers. Uninstalling the extension deletes it.
+
+## What leaves your device
+
+1. **Chess.com.** ChessBot sends requests to Chess.com's public API (`api.chess.com`):
+   - When you select ChessBot Review on a finished Chess.com game, it loads that game, using the game ID and the players' usernames from the page or the username you saved in Settings.
+   - On the review page, it loads the public profile of each Chess.com player shown beside the board, and of the username you saved in Settings, to show their photo. Photos load from Chess.com's image servers (such as `images.chesscomfiles.com`).
+   - When you open a player's games, it loads that player's public game archives.
+
+   Your Chess.com username is used only in these requests. Chess.com's privacy policy applies to them.
+2. **AI Coach, only if you set it up.** AI Coach is off until you set up a provider in Settings. Nothing is sent until you select AI Explain. Then ChessBot sends the position, the move played, its grade, and Stockfish's lines and evaluations to the endpoint you chose, with your API key if you entered one. Player names and the rest of the game are not sent. The endpoint can be OpenAI, DeepSeek, Google Gemini, any HTTPS address you enter, or a local model on `localhost` or `127.0.0.1`. The browser asks your permission for that address the first time. The provider's own privacy policy applies to what it does with the request.
+3. **Links you choose to open.** Report a problem opens a GitHub bug form in a new tab, with your ChessBot version, browser and any error message in the link. It includes no game data, and nothing is filed unless you submit the form. Example games in opening study open on `lichess.org`.
+
+## What ChessBot does not do
+
+- It does not sell your data or share it, except as described above.
+- It does not load remote code. Stockfish and every script ship inside the extension.
+- On Chess.com pages, it reads the page only to add the ChessBot Review button and, when you select it, to read the game ID and usernames.
+
+## Changes and contact
+
+Changes to this policy are dated above and recorded in this file's history on GitHub. Questions: open an issue at https://github.com/FrankieBiz/ChessBot/issues. Report security problems privately as described in [SECURITY.md](SECURITY.md).

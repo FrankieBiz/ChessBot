@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "Chess.com Free Game Review",
+  "name": "ChessBot: Offline Game Review",
   "version": "3.10.0",
   "description": "Private, offline Stockfish 19 game review with move grades, named tactics and spaced practice. Works with Chess.com games and PGNs.",
   "icons": {
@@ -22,7 +22,7 @@
     "service_worker": "background.js"
   },
   "action": {
-    "default_title": "Open Chess.com Free Game Review",
+    "default_title": "Open ChessBot: Offline Game Review",
     "default_icon": {
       "16": "icons/icon-16.png",
       "48": "icons/icon-48.png",

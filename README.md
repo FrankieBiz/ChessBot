@@ -2,14 +2,12 @@
   <img src="icons/icon-128.png" width="96" height="96" alt="ChessBot logo">
 </p>
 
-<h1 align="center">Chess.com Free Game Review</h1>
+<h1 align="center">ChessBot: Offline Game Review</h1>
 
 <p align="center">
   <strong>Free, private game review for Chess.com games and PGNs, with full-strength Stockfish 19 running in your browser.</strong><br>
   Every move graded and explained. Your mistakes become practice. Nothing leaves your computer.
 </p>
-
-<p align="center"><sub>The project and in-app tools are still called ChessBot.</sub></p>
 
 <p align="center">
   <a href="https://github.com/FrankieBiz/ChessBot/releases/latest"><img src="https://img.shields.io/github/v/release/FrankieBiz/ChessBot?sort=semver" alt="Latest release"></a>
@@ -166,6 +164,8 @@ The grade-agreement row was measured on the 3.8.0 grade scale. The new game accu
 - The extension asks for access to an AI provider's site the first time you request an explanation from it.
 - On Chess.com, ChessBot reads your signed-in username from the page to tell which side you played. It isn't sent anywhere.
 - Practice puzzles and the weakness report are stored in the browser's extension storage on your computer.
+
+Privacy policy: [PRIVACY.md](PRIVACY.md)
 
 ## Project structure
 
