@@ -4,6 +4,10 @@ All notable changes to ChessBot are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added
+
+- **A privacy policy.** [PRIVACY.md](PRIVACY.md) lists what ChessBot stores on your device, what it sends to Chess.com and, only if you set it up, to an AI provider, and that the AI API key is stored in plain text. The README links to it.
+
 ### Changed
 
 - **The store name is now ChessBot: Offline Game Review**, replacing Chess.com Free Game Review in the Chrome and Firefox manifests and the toolbar button's tooltip. The project, the in-app ChessBot branding and the on-page **ChessBot Review** button are unchanged.

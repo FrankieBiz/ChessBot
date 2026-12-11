@@ -165,6 +165,8 @@ The grade-agreement row was measured on the 3.8.0 grade scale. The new game accu
 - On Chess.com, ChessBot reads your signed-in username from the page to tell which side you played. It isn't sent anywhere.
 - Practice puzzles and the weakness report are stored in the browser's extension storage on your computer.
 
+Privacy policy: [PRIVACY.md](PRIVACY.md)
+
 ## Project structure
 
 | Path | Contents |
