@@ -2952,6 +2952,9 @@ a.btn {
   }
   .notation-column .move-cell > span:first-child { overflow: hidden; text-overflow: ellipsis; }
   .notation-column .move-cell .grade-icon { width: 14px; height: 14px; }
+
+  /* The inspector column is narrow: one player per accuracy row, so a handle never shrinks to an ellipsis. */
+  .accuracy-line { grid-template-columns: minmax(0, 1fr); gap: var(--s-2); }
 }
 
 
