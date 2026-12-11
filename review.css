@@ -571,8 +571,8 @@ html, body {
 
 /* The board library sizes its drawing in pixels; keep it to the mount so a stale measurement can't clip files or ranks.
    board-setup.js gives the drawing a viewBox, so it scales to this size. */
-.chessboard-mount > div,
-.line-preview-board > div {
+.chessboard-mount > div:not(.cm-chessboard-promotion-live-region),
+.line-preview-board > div:not(.cm-chessboard-promotion-live-region) {
   width: 100% !important;
   height: 100% !important;
 }
