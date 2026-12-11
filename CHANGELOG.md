@@ -4,20 +4,24 @@ All notable changes to ChessBot are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+## [3.10.0] - 2026-12-10
+
+This release puts the players beside the board. Each Chess.com player shows their photo, selecting a player opens their recent games so you can go from one review to the next, and a wide window shows the moves, the board and the coaching side by side.
+
 ### Added
 
-- **Player photos beside the board.** Each Chess.com player's strip shows their profile photo, handle, rating and Games as one button. A missing or broken photo shows initials; a pasted PGN keeps plain names.
-- **A player's recent games.** Selecting a player opens Games by that player in the right panel: their latest 20 finished public standard games, newest first, with the result in words, date, time control, and for games ChessBot has reviewed, their accuracy and the move worth opening at. A row opens the game at that move; Back or Escape returns to the same row with the filter and scroll kept. Requests go to Chess.com one at a time, are cached, and back off when Chess.com asks.
-- **The games list works from the keyboard.** Enter or Space on a player opens it, Up and Down move between games without touching the board, Enter opens a game and Escape steps back out.
+- **Player photos beside the board.** Each Chess.com player's strip shows their profile photo, handle, rating and Games, and the whole strip is one button. A missing or broken photo shows the player's initials, and a pasted PGN keeps plain names.
+- **A player's recent games.** Selecting a player opens Games by that player in the right panel: their last 20 finished public standard games, newest first, with the result in words, the date and the time control. Games ChessBot has already reviewed also show their accuracy and the move worth opening at. A game opens at that move, and Back or Escape returns you to the same place in the list with your filter and scroll kept. ChessBot asks Chess.com for one thing at a time, remembers what it fetched, and waits when Chess.com asks it to slow down.
+- **The games list works from the keyboard.** Enter or Space on a player opens their games, Up and Down move through the list without moving the board, Enter opens a game, and Escape steps back out.
 
 ### Changed
 
 - **Desktop layout.** From 1200px wide, the moves have their own column on the left, the board sits in the centre sized to the window height so both players and the controls stay on screen, and coaching and history stay on the right.
-- **A short start.** Before a game, the review panel says what to do (your recent games, when ChessBot knows your username, or Load PGN) instead of showing empty scores.
+- **A short start.** Before a game is loaded, the review panel says what to do next (open your recent games when ChessBot knows your username, or Load PGN) instead of showing empty scores.
 
 ### Fixed
 
-- The board library's hidden promotion announcer no longer adds a board-height gap below the board.
+- The board no longer leaves an empty, board-sized gap below it.
 
 ## [3.9.0] - 2026-12-10
 
@@ -208,7 +212,8 @@ Versions 3.5.0, 3.6.0, and 3.7.0 were never released on their own. This release 
 
 This is the first version in this repository. Earlier releases (3.1 and 3.2) were developed before version control. It includes local Stockfish 19 review, move grades, Lichess-style accuracy, Decision Quality, the built-in coach with optional AI explanations, the Mistakes trainer, clock-aware practical impact, and the cohort difficulty model.
 
-[Unreleased]: https://github.com/FrankieBiz/ChessBot/compare/v3.9.0...HEAD
+[Unreleased]: https://github.com/FrankieBiz/ChessBot/compare/v3.10.0...HEAD
+[3.10.0]: https://github.com/FrankieBiz/ChessBot/compare/v3.9.0...v3.10.0
 [3.9.0]: https://github.com/FrankieBiz/ChessBot/compare/v3.8.5...v3.9.0
 [3.8.5]: https://github.com/FrankieBiz/ChessBot/compare/v3.8.4...v3.8.5
 [3.8.4]: https://github.com/FrankieBiz/ChessBot/compare/v3.8.3...v3.8.4
