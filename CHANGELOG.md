@@ -4,6 +4,10 @@ All notable changes to ChessBot are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed
+
+- **The store name is now ChessBot: Offline Game Review**, replacing Chess.com Free Game Review in the Chrome and Firefox manifests and the toolbar button's tooltip. The project, the in-app ChessBot branding and the on-page **ChessBot Review** button are unchanged.
+
 ## [3.10.0] - 2026-12-10
 
 This release puts the players beside the board. Each Chess.com player shows their photo, selecting a player opens their recent games so you can go from one review to the next, and a wide window shows the moves, the board and the coaching side by side.
