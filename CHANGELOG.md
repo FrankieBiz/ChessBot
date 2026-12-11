@@ -4,6 +4,21 @@ All notable changes to ChessBot are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added
+
+- **Player photos beside the board.** Each Chess.com player's strip shows their profile photo, handle, rating and Games as one button. A missing or broken photo shows initials; a pasted PGN keeps plain names.
+- **A player's recent games.** Selecting a player opens Games by that player in the right panel: their latest 20 finished public standard games, newest first, with the result in words, date, time control, and for games ChessBot has reviewed, their accuracy and the move worth opening at. A row opens the game at that move; Back or Escape returns to the same row with the filter and scroll kept. Requests go to Chess.com one at a time, are cached, and back off when Chess.com asks.
+- **The games list works from the keyboard.** Enter or Space on a player opens it, Up and Down move between games without touching the board, Enter opens a game and Escape steps back out.
+
+### Changed
+
+- **Desktop layout.** From 1200px wide, the moves have their own column on the left, the board sits in the centre sized to the window height so both players and the controls stay on screen, and coaching and history stay on the right.
+- **A short start.** Before a game, the review panel says what to do (your recent games, when ChessBot knows your username, or Load PGN) instead of showing empty scores.
+
+### Fixed
+
+- The board library's hidden promotion announcer no longer adds a board-height gap below the board.
+
 ## [3.9.0] - 2026-12-10
 
 This release reworks how a review reads. It opens on the moment that mattered, each move has one explanation and one action, and the board, grades and phone layout are cleaner and calmer.

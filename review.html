@@ -99,14 +99,18 @@
   <p id="moveAnnouncer" class="sr-only" aria-live="polite"></p>
 
   <main class="studio">
-    <!-- Left Column: Centerpiece Board Stage -->
+    <!-- Desktop: the move list has its own column on the left. Narrower layouts keep it in the Moves tab. -->
+    <aside id="notationColumn" class="notation-column" aria-label="Moves"></aside>
+
+    <!-- Centre column: the board -->
     <section class="board-column">
       <div class="board-frame">
         <div class="player-strip" id="topPlayerStrip">
-          <div class="player-id">
-            <span class="player-swatch" id="topPlayerSwatch"></span>
-            <span class="player-name" id="topPlayerName">Opponent</span>
-            <span class="player-rating" id="topPlayerRating"></span>
+          <!-- A Chess.com player is one button: photo, handle, rating and Games. Anyone else is a plain label. -->
+          <div class="player-left">
+            <div class="player-slot" id="topPlayerSlot">
+              <div class="player-id"><span class="player-swatch black"></span><span class="player-name">Opponent</span></div>
+            </div>
           </div>
           <div class="captured-strip">
             <span id="topCapturedPieces" class="captured-pieces"></span>
@@ -130,10 +134,10 @@
         </div>
 
         <div class="player-strip" id="bottomPlayerStrip">
-          <div class="player-id">
-            <span class="player-swatch" id="bottomPlayerSwatch"></span>
-            <span class="player-name" id="bottomPlayerName">You</span>
-            <span class="player-rating" id="bottomPlayerRating"></span>
+          <div class="player-left">
+            <div class="player-slot" id="bottomPlayerSlot">
+              <div class="player-id"><span class="player-swatch white"></span><span class="player-name">You</span></div>
+            </div>
             <span class="eval-readout" title="Stockfish's evaluation, from White's side">
               <span class="eval-readout-side">White</span>
               <span id="evalScoreLabel" class="eval-readout-value">—</span>
@@ -217,7 +221,36 @@
     </section>
 
     <!-- Right Column: Unified Studio Inspector -->
-    <aside class="inspector">
+    <aside id="inspector" class="inspector no-game">
+      <!-- A game opened from a player's games list: one way back to the same row. -->
+      <div id="gamesBackBar" class="games-back hidden">
+        <button id="gamesBackBtn" class="btn btn-sm btn-quiet games-back-btn" type="button" aria-controls="gamesPanel">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+          <span id="gamesBackLabel">Back to games</span>
+        </button>
+        <span class="games-back-hint" aria-hidden="true"><kbd>Esc</kbd></span>
+      </div>
+
+      <!-- Games by a player: replaces the tabs while open. Nonmodal; the board stays as it is until a game is chosen. -->
+      <section id="gamesPanel" class="games-panel hidden" aria-labelledby="gamesTitle">
+        <header class="games-header">
+          <span id="gamesAvatar" class="player-avatar avatar-lg" aria-hidden="true"></span>
+          <div class="games-heading">
+            <h2 id="gamesTitle" class="games-title" tabindex="-1">Games by <span id="gamesHandle"></span></h2>
+            <p id="gamesSummary" class="games-summary"></p>
+          </div>
+          <button id="gamesCloseBtn" class="btn btn-close" type="button" aria-label="Close games" title="Close (Esc)"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button>
+        </header>
+        <div id="gamesFilter" class="games-filter hidden" role="group" aria-label="Time control">
+          <button type="button" class="games-filter-btn" data-filter="all" aria-pressed="true">All</button>
+          <button type="button" class="games-filter-btn" data-filter="bullet" aria-pressed="false">Bullet</button>
+          <button type="button" class="games-filter-btn" data-filter="blitz" aria-pressed="false">Blitz</button>
+          <button type="button" class="games-filter-btn" data-filter="rapid" aria-pressed="false">Rapid</button>
+          <button type="button" class="games-filter-btn" data-filter="daily" aria-pressed="false">Daily</button>
+        </div>
+        <div id="gamesBody" class="games-body" aria-live="polite"></div>
+      </section>
+
       <nav class="sidebar-tabs" role="tablist">
         <button id="tabReviewBtn" class="tab-btn active" type="button" role="tab" aria-selected="true" aria-controls="panelReview">
           Review
@@ -233,8 +266,19 @@
       <!-- TAB 1: GUIDED REVIEW -->
       <div id="panelReview" class="tab-panel" role="tabpanel" aria-labelledby="tabReviewBtn">
         <div class="inspector-scroll">
+          <!-- Before any game: what this page does and the two ways to start. -->
+          <section id="reviewEmpty" class="review-empty" aria-labelledby="reviewEmptyTitle">
+            <h2 id="reviewEmptyTitle" class="review-empty-title">No game loaded</h2>
+            <p id="reviewEmptyText" class="coach-text">Open a recent Chess.com game or paste a PGN. Stockfish reviews it on this computer.</p>
+            <div class="coach-actions">
+              <button id="emptyGamesBtn" class="btn btn-primary hidden" type="button">Your recent games</button>
+              <button id="emptyPgnBtn" class="btn btn-secondary" type="button">Load PGN</button>
+            </div>
+            <p id="emptyUsernameHint" class="review-empty-hint">Add your Chess.com username in <button id="emptySettingsBtn" class="link-btn" type="button">Settings</button> to open your recent games here.</p>
+          </section>
+
           <!-- The selected move: grade, one consequence, one primary action. Engine detail waits under Analysis details. -->
-          <section id="coachCard" class="coach-card" aria-labelledby="moveHeadline">
+          <section id="coachCard" class="coach-card needs-game" aria-labelledby="moveHeadline">
             <div class="coach-title-row">
               <span id="moveBadge" class="grade-mark grade-mark-card is-empty" aria-hidden="true"></span>
               <h2 id="moveHeadline" class="move-headline">Game review</h2>
@@ -299,7 +343,7 @@
           </section>
 
           <!-- Game accuracy, printed once per player on one baseline. -->
-          <section class="section-block accuracy-block" aria-labelledby="accuracyTitle">
+          <section class="section-block accuracy-block needs-game" aria-labelledby="accuracyTitle">
             <div class="section-header">
               <h3 id="accuracyTitle" title="Game accuracy uses a Chess.com-compatible CAPS2 calibration.">Game accuracy</h3>
               <span id="gameResultTag" class="result-tag"></span>
@@ -317,7 +361,7 @@
           </section>
 
           <!-- Evaluation Graph + Key Moments -->
-          <div class="section-block chart-block">
+          <div class="section-block chart-block needs-game">
             <div class="section-header">
               <h3 id="chartTitle">Advantage</h3>
               <div id="chartTabs" class="chart-tabs hidden" role="tablist" aria-label="Chart">
@@ -338,7 +382,7 @@
           </div>
 
           <!-- Move grades: the ones in this game first; each nonzero count jumps to that side's next such move. -->
-          <section class="section-block" aria-labelledby="gradesTitle">
+          <section class="section-block needs-game" aria-labelledby="gradesTitle">
             <div class="section-header">
               <h3 id="gradesTitle">Move grades</h3>
               <button id="allGradesBtn" class="btn btn-sm btn-quiet" type="button" aria-pressed="false">All grades</button>
@@ -355,7 +399,7 @@
             </table>
           </section>
 
-          <details id="scoringDetails" class="scoring-details">
+          <details id="scoringDetails" class="scoring-details needs-game">
             <summary>Scoring details</summary>
             <div class="scoring-details-body">
               <dl class="scoring-grid">
@@ -403,7 +447,7 @@
         </div>
 
         <!-- Pinned Primary Guided Footer -->
-        <div id="guidedFooter" class="guided-footer">
+        <div id="guidedFooter" class="guided-footer needs-game">
           <button id="guidedPrevBtn" class="btn btn-secondary guided-back-btn" type="button" title="Previous move (ArrowLeft)">
             Back
           </button>
@@ -424,6 +468,7 @@
               <button id="downloadPgnBtn" class="btn btn-sm btn-secondary" type="button" title="Save the game as an annotated .pgn file">Download</button>
             </div>
           </div>
+          <p id="movesEmpty" class="section-hint moves-empty">The moves appear here once a game is loaded.</p>
           <div id="moveList" class="move-list" role="group" aria-label="Game moves"></div>
         </div>
       </div>
@@ -573,6 +618,15 @@
             <dt><kbd>R</kbd></dt><dd>Retry your mistake</dd>
             <dt>Hover a move in a line</dt><dd>Preview the position</dd>
             <dt>Click a move in a line</dt><dd>Play the line to that move</dd>
+          </dl>
+        </section>
+        <section>
+          <h3>A player's games</h3>
+          <dl>
+            <dt><kbd>Enter</kbd> on a player</dt><dd>Open their recent games</dd>
+            <dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Move between games</dd>
+            <dt><kbd>Enter</kbd></dt><dd>Open the game</dd>
+            <dt><kbd>Esc</kbd></dt><dd>Back to the list, then back to the player</dd>
           </dl>
         </section>
         <section>

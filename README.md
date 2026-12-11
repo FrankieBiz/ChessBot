@@ -135,6 +135,7 @@ The build writes unpacked extensions to `dist/chrome` and `dist/firefox`, plus a
 
 - **Chess.com:** finish a game, then select **ChessBot Review** on the game page.
 - **Any PGN:** select the toolbar icon, choose **Load PGN**, paste the game, pick your color, and select **Analyze Game**.
+- **A player's recent games:** select a player's name beside the board to list their latest 20 public Chess.com games, then select one to review it.
 - **Depth:** choose a whole-game target from 12 to 20, with 16 as the default. Select **Deep Check** on a reviewed move to search it separately.
 - **Keyboard and mouse:** <kbd>←</kbd> <kbd>→</kbd> (or <kbd>K</kbd> <kbd>J</kbd>) step through moves, and scrolling on the board does the same. <kbd>Space</kbd> plays the game, <kbd>F</kbd> flips the board, <kbd>X</kbd> shows the threat, <kbd>R</kbd> retries a mistake, and <kbd>Esc</kbd> returns to the main line. Press <kbd>?</kbd> for the full list.
 - **Problems:** open **Settings** and select **Report a problem**. It opens a GitHub bug form with your version and browser filled in, and sends nothing until you submit it.
@@ -160,6 +161,7 @@ The grade-agreement row was measured on the 3.8.0 grade scale. The new game accu
 
 - Analysis runs locally. ChessBot has no accounts, analytics, or tracking.
 - To review a Chess.com game, the extension reads the game from Chess.com's public API.
+- Player photos and a player's recent games come from the same public API: one profile request per player shown, and the player's monthly game archives when you open their games. Photos load from Chess.com's image server.
 - AI explanations are off until you set up a provider. When you request one, the position and Stockfish lines go to the provider you chose. Your API key is stored in the browser's extension storage and sent only to that provider.
 - The extension asks for access to an AI provider's site the first time you request an explanation from it.
 - On Chess.com, ChessBot reads your signed-in username from the page to tell which side you played. It isn't sent anywhere.
@@ -173,6 +175,7 @@ The grade-agreement row was measured on the 3.8.0 grade scale. The new game accu
 | `engine.js`, `analysis.js` | Stockfish worker control, move grading, and adaptive search |
 | `eval-chart.js` | Geometry and clock data for the advantage and move-times charts |
 | `engine-pool.js`, `review-run.js` | Several Stockfish workers at once, and the quick-then-deeper review schedule |
+| `player-games.js` | Chess.com profile photos and a player's latest public games, with caching and rate-limit backoff |
 | `opening-book.js`, `opening-book-data.js` | Offline opening recognition and the Lichess opening catalog |
 | `opening-explorer.js`, `opening-explorer-data.js` | Sampled opening results and playable example continuations |
 | `coach.js`, `coach-api.js`, `tactics.js` | Built-in coaching text, optional AI explanations, and missed-mate detection |
