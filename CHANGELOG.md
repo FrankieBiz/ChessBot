@@ -4,13 +4,18 @@ All notable changes to ChessBot are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
-### Added
+## [3.10.1] - 2026-12-11
 
-- **A privacy policy.** [PRIVACY.md](PRIVACY.md) lists what ChessBot stores on your device, what it sends to Chess.com and, only if you set it up, to an AI provider, and that the AI API key is stored in plain text. The README links to it.
+This release gets the store listing ready. ChessBot has a new store name, a published privacy policy and a store icon with the recommended padding.
 
 ### Changed
 
-- **The store name is now ChessBot: Offline Game Review**, replacing Chess.com Free Game Review in the Chrome and Firefox manifests and the toolbar button's tooltip. The project, the in-app ChessBot branding and the on-page **ChessBot Review** button are unchanged.
+- **The store name is now ChessBot: Offline Game Review.** It replaces Chess.com Free Game Review in the Chrome and Firefox manifests and in the toolbar button's tooltip. The project name, the ChessBot branding inside the app and the **ChessBot Review** button on Chess.com are unchanged.
+- **The privacy policy is published in the repository.** [PRIVACY.md](PRIVACY.md) lists what ChessBot stores on your device, what it sends to Chess.com and, only if you set one up, to an AI provider. It also says that the AI API key is stored in plain text. The README links to it.
+
+### Fixed
+
+- **The store icon now has the recommended padding.** The tile is 96 by 96 pixels in the centre of the 128-pixel icon, with 16 pixels of transparent space on each side. The smaller icons keep the same proportions, so the toolbar icon looks slightly smaller. The icon in the app's header and the browser tab is unchanged.
 
 ## [3.10.0] - 2026-12-10
 
@@ -220,7 +225,8 @@ Versions 3.5.0, 3.6.0, and 3.7.0 were never released on their own. This release 
 
 This is the first version in this repository. Earlier releases (3.1 and 3.2) were developed before version control. It includes local Stockfish 19 review, move grades, Lichess-style accuracy, Decision Quality, the built-in coach with optional AI explanations, the Mistakes trainer, clock-aware practical impact, and the cohort difficulty model.
 
-[Unreleased]: https://github.com/FrankieBiz/ChessBot/compare/v3.10.0...HEAD
+[Unreleased]: https://github.com/FrankieBiz/ChessBot/compare/v3.10.1...HEAD
+[3.10.1]: https://github.com/FrankieBiz/ChessBot/compare/v3.10.0...v3.10.1
 [3.10.0]: https://github.com/FrankieBiz/ChessBot/compare/v3.9.0...v3.10.0
 [3.9.0]: https://github.com/FrankieBiz/ChessBot/compare/v3.8.5...v3.9.0
 [3.8.5]: https://github.com/FrankieBiz/ChessBot/compare/v3.8.4...v3.8.5
