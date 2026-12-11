@@ -2497,3 +2497,476 @@ a.btn {
 @media (max-width: 360px) {
   .player-strip .player-rating { display: none; }
 }
+
+/* ── Player identity: one button per Chess.com player (3.10) ───────────────────────────────────────── */
+.player-left {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.player-slot {
+  display: flex;
+  min-width: 0;
+}
+
+.player-id {
+  min-height: 32px;
+}
+
+/* The button keeps the label's left edge: its padding is pulled back so the swatch stays over the board's edge. */
+.player-id.is-link {
+  margin-left: calc(-1 * var(--s-2));
+  padding: 2px var(--s-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.player-id.is-link:active { transform: scale(0.98); background: var(--surface-2); }
+.player-id.is-link[aria-expanded="true"] { border-color: var(--border-strong); background: var(--surface); }
+
+.player-avatar {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  overflow: hidden;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-secondary);
+  font-size: var(--fs-caption);
+  line-height: 1;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+.player-avatar.avatar-lg { width: 40px; height: 40px; font-size: var(--fs-body); }
+
+.player-photo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+}
+
+.player-avatar.has-photo .player-photo { opacity: 1; }
+.player-avatar.has-photo .player-initials { visibility: hidden; }
+
+.player-games-cue {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: var(--s-1);
+  padding-left: var(--s-2);
+  border-left: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.player-games-cue .ico { width: 12px; height: 12px; }
+.player-id.is-link[aria-expanded="true"] .player-games-cue { color: var(--accent-bright); }
+
+/* ── Games by a player ───────────────────────────────────────────────────────────────────────────── */
+.inspector.is-games > .sidebar-tabs,
+.inspector.is-games > .tab-panel { display: none; }
+
+.games-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.games-header {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-4) var(--s-4) var(--s-3) var(--s-5);
+  border-bottom: 1px solid var(--border);
+}
+
+.games-heading { flex: 1; min-width: 0; }
+
+/* A long handle wraps rather than losing its end. */
+.games-title {
+  font-size: var(--fs-title);
+  line-height: var(--lh-title);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.games-title:focus { outline: none; }
+.games-title:focus-visible { outline: 2px solid var(--accent-bright); outline-offset: 2px; border-radius: var(--radius-xs); }
+
+.games-summary {
+  min-height: var(--lh-caption);
+  color: var(--text-muted);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.games-filter {
+  display: flex;
+  gap: var(--s-1);
+  padding: var(--s-3) var(--s-5);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.games-filter-btn {
+  min-height: 28px;
+  padding: 0 var(--s-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.games-filter-btn[aria-pressed="true"] {
+  border-color: rgba(129, 182, 76, 0.55);
+  background: rgba(129, 182, 76, 0.12);
+  color: var(--text);
+}
+
+.games-filter-btn:active { transform: scale(0.98); background: var(--surface-2); }
+
+.games-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--s-2) var(--s-3) var(--s-4);
+}
+
+.games-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+}
+
+/* One row per game: opponent and result, then date, time control and accuracy, then the flagged move. */
+.game-row {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: var(--s-2) var(--s-2) var(--s-2) var(--s-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.game-row:focus-visible { outline-offset: -2px; }
+.game-row:active { transform: scale(0.98); background: var(--surface-2); }
+.game-row.is-visited { border-color: var(--border); }
+.game-row.is-current { border-color: rgba(129, 182, 76, 0.45); background: rgba(129, 182, 76, 0.08); }
+
+.game-row-main {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-3);
+  min-width: 0;
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+}
+
+.game-opponent {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-1);
+  min-width: 0;
+}
+
+.game-vs { color: var(--text-muted); font-size: var(--fs-caption); }
+
+.game-opponent-name {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.game-rating { color: var(--text-muted); font-family: var(--font-mono); font-size: var(--fs-caption); }
+
+.game-result {
+  flex-shrink: 0;
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.game-result.is-win { color: var(--accent-bright); }
+.game-result.is-loss { color: #ec8a87; }
+
+.game-row-meta,
+.game-row-flag {
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.game-row-flag {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.game-row-flag .grade-mark { width: 12px; height: 12px; }
+
+.game-row-flag.is-clean { font-family: var(--font-sans); font-weight: 500; color: var(--text-muted); }
+
+/* Loading: three static rows with the list's geometry. No shimmer; the text says what is happening. */
+.games-loading { display: grid; gap: var(--s-2); padding: var(--s-1) 0; }
+.games-loading > .games-state-text { padding: 0 var(--s-3); }
+
+.game-row-skeleton {
+  display: grid;
+  gap: var(--s-2);
+  padding: var(--s-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
+
+.skeleton-line {
+  display: block;
+  width: 48%;
+  height: 10px;
+  border-radius: var(--radius-xs);
+  background: var(--surface-2);
+}
+
+.skeleton-line.is-wide { width: 78%; }
+
+.games-state {
+  display: grid;
+  justify-items: start;
+  gap: var(--s-2);
+  padding: var(--s-4) var(--s-3);
+}
+
+.games-state-title {
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  font-weight: 700;
+}
+
+.games-state.is-error .games-state-title { color: #ec8a87; }
+
+.games-state-text {
+  color: var(--text-secondary);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+}
+
+.games-back {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+  padding: var(--s-2) var(--s-3);
+  border-bottom: 1px solid var(--border);
+}
+
+.games-back-btn { min-width: 0; color: var(--text-secondary); }
+.games-back-btn span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.games-back-hint kbd {
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  padding: 0 var(--s-1);
+  color: var(--text-muted);
+}
+
+/* ── Empty review: a short start, the scores arrive with a game ─────────────────────────────────── */
+.inspector.no-game .needs-game { display: none !important; }
+.inspector:not(.no-game) .review-empty { display: none; }
+
+.review-empty {
+  display: grid;
+  gap: var(--s-3);
+}
+
+.review-empty-title {
+  font-size: var(--fs-title);
+  line-height: var(--lh-title);
+  font-weight: 700;
+}
+
+.review-empty-hint {
+  color: var(--text-muted);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+}
+
+.link-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.link-btn:active { color: var(--text); }
+
+.moves-empty { padding: var(--s-1) 0; }
+
+/* ── One motion: incoming panel content fades in over 120ms. Focus and selection change instantly. ── */
+@keyframes panel-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.is-entering { animation: panel-fade var(--dur-fast) var(--ease-out); }
+
+@media (hover: hover) and (pointer: fine) {
+  .player-id.is-link:hover { border-color: var(--border-strong); background: var(--surface-hover); }
+  .player-id.is-link:hover .player-games-cue { color: var(--text); }
+  .games-filter-btn:hover:not([aria-pressed="true"]) { border-color: var(--border-strong); background: rgba(255, 255, 255, 0.06); color: var(--text); }
+  .game-row:hover:not(.is-current) { border-color: var(--border-strong); background: var(--surface-hover); }
+  .link-btn:hover { color: var(--text); }
+}
+
+.games-filter-btn:disabled,
+.game-row:disabled,
+.player-id.is-link:disabled { opacity: 0.38; cursor: not-allowed; transform: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .is-entering { animation: none; }
+  .player-id.is-link:active,
+  .games-filter-btn:active,
+  .game-row:active { transform: none; }
+}
+
+/* ── Desktop: notation | board | inspector (3.10) ─────────────────────────────────────────────────── */
+.notation-column { display: none; }
+
+@media (min-width: 1200px) {
+  :root {
+    /* 192/368 at 1280, 224/400 at 1440, capped at 240/432 on wide screens. */
+    --notation-w: clamp(192px, calc(192px + (100vw - 1280px) * 0.2), 240px);
+    --inspector-w: clamp(368px, calc(368px + (100vw - 1280px) * 0.2), 432px);
+    --board-cap: 720px;
+    /* The frame around the board: padding, border, the rail, the rank gutter and their gaps. */
+    --board-chrome-x: 62px;
+    --chrome-top: 52px;
+    --content-max: calc(var(--notation-w) + var(--inspector-w) + var(--board-cap) + var(--board-chrome-x) + 2 * var(--s-6) + 2 * var(--gutter));
+  }
+  body:has(#progressBarWrap:not(.hidden)) { --chrome-top: 89px; }
+  body:has(#trainingNotice:not(.hidden)) { --chrome-top: 89px; }
+  body:has(#progressBarWrap:not(.hidden)):has(#trainingNotice:not(.hidden)) { --chrome-top: 126px; }
+
+  .studio {
+    max-width: var(--content-max);
+    grid-template-columns: var(--notation-w) minmax(0, 1fr) var(--inspector-w);
+    align-items: stretch;
+    height: calc(100dvh - var(--chrome-top));
+    min-height: 560px;
+    padding: var(--s-6) var(--gutter);
+  }
+
+  .notation-column {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+  }
+
+  .inspector { max-height: none; min-height: 0; }
+
+  /* The board takes what is left in the centre, capped, and shrinks to the window height so both player strips
+     and the transport stay on screen. */
+  .board-column {
+    container-type: inline-size;
+    min-height: 0;
+    --board-fit: calc(100dvh - var(--chrome-top) - 2 * var(--s-6) - 2px - 2 * var(--s-4) - 2 * 32px - 2 * var(--s-2) - 16px - var(--s-3) - 40px);
+    --board-size: max(240px, min(var(--board-cap), var(--board-fit), calc(100cqw - var(--board-chrome-x))));
+  }
+
+  .board-column > * {
+    width: calc(var(--board-size) + var(--board-chrome-x));
+    max-width: 100%;
+    align-self: center;
+  }
+
+  .board-grid,
+  .board-grid.no-rail { grid-template-columns: var(--rail-w) var(--coord-w) var(--board-size); }
+  .board-container-wrap { width: var(--board-size); max-width: none; }
+
+  /* Notation: a compact scoresheet in the narrow column. Equal move columns keep every grade glyph aligned. */
+  .notation-column .tab-panel { flex: 1; min-height: 0; }
+  .notation-column .inspector-scroll { padding: var(--s-3); gap: var(--s-3); }
+  .notation-column .section-header { flex-wrap: wrap; gap: var(--s-2); }
+  .notation-column .moves-export { flex-wrap: wrap; gap: var(--s-1); }
+  .notation-column .move-list { --move-num-w: 24px; font-size: var(--fs-caption); }
+  .notation-column .move-row { gap: 2px; }
+  .notation-column .move-num { padding-right: var(--s-1); }
+  .notation-column .move-cell {
+    grid-template-columns: minmax(0, 1fr) 14px;
+    column-gap: var(--s-1);
+    padding: 5px var(--s-1);
+    font-size: var(--fs-caption);
+  }
+  .notation-column .move-cell > span:first-child { overflow: hidden; text-overflow: ellipsis; }
+  .notation-column .move-cell .grade-icon { width: 14px; height: 14px; }
+}
+
+
+/* Laptop widths below the desktop grid: header labels stay on one line; the title gives way instead. */
+.topbar-controls .btn { white-space: nowrap; }
+
+/* Phones: the strip keeps the handle readable; "Games" stays in the accessible name, the chevron stays visible. */
+@media (max-width: 600px) {
+  .player-games-cue { padding-left: var(--s-1); margin-left: 0; }
+  .player-games-cue .cue-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}

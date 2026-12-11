@@ -54,6 +54,10 @@ import {
 } from "./human-move-model.js";
 import { HUMAN_MOVE_MODEL } from "./human-move-data.js";
 import { STOCKFISH_WORKER_PATH } from "./vendor/stockfish/engine-config.js";
+import {
+  ChessComError, TIME_CLASSES, createChessComClient, flaggedMoveText, initialsFor, normalizeUsername, pruneReviewIndex,
+  reviewSummary, tally,
+} from "./player-games.js";
 
 const extension = globalThis.browser ?? globalThis.chrome;
 const trainingArea = extension?.storage?.local ?? webStorageArea(globalThis.localStorage);
@@ -212,6 +216,12 @@ const state = {
   drillSolved: false,
   drillChecking: false,
 
+  // The saved Chess.com username from Settings, and the way back to a games list row (see backToGames).
+  savedUsername: "",
+  gamesReturn: null,
+  // Each side's game accuracy for the loaded game, as the scoreboard shows it.
+  gameAccuracy: { w: null, b: null },
+
   coachCache: new Map(),
   humanForecasts: new Map(),
   humanForecastTried: new Set(),
@@ -276,15 +286,11 @@ const dom = {
   progressFill: document.getElementById("progressFill"),
   progressLabel: document.getElementById("progressLabel"),
 
-  topPlayerSwatch: document.getElementById("topPlayerSwatch"),
-  topPlayerName: document.getElementById("topPlayerName"),
-  topPlayerRating: document.getElementById("topPlayerRating"),
+  topPlayerSlot: document.getElementById("topPlayerSlot"),
   topCapturedPieces: document.getElementById("topCapturedPieces"),
   topMaterialLead: document.getElementById("topMaterialLead"),
 
-  bottomPlayerSwatch: document.getElementById("bottomPlayerSwatch"),
-  bottomPlayerName: document.getElementById("bottomPlayerName"),
-  bottomPlayerRating: document.getElementById("bottomPlayerRating"),
+  bottomPlayerSlot: document.getElementById("bottomPlayerSlot"),
   bottomCapturedPieces: document.getElementById("bottomCapturedPieces"),
   bottomMaterialLead: document.getElementById("bottomMaterialLead"),
 
@@ -335,6 +341,26 @@ const dom = {
   panelReview: document.getElementById("panelReview"),
   panelMoves: document.getElementById("panelMoves"),
   panelDrills: document.getElementById("panelDrills"),
+  inspector: document.getElementById("inspector"),
+  notationColumn: document.getElementById("notationColumn"),
+  movesEmpty: document.getElementById("movesEmpty"),
+
+  gamesPanel: document.getElementById("gamesPanel"),
+  gamesAvatar: document.getElementById("gamesAvatar"),
+  gamesTitle: document.getElementById("gamesTitle"),
+  gamesHandle: document.getElementById("gamesHandle"),
+  gamesSummary: document.getElementById("gamesSummary"),
+  gamesCloseBtn: document.getElementById("gamesCloseBtn"),
+  gamesFilter: document.getElementById("gamesFilter"),
+  gamesBody: document.getElementById("gamesBody"),
+  gamesBackBar: document.getElementById("gamesBackBar"),
+  gamesBackBtn: document.getElementById("gamesBackBtn"),
+  gamesBackLabel: document.getElementById("gamesBackLabel"),
+  reviewEmpty: document.getElementById("reviewEmpty"),
+  emptyGamesBtn: document.getElementById("emptyGamesBtn"),
+  emptyPgnBtn: document.getElementById("emptyPgnBtn"),
+  emptySettingsBtn: document.getElementById("emptySettingsBtn"),
+  emptyUsernameHint: document.getElementById("emptyUsernameHint"),
 
   coachCard: document.getElementById("coachCard"),
   moveBadge: document.getElementById("moveBadge"),
@@ -545,7 +571,13 @@ function setAccuracyDetails(element, lichess, chesscom) {
   element.title = "Lichess-style game accuracy uses Lichess's volatility/harmonic blend. Chess.com is the Game Review score stored by Chess.com, when available.";
 }
 
+/** Moves has no tab while it has its own column. */
+function availableTab(tabName) {
+  return tabName === "moves" && wideQuery.matches ? "review" : tabName;
+}
+
 function switchTab(tabName) {
+  tabName = availableTab(tabName);
   state.activeTab = tabName;
   if (tabName !== "review") cancelDeepCheck();
   const map = {
@@ -559,7 +591,7 @@ function switchTab(tabName) {
     btn.classList.toggle("active", active);
     btn.setAttribute("aria-selected", String(active));
     btn.tabIndex = active ? 0 : -1;
-    panel.classList.toggle("hidden", !active);
+    panel.classList.toggle("hidden", !active && !(key === "moves" && wideQuery.matches));
   }
 
   if (tabName === "drills") {
@@ -583,7 +615,8 @@ dom.tabDrillsBtn.addEventListener("click", () => switchTab("drills"));
 
 // Arrow keys, Home and End move between the tabs, as in any tab list; they never step through the game here.
 dom.tabReviewBtn.parentElement.addEventListener("keydown", (event) => {
-  const tabs = [[dom.tabReviewBtn, "review"], [dom.tabMovesBtn, "moves"], [dom.tabDrillsBtn, "drills"]];
+  const tabs = [[dom.tabReviewBtn, "review"], [dom.tabMovesBtn, "moves"], [dom.tabDrillsBtn, "drills"]]
+    .filter(([, name]) => availableTab(name) === name);
   const index = tabs.findIndex(([button]) => button === document.activeElement);
   if (index < 0) return;
   const next = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: tabs.length - 1 }[event.key];
@@ -594,6 +627,29 @@ dom.tabReviewBtn.parentElement.addEventListener("keydown", (event) => {
   switchTab(name);
   button.focus();
 });
+
+// ── Desktop: notation on the left, the board in the centre, coaching and history on the right ─────
+// From 1200px the move list leaves the inspector for its own column; narrower layouts keep the Moves tab.
+const wideQuery = window.matchMedia("(min-width: 1200px)");
+
+function applyWideLayout() {
+  const wide = wideQuery.matches;
+  if (wide && dom.panelMoves.parentElement !== dom.notationColumn) dom.notationColumn.append(dom.panelMoves);
+  if (!wide && dom.panelMoves.parentElement !== dom.inspector) dom.inspector.insertBefore(dom.panelMoves, dom.panelDrills);
+  dom.tabMovesBtn.classList.toggle("hidden", wide);
+  if (wide) {
+    dom.panelMoves.setAttribute("role", "region");
+    dom.panelMoves.setAttribute("aria-label", "Moves");
+    dom.panelMoves.removeAttribute("aria-labelledby");
+  } else {
+    dom.panelMoves.setAttribute("role", "tabpanel");
+    dom.panelMoves.setAttribute("aria-labelledby", "tabMovesBtn");
+    dom.panelMoves.removeAttribute("aria-label");
+  }
+  switchTab(state.activeTab);
+  if (state.positions.length) highlightActiveMoveInList(state.currentPly);
+}
+wideQuery.addEventListener?.("change", applyWideLayout);
 
 // ── Disclosure menus: More in the phone header, Board options under the phone board ────────────────
 // Each item stands in for a control the phone layout hides. Escape, an outside press or a choice closes the
@@ -1160,6 +1216,12 @@ function loadGameFromPayload(payload) {
   }
   const { headers, positions } = game;
   state.gameHeaders = headers;
+  // Any game not chosen from a games list ends that list's round trip and closes it.
+  if (payload.source !== "games-list") {
+    state.gamesReturn = null;
+    dom.gamesBackBar.classList.add("hidden");
+    closeGamesPanel({ focusStrip: false, restore: false });
+  }
   cancelDeepCheck();
   state.deepChecks.clear();
   clearPerformanceContext();
@@ -1223,8 +1285,10 @@ function loadGameFromPayload(payload) {
   renderVariationBanner();
 
   switchTab("review");
-  initBoard(state.gameMeta.playedColor);
+  // A game opened from a player's list is shown from that player's side.
+  initBoard(payload.viewColor === "w" || payload.viewColor === "b" ? payload.viewColor : state.gameMeta.playedColor);
   renderPlayerStrips();
+  renderReviewEmpty();
   renderMoveList();
   renderEvalGraph();
   goToPly(0, false);
@@ -1247,25 +1311,585 @@ function loadGameFromPayload(payload) {
   return { ok: true };
 }
 
+// ── Player identity beside the board ──────────────────────────────────────────────────────────────
+// A Chess.com player is one button: photo, handle, rating and Games. A pasted PGN's names are unverified and
+// stay plain labels, as do the generic labels before a game.
+const chessCom = createChessComClient();
+// Photos by handle: undefined before asking, null for none (or one that failed to load), else the URL.
+const avatars = new Map();
+const avatarRequests = new Set();
+
+/** A game that came from Chess.com: the background script and the games list both give it a numeric game ID. */
+function isChessComGame(meta) {
+  return /^\d+$/.test(String(meta?.gameId ?? ""));
+}
+
+/** The reader's own Chess.com handle, as typed, when the page knows it. */
+function knownAccount() {
+  for (const name of [state.gameMeta?.accountUsername, state.savedUsername]) {
+    if (normalizeUsername(name)) return name.trim();
+  }
+  return null;
+}
+
+function attachPhoto(box, url, handle) {
+  const img = document.createElement("img");
+  img.className = "player-photo";
+  img.alt = "";
+  img.decoding = "async";
+  img.referrerPolicy = "no-referrer";
+  img.addEventListener("load", () => box.classList.add("has-photo"), { once: true });
+  img.addEventListener("error", () => {
+    // A photo that fails once is not tried again this session; the initials stay.
+    avatars.set(handle, null);
+    img.remove();
+    box.classList.remove("has-photo");
+  }, { once: true });
+  img.src = url;
+  box.append(img);
+}
+
+async function requestAvatar(handle) {
+  if (avatarRequests.has(handle)) return;
+  avatarRequests.add(handle);
+  let url = null;
+  try {
+    url = (await chessCom.profile(handle))?.avatar ?? null;
+  } catch {
+    url = null;
+  }
+  avatars.set(handle, url);
+  if (!url) return;
+  for (const box of document.querySelectorAll(".player-avatar[data-avatar-for]")) {
+    if (box.dataset.avatarFor === handle && !box.querySelector("img")) attachPhoto(box, url, handle);
+  }
+}
+
+/** A square photo with the handle's initials underneath, shown until (and unless) the photo loads. */
+function fillAvatar(box, handle, label = handle) {
+  box.replaceChildren();
+  box.classList.remove("has-photo");
+  box.dataset.avatarFor = handle;
+  const initials = document.createElement("span");
+  initials.className = "player-initials";
+  initials.textContent = initialsFor(label);
+  box.append(initials);
+  const url = avatars.get(handle);
+  if (url) attachPhoto(box, url, handle);
+  else if (url === undefined) requestAvatar(handle);
+  return box;
+}
+
+/** Who sits on one side: the game's player, or before a game the reader's own account at the bottom. */
+function identityFor(color) {
+  const meta = state.gameMeta;
+  if (meta) {
+    const player = color === "w" ? meta.white : meta.black;
+    return {
+      label: player.username,
+      handle: isChessComGame(meta) ? normalizeUsername(player.username) : null,
+      rating: player.rating,
+      ratingSource: player.ratingSource,
+    };
+  }
+  if (color === state.orientation) {
+    const me = knownAccount();
+    return me ? { label: me, handle: normalizeUsername(me) } : { label: "You" };
+  }
+  return { label: "Opponent" };
+}
+
+function playerIdentity({ label, handle, rating, ratingSource }, color) {
+  const element = document.createElement(handle ? "button" : "div");
+  element.className = "player-id";
+  const swatch = document.createElement("span");
+  swatch.className = `player-swatch ${color === "w" ? "white" : "black"}`;
+  swatch.setAttribute("aria-hidden", "true");
+  element.append(swatch);
+  if (handle) {
+    element.type = "button";
+    element.classList.add("is-link");
+    element.dataset.username = handle;
+    element.dataset.label = label;
+    element.title = `${label}'s recent games`;
+    element.setAttribute("aria-controls", "gamesPanel");
+    element.setAttribute("aria-expanded", String(games.open && games.username === handle));
+    const avatar = document.createElement("span");
+    avatar.className = "player-avatar";
+    avatar.setAttribute("aria-hidden", "true");
+    element.append(fillAvatar(avatar, handle, label));
+  }
+  const name = document.createElement("span");
+  name.className = "player-name";
+  name.textContent = label;
+  element.append(name);
+  if (rating) {
+    const ratingEl = document.createElement("span");
+    ratingEl.className = "player-rating";
+    ratingEl.textContent = `(${rating})`;
+    ratingEl.title = `Player rating from ${ratingSource}`;
+    element.append(ratingEl);
+  }
+  if (handle) {
+    const cue = document.createElement("span");
+    cue.className = "player-games-cue";
+    cue.innerHTML = '<span class="cue-text">Games</span><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>';
+    element.append(cue);
+    element.addEventListener("click", () => toggleGamesPanel(handle, element));
+  }
+  return element;
+}
+
 function renderPlayerStrips() {
-  if (!state.gameMeta) return;
-  const white = state.gameMeta.white;
-  const black = state.gameMeta.black;
+  // A re-render (a flip, a new game) keeps keyboard focus on the same player's button.
+  const focused = document.activeElement?.closest?.(".player-id.is-link")?.dataset.username ?? null;
+  const topColor = state.orientation === "w" ? "b" : "w";
+  dom.topPlayerSlot.replaceChildren(playerIdentity(identityFor(topColor), topColor));
+  dom.bottomPlayerSlot.replaceChildren(playerIdentity(identityFor(state.orientation), state.orientation));
+  if (focused) stripButtonFor(focused)?.focus({ preventScroll: true });
+}
 
-  const top = state.orientation === "w" ? black : white;
-  const bottom = state.orientation === "w" ? white : black;
-  const topColor = state.orientation === "w" ? "black" : "white";
-  const bottomColor = state.orientation === "w" ? "white" : "black";
+function stripButtonFor(handle) {
+  return [...document.querySelectorAll(".player-strip .player-id.is-link")].find((button) => button.dataset.username === handle) ?? null;
+}
 
-  dom.topPlayerSwatch.className = `player-swatch ${topColor}`;
-  dom.topPlayerName.textContent = top.username;
-  dom.topPlayerRating.textContent = top.rating ? `(${top.rating})` : "";
-  dom.topPlayerRating.title = top.rating ? `Player rating from ${top.ratingSource}` : "";
+// ── Games by a player, in the inspector ────────────────────────────────────────────────────────────
+// Nonmodal: the board keeps its position until a game is chosen. Opening remembers the review tab and move;
+// closing before choosing a game restores both. A game opened from the list keeps one way back to its row.
+const REVIEW_INDEX_KEY = "gamesReviewIndex";
+const games = {
+  open: false,
+  username: null,
+  label: "",
+  status: "idle",
+  rows: [],
+  error: null,
+  filter: "all",
+  requestId: 0,
+  loadedAt: 0,
+  lastIndex: -1,
+  returnTab: "review",
+  returnPly: 0,
+  returnPositions: null,
+  opener: null,
+  // Review summaries by Chess.com game ID: each side's accuracy and the move worth opening at.
+  reviewIndex: {},
+};
+const GAMES_FRESH_MS = 5 * 60 * 1000;
 
-  dom.bottomPlayerSwatch.className = `player-swatch ${bottomColor}`;
-  dom.bottomPlayerName.textContent = bottom.username;
-  dom.bottomPlayerRating.textContent = bottom.rating ? `(${bottom.rating})` : "";
-  dom.bottomPlayerRating.title = bottom.rating ? `Player rating from ${bottom.ratingSource}` : "";
+/** One fade for the panel content that comes in. Reduced motion swaps instantly. */
+function fadeIn(element) {
+  if (!element) return;
+  element.classList.remove("is-entering");
+  if (reducedMotion()) return;
+  void element.offsetWidth;
+  element.classList.add("is-entering");
+}
+document.addEventListener("animationend", (event) => {
+  if (event.animationName === "panel-fade") event.target.classList.remove("is-entering");
+});
+
+async function loadReviewIndex() {
+  try {
+    const stored = await trainingArea.get(REVIEW_INDEX_KEY);
+    const index = stored?.[REVIEW_INDEX_KEY];
+    games.reviewIndex = index && typeof index === "object" ? index : {};
+  } catch {
+    games.reviewIndex = {};
+  }
+}
+
+/** Remember a finished Chess.com review's accuracies and flagged moves, so the games list can show them. */
+async function recordReviewIndex(runId, depth) {
+  const meta = state.gameMeta;
+  if (!isChessComGame(meta)) return;
+  const summary = reviewSummary({
+    positions: state.positions, moveReviews: state.moveReviews, accuracy: state.gameAccuracy, depth, reviewedAt: Date.now(),
+  });
+  try {
+    const stored = (await trainingArea.get(REVIEW_INDEX_KEY))?.[REVIEW_INDEX_KEY] ?? {};
+    if (runId !== state.analysisRunId) return;
+    const index = pruneReviewIndex({ ...stored, [String(meta.gameId)]: summary });
+    await trainingArea.set({ [REVIEW_INDEX_KEY]: index });
+    games.reviewIndex = index;
+    if (games.open && games.status === "ok") renderGamesBody();
+  } catch {
+    // The list simply shows the game as unreviewed.
+  }
+}
+
+function setStripsExpanded() {
+  for (const button of document.querySelectorAll(".player-strip .player-id.is-link")) {
+    button.setAttribute("aria-expanded", String(games.open && games.username === button.dataset.username));
+  }
+}
+
+function toggleGamesPanel(handle, opener) {
+  if (games.open && games.username === handle) {
+    closeGamesPanel();
+    return;
+  }
+  openGamesPanel(handle, { label: opener?.dataset.label || handle, opener });
+}
+
+function openGamesPanel(handle, { label = handle, opener = null, restore = null } = {}) {
+  const switching = games.username !== handle;
+  if (!games.open) {
+    games.returnTab = state.activeTab;
+    games.returnPly = state.currentPly;
+    games.returnPositions = state.positions;
+  }
+  if (opener) games.opener = opener;
+  games.open = true;
+  if (switching) {
+    games.requestId++;
+    Object.assign(games, { username: handle, label, status: "idle", rows: [], error: null, filter: "all", lastIndex: -1, loadedAt: 0 });
+  }
+  if (restore) {
+    games.filter = restore.filter;
+    games.lastIndex = restore.index;
+  }
+  stopAutoplay();
+  hideLinePreview();
+  dom.inspector.classList.add("is-games");
+  dom.gamesPanel.classList.remove("hidden");
+  dom.gamesBackBar.classList.add("hidden");
+  fadeIn(dom.gamesPanel);
+  dom.gamesHandle.textContent = games.label;
+  dom.gamesTitle.title = `Games by ${games.label}`;
+  fillAvatar(dom.gamesAvatar, handle, games.label);
+  setStripsExpanded();
+  if (!wideQuery.matches) dom.inspector.scrollIntoView({ block: "nearest", behavior: reducedMotion() ? "auto" : "smooth" });
+
+  const fresh = games.status === "ok" && Date.now() - games.loadedAt < GAMES_FRESH_MS;
+  if (fresh) {
+    renderGamesBody();
+    if (restore) dom.gamesBody.scrollTop = restore.scrollTop;
+    focusGamesTarget({ preventScroll: Boolean(restore) });
+  } else if (games.status !== "loading") {
+    loadGames();
+  } else {
+    renderGamesBody();
+    dom.gamesTitle.focus({ preventScroll: true });
+  }
+}
+
+function closeGamesPanel({ focusStrip = true, restore = true } = {}) {
+  if (!games.open) return;
+  games.open = false;
+  dom.gamesPanel.classList.add("hidden");
+  dom.gamesPanel.classList.remove("is-entering");
+  dom.inspector.classList.remove("is-games");
+  // Closing the list ends the round trip: the game stays, and the strip opens the list again.
+  state.gamesReturn = null;
+  dom.gamesBackBar.classList.add("hidden");
+  if (restore && state.positions === games.returnPositions) {
+    const tab = availableTab(games.returnTab);
+    if (state.activeTab !== tab) switchTab(tab);
+    if (state.positions.length && state.currentPly !== games.returnPly && !state.exploring) goToPly(games.returnPly, false);
+  }
+  fadeIn(document.querySelector(`#inspector > .tab-panel:not(.hidden)`));
+  setStripsExpanded();
+  if (focusStrip) {
+    const target = stripButtonFor(games.username) ?? (games.opener?.isConnected ? games.opener : null);
+    target?.focus({ preventScroll: true });
+  }
+}
+
+async function loadGames() {
+  const id = ++games.requestId;
+  const handle = games.username;
+  games.status = "loading";
+  games.error = null;
+  renderGamesBody();
+  if (games.open) dom.gamesTitle.focus({ preventScroll: true });
+  const indexReady = loadReviewIndex();
+  try {
+    const result = await chessCom.recentGames(handle, { isCancelled: () => id !== games.requestId });
+    if (id !== games.requestId) return;
+    games.status = result.status === "ok" ? "ok" : "unavailable";
+    games.rows = result.games;
+    games.loadedAt = Date.now();
+  } catch (error) {
+    if (id !== games.requestId) return;
+    games.status = "error";
+    games.error = error;
+  }
+  await indexReady;
+  if (id !== games.requestId) return;
+  renderGamesBody();
+  // Focus moves from the heading to the list only if the reader hasn't moved it meanwhile.
+  if (games.open && document.activeElement === dom.gamesTitle) focusGamesTarget();
+}
+
+function filteredRows() {
+  return games.filter === "all" ? games.rows : games.rows.filter((row) => row.timeClass === games.filter);
+}
+
+function gameRowDate(endTime) {
+  const date = new Date(endTime * 1000);
+  const options = { day: "numeric", month: "short" };
+  if (date.getFullYear() !== new Date().getFullYear()) options.year = "numeric";
+  return date.toLocaleDateString(undefined, options);
+}
+
+function gameRowElement(row, index, focusIndex) {
+  const item = document.createElement("li");
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "game-row";
+  button.dataset.index = String(index);
+  button.dataset.id = row.id;
+  button.tabIndex = index === focusIndex ? 0 : -1;
+  const isCurrent = String(state.gameMeta?.gameId ?? "") === row.id;
+  button.classList.toggle("is-current", isCurrent);
+  if (isCurrent) button.setAttribute("aria-current", "true");
+  button.classList.toggle("is-visited", index === games.lastIndex);
+
+  const main = document.createElement("span");
+  main.className = "game-row-main";
+  const opponent = document.createElement("span");
+  opponent.className = "game-opponent";
+  const vs = document.createElement("span");
+  vs.className = "game-vs";
+  vs.textContent = "vs";
+  const handle = document.createElement("span");
+  handle.className = "game-opponent-name";
+  handle.textContent = row.opponent.username;
+  opponent.append(vs, handle);
+  if (row.opponent.rating) {
+    const rating = document.createElement("span");
+    rating.className = "game-rating";
+    rating.textContent = String(row.opponent.rating);
+    opponent.append(rating);
+  }
+  const result = document.createElement("span");
+  result.className = `game-result is-${row.outcome ?? "draw"}`;
+  result.textContent = row.resultText;
+  main.append(opponent, result);
+
+  const reviewed = games.reviewIndex[row.id];
+  const accuracy = reviewed?.accuracy?.[row.color];
+  const meta = document.createElement("span");
+  meta.className = "game-row-meta";
+  const metaParts = [gameRowDate(row.endTime), row.timeText];
+  if (!row.rated) metaParts.push("Casual");
+  if (Number.isFinite(accuracy)) metaParts.push(`Accuracy ${accuracy.toFixed(1)}`);
+  meta.textContent = metaParts.filter(Boolean).join(" · ");
+  button.append(main, meta);
+
+  const side = row.color === "w" ? "White" : "Black";
+  let label = `${row.resultText} against ${row.opponent.username}${row.opponent.rating ? ` (${row.opponent.rating})` : ""}, as ${side}. ${metaParts.filter(Boolean).join(", ")}.`;
+  if (reviewed) {
+    const flag = document.createElement("span");
+    flag.className = "game-row-flag";
+    const flagged = reviewed.flagged?.[row.color];
+    if (flagged) {
+      // The grade's colour goes on its glyph; the text stays in a readable neutral.
+      const grade = REVIEW_CLASSIFICATIONS[flagged.grade];
+      if (grade) {
+        const glyph = document.createElement("span");
+        glyph.className = `grade-mark grade-tone-${gradeTone(grade.key)}`;
+        glyph.style.setProperty("--grade-color", grade.color);
+        glyph.setAttribute("aria-hidden", "true");
+        glyph.appendChild(gradeIcon(grade.key, "", { small: true }));
+        flag.append(glyph);
+      }
+      flag.append(flaggedMoveText(flagged));
+      label += ` Opens at ${flaggedMoveText(flagged).replace(" · ", ", ")}.`;
+    } else {
+      flag.classList.add("is-clean");
+      flag.textContent = "No mistakes, misses or blunders";
+    }
+    button.append(flag);
+  }
+  button.setAttribute("aria-label", label);
+  button.addEventListener("click", () => openGameFromRow(row, index));
+  item.append(button);
+  return item;
+}
+
+function gamesState({ title, text, action = null, actionLabel = "", tone = "" }) {
+  const box = document.createElement("div");
+  box.className = `games-state${tone ? ` is-${tone}` : ""}`;
+  const heading = document.createElement("p");
+  heading.className = "games-state-title";
+  heading.textContent = title;
+  const body = document.createElement("p");
+  body.className = "games-state-text";
+  body.textContent = text;
+  box.append(heading, body);
+  if (action) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn btn-secondary btn-sm";
+    button.textContent = actionLabel;
+    button.addEventListener("click", action);
+    box.append(button);
+  }
+  return box;
+}
+
+function errorCopy(error) {
+  const kind = error instanceof ChessComError ? error.kind : "http";
+  if (kind === "network") return { title: "Couldn't reach Chess.com", text: "Check your connection, then try again." };
+  if (kind === "rate-limited") return { title: "Chess.com is busy", text: "It asked ChessBot to slow down. Wait a moment, then try again." };
+  return { title: "Couldn't load these games", text: error?.message || "Chess.com sent an unexpected answer." };
+}
+
+function renderGamesBody() {
+  const focusedIndex = Number(dom.gamesBody.querySelector(".game-row:focus")?.dataset.index ?? NaN);
+  const scrollTop = dom.gamesBody.scrollTop;
+  const rows = filteredRows();
+  const showFilter = games.status === "ok" && games.rows.length > 0;
+  dom.gamesFilter.classList.toggle("hidden", !showFilter);
+  for (const button of dom.gamesFilter.querySelectorAll("[data-filter]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.filter === games.filter));
+  }
+  dom.gamesBody.setAttribute("aria-busy", String(games.status === "loading"));
+
+  let content;
+  if (games.status === "loading" || games.status === "idle") {
+    dom.gamesSummary.textContent = "Recent public games from Chess.com";
+    content = document.createElement("div");
+    content.className = "games-loading";
+    const list = document.createElement("ul");
+    list.className = "games-list";
+    list.setAttribute("aria-hidden", "true");
+    for (let i = 0; i < 3; i++) {
+      const item = document.createElement("li");
+      item.className = "game-row-skeleton";
+      item.innerHTML = '<span class="skeleton-line is-wide"></span><span class="skeleton-line"></span>';
+      list.append(item);
+    }
+    const note = document.createElement("p");
+    note.className = "games-state-text";
+    note.textContent = "Loading games…";
+    content.append(note, list);
+  } else if (games.status === "error") {
+    dom.gamesSummary.textContent = "";
+    content = gamesState({ ...errorCopy(games.error), action: () => loadGames(), actionLabel: "Try again", tone: "error" });
+  } else if (games.status === "unavailable") {
+    dom.gamesSummary.textContent = "";
+    content = gamesState({ title: "This profile isn't available", text: `Chess.com has no public games for ${games.label}.` });
+  } else if (!games.rows.length) {
+    dom.gamesSummary.textContent = "";
+    content = gamesState({ title: "No public standard games yet", text: `Finished standard games by ${games.label} will appear here.` });
+  } else if (!rows.length) {
+    dom.gamesSummary.textContent = `${games.rows.length} recent ${games.rows.length === 1 ? "game" : "games"}`;
+    const label = dom.gamesFilter.querySelector(`[data-filter="${games.filter}"]`)?.textContent.toLowerCase() ?? games.filter;
+    content = gamesState({
+      title: `No ${label} games in these ${games.rows.length}`,
+      text: "The list holds the latest standard games of every time control.",
+      action: () => setGamesFilter("all", { focusList: true }),
+      actionLabel: "Clear filter",
+    });
+  } else {
+    const counts = tally(rows);
+    const reviewed = rows.filter((row) => games.reviewIndex[row.id]).length;
+    const parts = [`${rows.length} ${rows.length === 1 ? "game" : "games"}`, `${counts.win} W · ${counts.draw} D · ${counts.loss} L`];
+    if (reviewed) parts.push(`${reviewed} reviewed`);
+    dom.gamesSummary.textContent = parts.join(" · ");
+    content = document.createElement("ul");
+    content.className = "games-list";
+    content.setAttribute("aria-label", `Games by ${games.label}`);
+    const focusIndex = Number.isFinite(focusedIndex) ? focusedIndex : Math.max(0, Math.min(rows.length - 1, games.lastIndex));
+    rows.forEach((row, index) => content.append(gameRowElement(row, index, focusIndex)));
+  }
+  dom.gamesBody.replaceChildren(content);
+  dom.gamesBody.scrollTop = scrollTop;
+  if (Number.isFinite(focusedIndex)) dom.gamesBody.querySelector(`.game-row[data-index="${focusedIndex}"]`)?.focus({ preventScroll: true });
+}
+
+/** The last visited row, else the first row, else the panel heading. */
+function focusGamesTarget({ preventScroll = false } = {}) {
+  const rows = [...dom.gamesBody.querySelectorAll(".game-row")];
+  const target = rows[games.lastIndex] ?? rows[0] ?? dom.gamesBody.querySelector(".games-state button") ?? dom.gamesTitle;
+  focusGameRow(target, { preventScroll });
+}
+
+function focusGameRow(target, { preventScroll = false } = {}) {
+  if (!target) return;
+  if (target.classList.contains("game-row")) {
+    for (const row of dom.gamesBody.querySelectorAll(".game-row")) row.tabIndex = row === target ? 0 : -1;
+  }
+  target.focus({ preventScroll });
+}
+
+function setGamesFilter(filter, { focusList = false } = {}) {
+  games.filter = TIME_CLASSES.includes(filter) ? filter : "all";
+  games.lastIndex = -1;
+  renderGamesBody();
+  dom.gamesBody.scrollTop = 0;
+  if (focusList) focusGamesTarget();
+}
+
+function openGameFromRow(row, index) {
+  const scrollTop = dom.gamesBody.scrollTop;
+  const result = loadGameFromPayload({
+    ...row.payload,
+    playedColor: row.color,
+    viewColor: row.color,
+    accountUsername: knownAccount(),
+    source: "games-list",
+  });
+  if (!result.ok) {
+    dom.gamesSummary.textContent = `Couldn't open that game. ${result.error}`;
+    return;
+  }
+  games.lastIndex = index;
+  closeGamesPanel({ focusStrip: false, restore: false });
+  state.gamesReturn = { username: games.username, label: games.label, filter: games.filter, scrollTop, index };
+  dom.gamesBackLabel.textContent = `Games by ${games.label}`;
+  dom.gamesBackBar.classList.remove("hidden");
+  const flagged = games.reviewIndex[row.id]?.flagged?.[row.color];
+  if (flagged && state.positions[flagged.ply]?.move?.san === flagged.san) goToPly(flagged.ply, false);
+  runFullAnalysis();
+  dom.gamesBackBtn.focus({ preventScroll: true });
+}
+
+/** From a game opened in the list, back to the same row with the filter and scroll kept. */
+function backToGames() {
+  const back = state.gamesReturn;
+  if (!back) return;
+  openGamesPanel(back.username, { label: back.label, restore: back });
+}
+
+dom.gamesCloseBtn.addEventListener("click", () => closeGamesPanel());
+dom.gamesBackBtn.addEventListener("click", backToGames);
+dom.gamesFilter.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-filter]");
+  if (button) setGamesFilter(button.dataset.filter);
+});
+// Up and Down move between rows without touching the board; Enter (the row is a button) opens the game.
+dom.gamesBody.addEventListener("keydown", (event) => {
+  const row = event.target.closest?.(".game-row");
+  if (!row) return;
+  const rows = [...dom.gamesBody.querySelectorAll(".game-row")];
+  const index = rows.indexOf(row);
+  const next = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: rows.length - 1 }[event.key];
+  if (next === undefined) return;
+  event.preventDefault();
+  event.stopPropagation();
+  focusGameRow(rows[Math.max(0, Math.min(rows.length - 1, next))]);
+});
+dom.emptyGamesBtn.addEventListener("click", () => {
+  const me = knownAccount();
+  if (me) openGamesPanel(normalizeUsername(me), { label: me, opener: dom.emptyGamesBtn });
+});
+dom.emptyPgnBtn.addEventListener("click", () => openPgnModal());
+
+/** Before any game, the review panel is a short empty state; the scores and charts arrive with a game. */
+function renderReviewEmpty() {
+  const empty = !state.positions.length;
+  dom.inspector.classList.toggle("no-game", empty);
+  const me = knownAccount();
+  dom.emptyGamesBtn.classList.toggle("hidden", !me);
+  dom.emptyUsernameHint.classList.toggle("hidden", Boolean(me));
+  dom.emptyPgnBtn.classList.toggle("btn-primary", !me);
+  dom.emptyPgnBtn.classList.toggle("btn-secondary", Boolean(me));
+  // Nothing to re-analyze before a game.
+  if (!state.isAnalyzing) dom.reanalyzeBtn.disabled = empty;
 }
 
 function showTrainingNotice(text) {
@@ -1538,6 +2162,7 @@ async function runFullAnalysis() {
       goToPly(state.currentPly, false);
     }
     recordReviewedGame(runId, depth);
+    recordReviewIndex(runId, depth);
   } catch (err) {
     if (runId !== state.analysisRunId) return;
     pool?.abort();
@@ -2317,6 +2942,7 @@ function updateScoreboard() {
 
   setAccuracyValue(dom.accWhiteVal, whiteAcc);
   setAccuracyValue(dom.accBlackVal, blackAcc);
+  state.gameAccuracy = { w: whiteAcc, b: blackAcc };
   const you = state.gameMeta?.sideKnown ? state.gameMeta.playedColor : null;
   dom.accWhiteYou.classList.toggle("hidden", you !== "w");
   dom.accBlackYou.classList.toggle("hidden", you !== "b");
@@ -2465,6 +3091,7 @@ function renderMoveList() {
 
   if (previewButton && dom.moveList.contains(previewButton)) hideLinePreview();
   dom.moveList.replaceChildren(frag);
+  dom.movesEmpty.classList.toggle("hidden", totalPlies > 0);
   highlightActiveMoveInList(state.currentPly);
   updateExportButtons();
 }
@@ -2571,7 +3198,16 @@ function highlightActiveMoveInList(ply) {
     cell.classList.toggle("active", isActive);
     if (isActive) cell.setAttribute("aria-current", "true");
     else cell.removeAttribute("aria-current");
-    if (isActive && state.activeTab === "moves") {
+    if (isActive && wideQuery.matches) {
+      // The notation column scrolls on its own; the page never moves to follow it.
+      const scroller = cell.closest(".inspector-scroll");
+      if (scroller) {
+        const box = scroller.getBoundingClientRect();
+        const rect = cell.getBoundingClientRect();
+        const shift = rect.top < box.top ? rect.top - box.top - 8 : rect.bottom > box.bottom ? rect.bottom - box.bottom + 8 : 0;
+        if (shift) scroller.scrollBy({ top: shift, behavior: reducedMotion() ? "auto" : "smooth" });
+      }
+    } else if (isActive && state.activeTab === "moves") {
       const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
       cell.scrollIntoView({ block: "nearest", behavior: reduceMotion ? "auto" : "smooth" });
     }
@@ -3104,6 +3740,10 @@ function closeSettingsDrawer() {
 }
 
 dom.settingsBtn.addEventListener("click", openSettingsDrawer);
+dom.emptySettingsBtn.addEventListener("click", () => {
+  openSettingsDrawer();
+  dom.fallbackUsernameInput.focus({ preventScroll: true });
+});
 dom.closeSettingsBtn.addEventListener("click", closeSettingsDrawer);
 dom.settingsBackdrop.addEventListener("click", closeSettingsDrawer);
 
@@ -3139,6 +3779,9 @@ dom.saveSettingsBtn.addEventListener("click", async () => {
     apiKey: dom.aiApiKeyInput.value.trim(),
   };
   const fallbackUsername = dom.fallbackUsernameInput.value.trim();
+  state.savedUsername = fallbackUsername;
+  renderPlayerStrips();
+  renderReviewEmpty();
 
   try {
     await extension.storage.local.set({
@@ -3178,6 +3821,7 @@ async function loadSavedSettings() {
     dom.aiModelInput.value = state.aiSettings.model;
     dom.aiApiKeyInput.value = state.aiSettings.apiKey || "";
     dom.fallbackUsernameInput.value = stored.fallbackUsername || "";
+    state.savedUsername = stored.fallbackUsername || "";
   } catch {
     updateSoundIcon();
   }
@@ -3354,8 +3998,16 @@ document.addEventListener("keydown", (ev) => {
       closeSettingsDrawer();
     } else if (!dom.pgnModalBackdrop.classList.contains("hidden")) {
       closePgnModal();
+    } else if (games.open) {
+      // From the list: close it and return to the player's strip.
+      ev.preventDefault();
+      closeGamesPanel();
     } else if (state.exploring) {
       exitVariation();
+    } else if (state.gamesReturn) {
+      // From a game opened in the list: back to its row, filter and scroll kept.
+      ev.preventDefault();
+      backToGames();
     }
     return;
   }
@@ -3368,6 +4020,8 @@ document.addEventListener("keydown", (ev) => {
     return;
   }
   if (!dom.shortcutsBackdrop.classList.contains("hidden") || !dom.pgnModalBackdrop.classList.contains("hidden")) return;
+  // The games list owns its keys: nothing there steps, flips or plays the game on the board.
+  if (dom.gamesPanel.contains(ev.target)) return;
   // Buttons and links keep Enter and Space for themselves.
   const control = tag === "BUTTON" || tag === "A" || tag === "SUMMARY";
   if (control && (ev.key === "Enter" || ev.key === " ")) return;
@@ -3829,6 +4483,10 @@ dom.downloadPgnBtn.addEventListener("click", () => {
 async function bootstrap() {
   await loadSavedSettings();
   initBoard("w");
+  applyWideLayout();
+  renderPlayerStrips();
+  renderReviewEmpty();
+  renderMoveList();
   updateScoreboard();
   refreshPracticeBadge();
 
@@ -3873,7 +4531,8 @@ async function bootstrap() {
   }
 
   dom.gameMetaSubtitle.textContent = "Finish a game on Chess.com or click Load PGN to begin";
-  openPgnModal();
+  // With a known account, the review panel offers that account's games beside Load PGN; otherwise paste a PGN.
+  if (!knownAccount()) openPgnModal();
   if (missingGame) showTrainingNotice("That game is no longer saved for practice.");
 }
 
