@@ -165,6 +165,8 @@ test("over every board theme, the arrow casing keeps 3:1 against both squares", 
     (themes[name] ??= {})[square] = hex;
   }
   assert.deepEqual(Object.keys(themes).sort(), ["emerald", "slate", "tournament", "walnut"]);
+  // Both squares of every theme, so a square written in another form can't slip past the check.
+  for (const [name, squares] of Object.entries(themes)) assert.deepEqual(Object.keys(squares).sort(), ["black", "white"], name);
   const root = block(":root");
   const casing = rgb(token(root, "--arrow-casing"));
   const opacity = Number(token(root, "--arrow-opacity"));
