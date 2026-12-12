@@ -67,6 +67,8 @@
   --arrow-casing-w-minor: 0.2;
   --arrow-rim: 0.08;
   --arrow-opacity: 0.9;
+  /* Dark only: native controls, spinners and scrollbars render dark too. */
+  color-scheme: dark;
 }
 
 /* Board settings (review.js and practice.js, applyBoardPrefs), set on the root so the board and its legends agree. */
@@ -655,17 +657,19 @@ html, body {
 .moment-pill .grade-icon { display: inline-block; width: 16px; height: 16px; margin-left: 3px; vertical-align: -3px; }
 
 /* Floating On-Board Move Badge */
+/* 28 px, or 42% of a square on a small board (5.25% of the board), so it never covers the piece. The board is
+   square, so the same percentage serves width and height. */
 .square-badge {
   position: absolute;
-  width: 28px;
-  height: 28px;
+  width: min(28px, 5.25%);
+  height: min(28px, 5.25%);
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
   color: #11100e;
   border: 0;
-  box-shadow: 0 0 0 2px rgba(17, 16, 14, 0.9), 0 4px 12px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  box-shadow: 0 0 0 2px rgba(17, 16, 14, 0.9), 0 4px 12px rgba(0, 0, 0, 0.5);
   pointer-events: none;
   z-index: 20;
   transform: translate(-65%, -25%);
@@ -1385,6 +1389,8 @@ html, body {
 
 @media (prefers-reduced-motion: reduce) {
   .square-badge { animation: none; }
+  /* Arrows never animate; this guard keeps it so. */
+  .shape-layer * { transition: none; animation: none; }
   .btn, .tab-btn, .theme-chip, .piece-chip { transition: none; }
   .btn:active:not(:disabled), .theme-chip:active, .piece-chip:active { transform: none; }
 }
@@ -3059,5 +3065,25 @@ a.btn {
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+  }
+}
+
+/* Touch targets: 44 px on phones and coarse pointers. Desktop keeps the 32 px --control-h. */
+@media (max-width: 600px), (pointer: coarse) {
+  .btn,
+  .btn.btn-sm,
+  .theme-chip,
+  .piece-chip { min-height: 44px; }
+
+  .btn.btn-icon,
+  .btn.btn-close {
+    width: 44px;
+    height: 44px;
+  }
+
+  .link-btn {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
   }
 }
