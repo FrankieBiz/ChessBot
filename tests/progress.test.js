@@ -5,7 +5,8 @@ import { judgeDrillAttempt } from "../drills.js";
 import {
   PROGRESS_VERSION, TACTIC_KINDS, addSolve, attemptStep, baselineFor, collection, dayMarks, earnsCredit, emptyProgress,
   evidenceLine, findFor, findsLabel, levelInfo, newAttempt, qualifies, readProgress, recap, todayRing, verifiedFind, xpOf,
-  MAX_MOMENTUM, analysisFingerprint, applyRating, dailyCapFrom, masteryFor, momentumOn, multiplierFor, puzzleRatingFor,
+  MAX_MOMENTUM, analysisFingerprint, applyCredit, applyRating, dailyCapFrom, masteryFor, momentumOn, multiplierFor,
+  puzzleRatingFor, sessionRating,
 } from "../progress.js";
 import { replayGame } from "../variation.js";
 import { puzzle } from "./fixtures/training.js";
@@ -112,9 +113,13 @@ test("missing progress starts at zero, and a valid record reads back unchanged",
   assert.deepEqual(readProgress(undefined), { status: "absent", progress: emptyProgress() });
   const stored = { v: 1, solves: 28, days: 8, lastDay: "2026-12-12", finds: { fork: 3, "back-rank mate": 1 } };
   // A record from before momentum and the practice rating reads with their starting values.
-  assert.deepEqual(readProgress(stored), { status: "ok", progress: { ...stored, bonus: 0, momentum: 0, rating: 1200, rated: 0 } });
-  const full = { ...stored, bonus: 12, momentum: 3, rating: 1288, rated: 9, last: "t-1" };
+  assert.deepEqual(readProgress(stored), {
+    status: "ok", progress: { ...stored, bonus: 0, momentum: 0, rating: 1200, rated: 0, rev: 0, receipts: [] },
+  });
+  const full = { ...stored, bonus: 12, momentum: 3, rating: 1288, rated: 9, rev: 4, receipts: ["t-1", "t-2"] };
   assert.deepEqual(readProgress(full), { status: "ok", progress: full });
+  assert.equal(readProgress({ ...stored, receipts: "t-1" }).status, "malformed");
+  assert.equal(readProgress({ ...stored, receipts: Array.from({ length: 51 }, (_, index) => `t-${index}`) }).status, "malformed");
 });
 
 test("malformed or newer progress is reported, not repaired", () => {
@@ -416,7 +421,8 @@ test("the practice rating moves like Elo against the puzzle's own rating, within
   assert.deepEqual(applyRating(start, { puzzleRating: 1200, score: 0 }).rating, { before: 1200, after: 1184 });
   const settled = { ...start, rated: 10 };
   assert.equal(applyRating(settled, { puzzleRating: 1200, score: 1 }).rating.after, 1208);
-  assert.equal(applyRating({ ...start, rating: 400 }, { puzzleRating: 2000, score: 0 }).rating.after, 400);
+  // A miss against a lower-rated puzzle would take 410 to 394: the floor holds it at 400.
+  assert.equal(applyRating({ ...start, rating: 410 }, { puzzleRating: 400, score: 0 }).rating.after, 400);
 });
 
 test("the analysis fingerprint changes with the judged analysis only", () => {
@@ -431,4 +437,33 @@ test("the daily limit from saved settings stays within bounds", () => {
   for (const settings of [{}, null, { dailyCap: 0 }, { dailyCap: 201 }, { dailyCap: "7" }, { dailyCap: 1.5 }]) {
     assert.equal(dailyCapFrom(settings), 20);
   }
+});
+
+test("the recap's practice rating is the latest one plus this session's own changes, in any save order", () => {
+  // B saved first (1200 to 1216), then A's retry (1216 to 1231): attempt order is A, B.
+  const results = [
+    { id: "a", saved: true, rating: { before: 1216, after: 1231 } },
+    { id: "b", saved: true, rating: { before: 1200, after: 1216 } },
+  ];
+  assert.deepEqual(sessionRating(results, 1231), { current: 1231, change: 31 });
+  // Another tab moved the rating from 1216 to 1300 between them: only this session's changes are summed.
+  const interleaved = [
+    { id: "b", saved: true, rating: { before: 1200, after: 1216 } },
+    { id: "a", saved: true, rating: { before: 1300, after: 1312 } },
+    { id: "c", saved: false, rating: { before: 1312, after: 1330 } },
+    { id: "d", saved: true, dropped: true, rating: { before: 1312, after: 1330 } },
+  ];
+  assert.deepEqual(sessionRating(interleaved, 1312), { current: 1312, change: 28 });
+  assert.equal(sessionRating([{ id: "e", saved: true, rating: null }], 1200), null);
+});
+
+test("each credited write bumps the revision and keeps a bounded list of receipts", () => {
+  let progress = emptyProgress();
+  for (let index = 0; index < 55; index++) {
+    progress = applyCredit(progress, { today: TODAY, earns: true, token: `t-${index}` }).progress;
+  }
+  assert.equal(progress.rev, 55);
+  assert.equal(progress.receipts.length, 50);
+  assert.deepEqual([progress.receipts[0], progress.receipts.at(-1)], ["t-5", "t-54"]);
+  assert.equal(readProgress(progress).status, "ok");
 });

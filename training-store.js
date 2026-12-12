@@ -126,6 +126,27 @@ export function savePuzzle(area, puzzle) {
 const sameSchedule = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
+ * Settle results whose card was written but whose progress part was not (a write that stopped between the two
+ * keys). Such a card holds its credit plan with the progress revision it was planned against; while the record
+ * still has that revision and lacks the receipt, the plan is applied now, before any later result can move the
+ * record on. Returns the settled progress, or null when nothing was pending.
+ */
+function settlePending(all, progress) {
+  if (!canWriteProgress(progress)) return null;
+  let current = progress.progress;
+  let settled = false;
+  for (let pass = 0; pass < 2; pass++) {
+    for (const [name, value] of Object.entries(all)) {
+      const plan = name.startsWith(PUZZLE_PREFIX) ? value?.practiceWrite : null;
+      if (!plan?.writesProgress || plan.priorRev !== current.rev || current.receipts.includes(plan.token)) continue;
+      current = applyCredit(current, { ...plan, today: plan.day }).progress;
+      settled = true;
+    }
+  }
+  return settled ? current : null;
+}
+
+/**
  * Save one Practice result and any credit it earns under the practice lock.
  *
  * Arguments: `id`; `before`, the card's schedule when the result was judged, and `after`, the schedule
@@ -133,17 +154,20 @@ const sameSchedule = (a, b) => JSON.stringify(a) === JSON.stringify(b);
  * page; `puzzleRating` for the practice rating; `fingerprint`, analysisFingerprint of the card that was judged;
  * and `token`, a unique ID for this result.
  *
- * Everything is re-read first, including the daily limit from the saved settings. Nothing is written when the
- * card is gone ("removed"), its analysis changed since judging ("revised"), or its schedule no longer holds
- * `before` ("stale", or "duplicate" when another tab saved the same result). A result earns credit when the card
- * was due and fewer than the saved limit were reviewed today, and when stored progress can be written; due
- * results under the limit also update the practice rating. Malformed or newer progress stays untouched.
+ * Everything is re-read first, including the daily limit from the saved settings, and any earlier split write is
+ * settled (see settlePending). Nothing is written for this result when the card is gone ("removed"), its analysis
+ * changed since judging ("revised"), or its schedule no longer holds `before` ("stale", or "duplicate" when
+ * another tab saved the same result). A result earns credit when the card was due and fewer than the saved limit
+ * were reviewed today, and when stored progress can be written; due results under the limit also update the
+ * practice rating. Malformed or newer progress stays untouched.
  *
- * The card is written first with this result's token and plan, then the progress, in one `set`. If a retry finds
- * its own token on the card, the card part landed: it completes the progress part unless the progress record
- * already carries the token ("saved" either way), so a partial write is finished and never applied twice.
+ * The card is written first with this result's credit plan (token, prior progress revision, day and the exact
+ * award), then the progress, in one `set`. A retry that finds its own plan on the card never adds credit again:
+ * when the progress holds its receipt it replays the planned award for display ("saved", `replayed`); when the
+ * record moved on without the receipt it adds nothing and says so (`ambiguous`).
  *
- * Resolves to { status, schedule, card, progress, award, rating, cap }. Rejects when the write fails.
+ * Resolves to { status, schedule, card, progress, award, rating, cap, replayed, ambiguous }. Rejects when the
+ * write fails.
  */
 export function saveResult(area, { id, before, after, today, outcome, credit = null, puzzleRating = null, fingerprint = null, token }) {
   return withPracticeLock(async () => {
@@ -151,10 +175,16 @@ export function saveResult(area, { id, before, after, today, outcome, credit = n
     const all = await area.get(null);
     if (!isWritableVersion(all[VERSION_KEY])) throw new TrainingVersionError();
     const cap = dailyCapFrom(all[SETTINGS_KEY]);
-    const progress = readProgress(PROGRESS_KEY in all ? all[PROGRESS_KEY] : undefined);
+    let progress = readProgress(PROGRESS_KEY in all ? all[PROGRESS_KEY] : undefined);
+    const settled = settlePending(all, progress);
+    if (settled) {
+      await area.set({ [PROGRESS_KEY]: settled });
+      progress = { status: "ok", progress: settled };
+    }
     const stored = all[key];
     const reply = (status, extra = {}) => ({
-      status, schedule: stored?.schedule ?? null, card: stored ?? null, progress, award: null, rating: null, cap, ...extra,
+      status, schedule: stored?.schedule ?? null, card: stored ?? null, progress, award: null, rating: null, cap,
+      replayed: false, ambiguous: false, ...extra,
     });
     if (!stored || typeof stored !== "object" || !stored.schedule) return reply("removed");
     if (fingerprint !== null && analysisFingerprint(stored) !== fingerprint) return reply("revised");
@@ -163,32 +193,32 @@ export function saveResult(area, { id, before, after, today, outcome, credit = n
       if (!(plan?.token === token && sameSchedule(stored.schedule, after))) {
         return reply(sameSchedule(stored.schedule, after) ? "duplicate" : "stale");
       }
-      // This result's card write landed earlier; finish its progress part if that didn't.
-      if (!plan.writesProgress || !canWriteProgress(progress) || progress.progress.last === token) {
-        return reply("saved", { recovered: true });
+      // This result's card write landed earlier. Its credit, if any, is never added a second time.
+      if (!plan.writesProgress) return reply("saved", { replayed: true });
+      if (canWriteProgress(progress) && progress.progress.receipts.includes(token)) {
+        return reply("saved", { replayed: true, award: plan.award ?? null, rating: plan.rating ?? null });
       }
-      const credited = applyCredit(progress.progress, { ...plan, today: stored.schedule.lastReviewed ?? today });
-      await area.set({ [PROGRESS_KEY]: credited.progress });
-      return reply("saved", {
-        schedule: after, progress: { status: "ok", progress: credited.progress }, award: credited.award, rating: credited.rating,
-      });
+      return reply("saved", { ambiguous: true });
     }
     const reviewedToday = Object.entries(all).filter(([name, value]) => name.startsWith(PUZZLE_PREFIX)
       && value?.schedule?.lastReviewed === today).length;
     const eligible = earnsCredit({ before, today, reviewedToday, cap });
     const rated = eligible && Number.isFinite(puzzleRating) && (outcome === "pass" || outcome === "fail");
     const plan = {
-      token, earns: eligible && Boolean(credit), kind: credit?.kind ?? null,
+      token, day: today, earns: eligible && Boolean(credit), kind: credit?.kind ?? null,
       rate: rated ? { puzzleRating, score: outcome === "pass" ? 1 : 0 } : null,
     };
     plan.writesProgress = (plan.earns || Boolean(plan.rate)) && canWriteProgress(progress);
-    // The card goes first, so a write that stops partway leaves a card that a retry recognises as its own.
-    const entries = { [key]: { ...stored, schedule: after, practiceWrite: plan } };
     let credited = null;
     if (plan.writesProgress) {
+      plan.priorRev = progress.progress.rev;
       credited = applyCredit(progress.progress, { ...plan, today });
-      entries[PROGRESS_KEY] = credited.progress;
+      plan.award = credited.award;
+      plan.rating = credited.rating;
     }
+    // The card goes first, so a write that stops partway leaves a card whose plan the next writer settles.
+    const entries = { [key]: { ...stored, schedule: after, practiceWrite: plan } };
+    if (credited) entries[PROGRESS_KEY] = credited.progress;
     await area.set(entries);
     return reply("saved", {
       schedule: after,

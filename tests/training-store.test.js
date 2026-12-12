@@ -372,7 +372,9 @@ test("a first-try pass on a due card saves the schedule and the progress in one 
   assert.equal(saved.status, "saved");
   assert.deepEqual(saved.award, { xp: 10, bonus: 0, newDay: true, kind: "fork", firstFind: true, level: 1, levelUp: false });
   assert.deepEqual(writes, [["training:card:g1:5", PROGRESS_KEY]]);
-  assert.deepEqual(area.data[PROGRESS_KEY], solved({ finds: { fork: 1 }, last: args.token }));
+  assert.deepEqual(area.data[PROGRESS_KEY], solved({ finds: { fork: 1 }, rev: 1, receipts: [args.token] }));
+  assert.deepEqual(area.data["training:card:g1:5"].practiceWrite.award, saved.award);
+  assert.equal(area.data["training:card:g1:5"].practiceWrite.priorRev, 0);
   assert.equal(area.data["training:card:g1:5"].schedule.step, 2);
   assert.equal(area.data["training:card:g1:5"].practiceWrite.token, args.token);
   for (const key of ["training:game:g1", "training:card:g1:9", "training:card:g1:12", "practice:settings", "boardTheme", "training:version"]) {
@@ -396,7 +398,7 @@ test("the same result sent again, or a result another tab overtook, is never app
   assert.equal((await saveResult(area, args)).status, "saved");
   // The same submission again: its own write is already there.
   const again = await saveResult(area, args);
-  assert.deepEqual([again.status, again.recovered, again.award], ["saved", true, null]);
+  assert.deepEqual([again.status, again.replayed, again.award?.xp], ["saved", true, 10]);
   // Another tab judged the same card from the old schedule and failed it.
   const other = await saveResult(area, resultFor(card, OUTCOMES.fail));
   assert.deepEqual([other.status, other.award], ["stale", null]);
@@ -525,9 +527,10 @@ test("a rejected save applies nothing, and the retry applies it once", async () 
   assert.equal(PROGRESS_KEY in area.data, false);
   assert.equal(area.data["training:card:g1:5"].schedule.step, 1);
   const retried = await saveResult(area, args);
-  assert.deepEqual([retried.status, retried.award?.xp], ["saved", 10]);
+  assert.deepEqual([retried.status, retried.award?.xp, retried.replayed], ["saved", 10, false]);
   assert.equal(area.data[PROGRESS_KEY].solves, 1);
-  assert.deepEqual([(await saveResult(area, args)).award, area.data[PROGRESS_KEY].solves], [null, 1]);
+  const third = await saveResult(area, args);
+  assert.deepEqual([third.replayed, third.award?.xp, area.data[PROGRESS_KEY].solves], [true, 10, 1]);
 });
 
 test("a write that lands but reports an error is not applied again on retry", async () => {
@@ -546,7 +549,8 @@ test("a write that lands but reports an error is not applied again on retry", as
   const args = resultFor(area.data["training:card:g1:5"], OUTCOMES.pass);
   await assert.rejects(saveResult(area, args), /IO error/);
   const retried = await saveResult(area, args);
-  assert.deepEqual([retried.status, retried.recovered, retried.award], ["saved", true, null]);
+  // The award comes back for display; storage is not touched again.
+  assert.deepEqual([retried.status, retried.replayed, retried.award?.xp], ["saved", true, 10]);
   assert.equal(area.data[PROGRESS_KEY].solves, 1);
 });
 
@@ -564,8 +568,114 @@ test("outside the extension, a write that stops after the card is finished by th
   assert.deepEqual([retried.status, retried.award?.kind], ["saved", "pin"]);
   assert.equal(JSON.parse(storage.backing.get(PROGRESS_KEY)).solves, 1);
   const third = await saveResult(area, args);
-  assert.deepEqual([third.status, third.award], ["saved", null]);
+  assert.deepEqual([third.status, third.replayed, third.award?.kind], ["saved", true, "pin"]);
   assert.equal(JSON.parse(storage.backing.get(PROGRESS_KEY)).solves, 1);
+});
+
+/* A retry after another card was saved in between (re-review blocker 1) */
+
+/** Two due fork cards A and B, with one lost save on A, then B, then A's retry. */
+async function aThenBThenRetryA({ area, storage = null, bRating = false }) {
+  const loaded = await loadTraining(area);
+  const a = resultFor(loaded.puzzles.get("g1:5"), OUTCOMES.pass, { kind: "fork" });
+  const b = bRating
+    ? { ...resultFor(loaded.puzzles.get("g1:9"), OUTCOMES.fail), puzzleRating: 1200 }
+    : resultFor(loaded.puzzles.get("g1:9"), OUTCOMES.pass, { kind: "fork" });
+  await assert.rejects(saveResult(area, a));
+  const bSaved = await saveResult(area, b);
+  const aRetry = await saveResult(area, a);
+  const read = async () => (storage ? JSON.parse(storage.backing.get(PROGRESS_KEY)) : area.data[PROGRESS_KEY]);
+  return { bSaved, aRetry, progress: await read() };
+}
+
+test("a lost confirmation on A, then B, then Try again on A, adds A's credit once", async () => {
+  class LostOnce extends MemoryArea {
+    lose = 1;
+
+    async set(entries) {
+      await super.set(entries);
+      if (this.lose-- > 0) throw new Error("IO error");
+    }
+  }
+  const { bSaved, aRetry, progress } = await aThenBThenRetryA({ area: new LostOnce(legacyStore()) });
+  assert.equal(bSaved.award.xp, 10);
+  assert.deepEqual([progress.solves, progress.finds.fork], [2, 2]);
+  assert.deepEqual([aRetry.status, aRetry.replayed, aRetry.award?.kind, progress.rev], ["saved", true, "fork", 2]);
+});
+
+test("a split write on A is settled before B is saved, so A's retry adds nothing more", async () => {
+  const storage = failingStorage(legacyStore());
+  storage.failures.set(PROGRESS_KEY, 1);
+  const area = webStorageArea(storage);
+  const { bSaved, aRetry, progress } = await aThenBThenRetryA({ area, storage });
+  // B's save first settled A's missing progress, then added its own.
+  assert.equal(bSaved.award.xp, 10);
+  assert.deepEqual([progress.solves, progress.finds.fork], [2, 2]);
+  assert.deepEqual([aRetry.replayed, aRetry.award?.kind, progress.rev], [true, "fork", 2]);
+});
+
+test("a rating-only result in between doesn't make A's retry add credit again", async () => {
+  for (const split of [false, true]) {
+    const storage = failingStorage(legacyStore());
+    if (split) storage.failures.set(PROGRESS_KEY, 1);
+    else storage.failures.set("training:card:g1:9", 0);
+    let area = webStorageArea(storage);
+    if (!split) {
+      // A lost confirmation: both keys land, then the call rejects once.
+      const set = area.set.bind(area);
+      let lose = 1;
+      area = { ...area, set: async (entries) => {
+        await set(entries);
+        if (lose-- > 0) throw new Error("IO error");
+      } };
+    }
+    const { bSaved, aRetry, progress } = await aThenBThenRetryA({ area, storage, bRating: true });
+    assert.equal(bSaved.award, null, String(split));
+    assert.ok(bSaved.rating, String(split));
+    assert.deepEqual([progress.solves, progress.finds.fork, progress.rated], [1, 1, 1], String(split));
+    assert.equal(aRetry.replayed, true, String(split));
+  }
+});
+
+test("a retry whose receipt can't be found adds nothing and says so", async () => {
+  const storage = failingStorage(legacyStore());
+  storage.failures.set(PROGRESS_KEY, 1);
+  const area = webStorageArea(storage);
+  const card = (await loadTraining(area)).puzzles.get("g1:5");
+  const args = resultFor(card, OUTCOMES.pass);
+  await assert.rejects(saveResult(area, args));
+  // Something outside this build moved the record on without settling A.
+  storage.backing.set(PROGRESS_KEY, JSON.stringify({ ...solved(), solves: 7, days: 1, rev: 9, receipts: ["elsewhere"] }));
+  const retried = await saveResult(area, args);
+  assert.deepEqual([retried.status, retried.ambiguous, retried.award], ["saved", true, null]);
+  assert.equal(JSON.parse(storage.backing.get(PROGRESS_KEY)).solves, 7);
+});
+
+/** A storage area whose every read and write yields for a random moment, so concurrent callers really interleave. */
+class SlowArea extends MemoryArea {
+  async get(keys) {
+    await new Promise((resolve) => setTimeout(resolve, Math.random() * 4));
+    return super.get(keys);
+  }
+
+  async set(entries) {
+    await new Promise((resolve) => setTimeout(resolve, Math.random() * 4));
+    await super.set(entries);
+  }
+}
+
+test("saves from two tabs interleave through slow storage without a double award", async () => {
+  const area = new SlowArea(legacyStore());
+  const five = area.data["training:card:g1:5"];
+  const nine = area.data["training:card:g1:9"];
+  const calls = [];
+  for (let round = 0; round < 3; round++) calls.push(saveResult(area, resultFor(five, OUTCOMES.pass)));
+  calls.push(saveResult(area, resultFor(nine, OUTCOMES.pass)));
+  const statuses = (await Promise.all(calls)).map((result) => result.status);
+  assert.deepEqual(statuses.filter((status) => status === "saved").length, 2);
+  assert.deepEqual(statuses.filter((status) => status === "duplicate").length, 2);
+  assert.equal(area.data[PROGRESS_KEY].solves, 2);
+  assert.equal(area.data[PROGRESS_KEY].rev, 2);
 });
 
 test("due results move the practice rating both ways, without touching XP", async () => {

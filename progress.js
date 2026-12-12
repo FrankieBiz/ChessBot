@@ -17,6 +17,8 @@ export const MAX_MOMENTUM = 5;
 /** The practice rating: an Elo-style number for this extension only, not a chess rating. */
 export const START_RATING = 1200;
 const RATING_FLOOR = 400;
+/** How many recent result tokens the progress record keeps as receipts. */
+export const MAX_RECEIPTS = 50;
 const RATING_CEILING = 3000;
 /** The collection's tactics, in a stable order. */
 export const TACTIC_KINDS = Object.freeze(Object.keys(TACTIC_LABEL));
@@ -44,7 +46,7 @@ export function dailyCapFrom(settings) {
 export function emptyProgress() {
   return {
     v: PROGRESS_VERSION, solves: 0, days: 0, lastDay: null, finds: {},
-    bonus: 0, momentum: 0, rating: START_RATING, rated: 0,
+    bonus: 0, momentum: 0, rating: START_RATING, rated: 0, rev: 0, receipts: [],
   };
 }
 
@@ -61,7 +63,7 @@ export function readProgress(stored) {
   if (typeof stored.v === "number" && Number.isFinite(stored.v) && stored.v > PROGRESS_VERSION) {
     return { status: "newer", progress: null };
   }
-  const { v, solves, days, lastDay, finds, bonus, momentum, rating, rated, last } = stored;
+  const { v, solves, days, lastDay, finds, bonus, momentum, rating, rated, last, rev, receipts } = stored;
   const valid = v === PROGRESS_VERSION && isCount(solves) && isCount(days) && days <= solves
     && (days === 0 ? lastDay === null : isIsoDate(lastDay)) && isPlainObject(finds)
     && Object.entries(finds).every(([kind, count]) => Object.hasOwn(TACTIC_LABEL, kind) && isCount(count) && count > 0)
@@ -70,13 +72,16 @@ export function readProgress(stored) {
     && optional(momentum, (value) => isCount(value) && value <= MAX_MOMENTUM)
     && optional(rating, (value) => Number.isSafeInteger(value) && value >= RATING_FLOOR && value <= RATING_CEILING)
     && optional(rated, isCount)
-    && optional(last, (value) => typeof value === "string" && value.length <= 64);
+    && optional(last, (value) => typeof value === "string" && value.length <= 64)
+    && optional(rev, isCount)
+    && optional(receipts, (value) => Array.isArray(value) && value.length <= MAX_RECEIPTS
+      && value.every((token) => typeof token === "string" && token.length <= 64));
   if (!valid) return { status: "malformed", progress: null };
   const progress = {
     v, solves, days, lastDay, finds: { ...finds },
     bonus: bonus ?? 0, momentum: momentum ?? 0, rating: rating ?? START_RATING, rated: rated ?? 0,
+    rev: rev ?? 0, receipts: [...(receipts ?? [])],
   };
-  if (last !== undefined) progress.last = last;
   return { status: "ok", progress };
 }
 
@@ -211,8 +216,9 @@ export function applyRating(progress, { puzzleRating, score }) {
 }
 
 /**
- * Apply one saved result's credit to progress: an earned solve, a practice-rating update, or both, stamped with
- * the result's write token so a retry can tell whether this record already holds it.
+ * Apply one saved result's credit to progress: an earned solve, a practice-rating update, or both. Each write
+ * bumps the record's revision and adds the result's token to a bounded list of receipts, so a later retry can tell
+ * whether this record already holds that result.
  */
 export function applyCredit(progress, { today, earns, kind = null, rate = null, token }) {
   let next = { ...emptyProgress(), ...progress };
@@ -220,7 +226,21 @@ export function applyCredit(progress, { today, earns, kind = null, rate = null, 
   let rating = null;
   if (earns) ({ progress: next, award } = addSolve(next, { today, kind }));
   if (rate) ({ progress: next, rating } = applyRating(next, rate));
-  return { progress: { ...next, last: token }, award, rating };
+  const { last: _last, ...clean } = next;
+  return {
+    progress: { ...clean, rev: (next.rev ?? 0) + 1, receipts: [...(next.receipts ?? []), token].slice(-MAX_RECEIPTS) },
+    award, rating,
+  };
+}
+
+/**
+ * The practice rating for a session recap: the latest confirmed rating, and the sum of this session's own
+ * confirmed changes, whatever order they were saved in and whatever another tab changed in between.
+ */
+export function sessionRating(results, current) {
+  const own = results.filter((result) => result.saved && !result.dropped && result.rating);
+  if (!own.length) return null;
+  return { current, change: own.reduce((sum, result) => sum + result.rating.after - result.rating.before, 0) };
 }
 
 /**
