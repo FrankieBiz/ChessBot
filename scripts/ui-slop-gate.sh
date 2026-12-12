@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# UI slop gate: blocks a short list of UI patterns the design rules in .impeccable.md rule out.
+# UI slop gate: blocks a short list of UI patterns the design rules in DESIGN.md rule out.
 #
 #   inline-style    style="..." attributes (or setAttribute("style", ...)) in HTML and JS templates
 #   black-white     raw #000000 / #ffffff (and the #000 / #fff shorthands)
