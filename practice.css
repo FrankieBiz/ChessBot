@@ -1,6 +1,6 @@
 /* Practice page layout and the weakness report. Shared tokens and components come from review.css. */
 .practice-tabs {
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(3, 1fr);
 }
 
 .practice-notice {
@@ -97,4 +97,408 @@
   .studio {
     grid-template-columns: minmax(0, calc(16px + var(--s-1) + 576px + 2 * (var(--s-4) + 1px))) minmax(0, 1fr);
   }
+}
+
+/* ── The scoresheet: today's ring, level, five practice days ─────────────────────────────────────── */
+/* Thin rules and aligned figures, like a tournament scoresheet. Status is always in words; marks are decoration. */
+.ring-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+}
+
+.score-ring {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  /* Start the fill at twelve o'clock. Static: the ring updates without motion. */
+  transform: rotate(-90deg);
+}
+
+.ring-track,
+.ring-fill {
+  fill: none;
+  stroke-width: 4;
+}
+
+.ring-track { stroke: var(--border-strong); }
+
+.ring-fill {
+  stroke: var(--accent);
+  stroke-dasharray: 100;
+  stroke-linecap: round;
+}
+
+.ring-fill.is-empty { stroke: none; }
+
+.ring-text {
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.ring-level { color: var(--text-secondary); }
+
+.scoresheet {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  padding-top: var(--s-4);
+  border-top: 1px solid var(--border);
+}
+
+.score-level {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-3);
+  flex-wrap: wrap;
+}
+
+.level-text {
+  font-size: var(--fs-title);
+  line-height: var(--lh-title);
+  font-weight: 700;
+  color: var(--text);
+}
+
+.level-next,
+.collection-count,
+.recap-stats,
+.recap-move,
+.day-number {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.level-next {
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  color: var(--text-secondary);
+}
+
+.score-rule,
+.days-text,
+.progress-note,
+.collection-note {
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  color: var(--text-secondary);
+}
+
+.day-marks {
+  display: grid;
+  grid-template-columns: repeat(5, 32px);
+  gap: var(--s-2);
+  list-style: none;
+  margin-top: var(--s-1);
+}
+
+.day-mark {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+}
+
+.day-number {
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  color: var(--text-muted);
+}
+
+.day-mark.is-filled {
+  border-color: var(--accent);
+  background: rgba(129, 182, 76, 0.14);
+}
+
+/* A filled square shows its check; its number moves to the corner. */
+.day-mark.is-filled .day-number {
+  position: absolute;
+  top: 1px;
+  left: 3px;
+  font-size: 9px;
+  line-height: 12px;
+}
+
+.check-icon {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: var(--accent-bright);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ── Puzzle feedback ───────────────────────────────────────────────────────────────────────────────── */
+.reward-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-3);
+  font-family: var(--font-mono);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  font-weight: 600;
+  color: var(--accent-bright);
+}
+
+.reward-line .btn { font-family: var(--font-sans); }
+#nextBtn { scroll-margin-block: var(--s-2); }
+
+.save-error {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-3);
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-md);
+  font-size: var(--fs-label);
+  color: var(--text);
+}
+
+.promotion-picker {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+
+.promotion-label {
+  width: 100%;
+  font-size: var(--fs-label);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+/* ── The recap ─────────────────────────────────────────────────────────────────────────────────────── */
+.drill-done h2:focus-visible,
+.collection-title:focus-visible { outline: 2px solid var(--accent-bright); outline-offset: 2px; border-radius: var(--radius-xs); }
+
+.recap-stats {
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.recap-notes { color: var(--text-secondary); }
+
+.recap-moment {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  width: 100%;
+  padding-top: var(--s-3);
+  border-top: 1px solid var(--border);
+}
+
+.recap-moment-label {
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.recap-move {
+  font-size: var(--fs-title);
+  line-height: var(--lh-title);
+  color: var(--text);
+}
+
+.recap-moment p { color: var(--text-secondary); }
+
+/* ── The collection ────────────────────────────────────────────────────────────────────────────────── */
+.collection { gap: var(--s-3); }
+
+.collection-title {
+  font-size: var(--fs-title);
+  line-height: var(--lh-title);
+  font-weight: 700;
+  color: var(--text);
+}
+
+.collection-list {
+  list-style: none;
+  border-top: 1px solid var(--border);
+}
+
+.collection-row {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--s-3);
+  padding: var(--s-2) var(--s-1);
+  border-bottom: 1px solid var(--border);
+}
+
+.collection-row:focus-visible { outline-offset: -2px; }
+
+.collection-mark { display: inline-flex; }
+
+.collection-name {
+  font-size: var(--fs-body);
+  color: var(--text-muted);
+}
+
+.collection-row.is-found .collection-name {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.collection-count {
+  font-size: var(--fs-caption);
+  color: var(--text-muted);
+  text-align: right;
+}
+
+.collection-row.is-found .collection-count { color: var(--text-secondary); }
+
+.collection-example {
+  grid-column: 2 / -1;
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  color: var(--text-secondary);
+}
+
+/* ── Keyboard board ───────────────────────────────────────────────────────────────────────────────── */
+.chessboard-mount:focus-visible {
+  outline: 2px solid var(--accent-bright);
+  outline-offset: 2px;
+}
+
+.cm-chessboard .markers .marker.marker-key-cursor {
+  stroke: var(--accent-bright);
+  stroke-width: 3px;
+  opacity: 1;
+}
+
+.cm-chessboard .markers .marker.marker-key-source {
+  fill: var(--accent);
+  opacity: 0.4;
+}
+
+/* ── Side to move and, on narrow screens, the compact count above the board ──────────────────────── */
+/* Narrow screens only: on a wide screen the inspector carries the count and the side to move. */
+.board-status {
+  display: none;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-3);
+  min-height: var(--lh-label);
+  margin-bottom: var(--s-2);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.board-status-count { display: none; }
+.side-to-move { margin-left: auto; color: var(--text); }
+
+/* ── Practice features: momentum, practice rating and mastery marks ───────────────────────────────── */
+.momentum-text,
+.rating-text {
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  color: var(--text-secondary);
+}
+
+.reward-rating {
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.mastery-bar {
+  grid-column: 2 / -1;
+  display: block;
+  height: 4px;
+  margin-top: var(--s-1);
+  overflow: hidden;
+  border-radius: var(--radius-xs);
+  background: var(--border-strong);
+}
+
+/* The fill grows with transform only, from the left edge. */
+.mastery-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: left center;
+}
+
+/* Finds toward the next mark, in tenths, set as data-fill by the page. */
+.mastery-fill[data-fill="0"] { transform: scaleX(0); }
+.mastery-fill[data-fill="1"] { transform: scaleX(0.1); }
+.mastery-fill[data-fill="2"] { transform: scaleX(0.2); }
+.mastery-fill[data-fill="3"] { transform: scaleX(0.3); }
+.mastery-fill[data-fill="4"] { transform: scaleX(0.4); }
+.mastery-fill[data-fill="5"] { transform: scaleX(0.5); }
+.mastery-fill[data-fill="6"] { transform: scaleX(0.6); }
+.mastery-fill[data-fill="7"] { transform: scaleX(0.7); }
+.mastery-fill[data-fill="8"] { transform: scaleX(0.8); }
+.mastery-fill[data-fill="9"] { transform: scaleX(0.9); }
+.mastery-fill[data-fill="10"] { transform: scaleX(1); }
+
+.mastery-text {
+  grid-column: 2 / -1;
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  color: var(--text-muted);
+}
+
+/* ── Small screens ─────────────────────────────────────────────────────────────────────────────────── */
+/* Browsing another tab, or with nothing to play, the board steps aside so the list sits under the tabs. */
+@media (max-width: 980px) {
+  /* Stacked, the header scrolls away, so moving focus to an action below the board never hides the board under it. */
+  .page-practice .topbar { position: static; }
+  body.is-browsing .board-column,
+  body.board-idle .board-column { display: none; }
+  .board-status { display: flex; }
+  .board-status-count { display: inline; color: var(--text); }
+}
+
+@media (max-width: 600px) {
+  .practice-tabs { gap: var(--s-3); }
+  .drill-controls .btn,
+  .drill-done-actions .btn,
+  .promotion-picker .btn,
+  .save-error .btn,
+  .reward-line .btn { min-height: 44px; }
+}
+
+/* ── Motion: one accent per solve, transform and opacity only ──────────────────────────────────────── */
+@keyframes practice-enter {
+  from { opacity: 0; transform: translateY(4px); }
+}
+
+@keyframes practice-fade-in {
+  from { opacity: 0; }
+}
+
+@keyframes practice-ink {
+  from { opacity: 0; transform: scale(0.96); }
+}
+
+.drill-prompt.is-entering { animation: practice-enter var(--dur-fast) var(--ease-out); }
+.reward-line.is-entering { animation: practice-enter var(--dur-fast) var(--ease-out); }
+.level-text.is-fading-in { animation: practice-fade-in var(--dur-medium) var(--ease-out); }
+.day-mark.is-inked .check-icon { animation: practice-ink var(--dur-fast) var(--ease-in-out); }
+
+@media (prefers-reduced-motion: reduce) {
+  .drill-prompt.is-entering,
+  .reward-line.is-entering,
+  .level-text.is-fading-in,
+  .day-mark.is-inked .check-icon { animation: none; }
 }

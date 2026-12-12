@@ -1,3 +1,7 @@
+import {
+  PROGRESS_KEY, analysisFingerprint, applyCredit, canWriteProgress, dailyCapFrom, earnsCredit, readProgress,
+} from "./progress.js";
+
 // Saved practice data. Each game and each puzzle has its own storage key, so the review page and a
 // Practice page can save at the same time without overwriting each other's records.
 // Storage is bounded: at most MAX_GAMES games, plus at most MAX_ORPHAN_PUZZLES unmastered puzzles whose
@@ -7,10 +11,12 @@ export const TRAINING_VERSION = 1;
 export const MAX_GAMES = 300;
 export const MAX_ORPHAN_PUZZLES = 500;
 export const MAX_TRAINING_BYTES = 6_000_000;
+/** The Web Lock every practice read-modify-write holds, shared by all of the extension's pages. */
+export const PRACTICE_LOCK = "chessbot-practice-data";
 
 const VERSION_KEY = "training:version";
 const GAME_PREFIX = "training:game:";
-const PUZZLE_PREFIX = "training:card:";
+export const PUZZLE_PREFIX = "training:card:";
 const SETTINGS_KEY = "practice:settings";
 
 export const gameStorageKey = (gameKey) => `${GAME_PREFIX}${gameKey}`;
@@ -41,7 +47,23 @@ export async function loadTraining(area) {
         && value.schedule && typeof value.schedule === "object") puzzles.set(value.id, value);
     }
   }
-  return { version, writable: isWritableVersion(all[VERSION_KEY]), games, puzzles, settings: { ...(all[SETTINGS_KEY] ?? {}) } };
+  return {
+    version, writable: isWritableVersion(all[VERSION_KEY]), games, puzzles, settings: { ...(all[SETTINGS_KEY] ?? {}) },
+    // A stored null or unreadable value is malformed, not missing.
+    progress: readProgress(PROGRESS_KEY in all ? all[PROGRESS_KEY] : undefined),
+  };
+}
+
+// Without Web Locks (tests, or a page opened outside the extension), writes from this page still run one at a time.
+let localQueue = Promise.resolve();
+
+/** Run `task` while holding the practice lock, so another tab's read-modify-write can't interleave with it. */
+export function withPracticeLock(task) {
+  const locks = globalThis.navigator?.locks;
+  if (typeof locks?.request === "function") return locks.request(PRACTICE_LOCK, task);
+  const run = localQueue.then(task, task);
+  localQueue = run.catch(() => {});
+  return run;
 }
 
 async function assertWritable(area) {
@@ -52,22 +74,35 @@ async function assertWritable(area) {
 const isQuotaError = (error) => error?.name === "QuotaExceededError" || /quota/i.test(String(error?.message ?? error));
 
 /** Save one reviewed game and its puzzles, delete puzzles that no longer qualify, then prune old games. */
-export async function saveReview(area, { game, puzzles, removedIds = [] }) {
+export function saveReview(area, review) {
+  return withPracticeLock(() => saveReviewLocked(area, review));
+}
+
+async function saveReviewLocked(area, { game, puzzles, removedIds = [] }) {
   await assertWritable(area);
   const entries = { [VERSION_KEY]: TRAINING_VERSION, [gameStorageKey(game.gameKey)]: game };
-  for (const puzzle of puzzles) entries[puzzleStorageKey(puzzle.id)] = puzzle;
+  // A Practice tab may have recorded a result since this page loaded: keep the stored schedule.
+  const keys = puzzles.map((puzzle) => puzzleStorageKey(puzzle.id));
+  const stored = keys.length ? await area.get(keys) : {};
+  for (const [index, puzzle] of puzzles.entries()) {
+    const kept = stored[keys[index]];
+    const schedule = kept?.schedule;
+    entries[keys[index]] = schedule && typeof schedule === "object"
+      ? { ...puzzle, schedule, ...(kept.practiceWrite ? { practiceWrite: kept.practiceWrite } : {}) }
+      : puzzle;
+  }
   try {
     await area.set(entries);
   } catch (error) {
     if (!isQuotaError(error)) throw error;
     // The quota is full: make room, then retry once (a second failure propagates).
     const { games } = await loadTraining(area);
-    await pruneGames(area, Math.max(1, Math.floor(games.size * 0.8)), Math.floor(MAX_ORPHAN_PUZZLES / 2));
+    await pruneGamesLocked(area, Math.max(1, Math.floor(games.size * 0.8)), Math.floor(MAX_ORPHAN_PUZZLES / 2));
     await area.set(entries);
   }
   if (removedIds.length) await area.remove(removedIds.map(puzzleStorageKey));
   try {
-    await pruneGames(area);
+    await pruneGamesLocked(area);
   } catch {
     // Pruning is best-effort; the review itself is saved.
   }
@@ -77,18 +112,130 @@ export async function saveReview(area, { game, puzzles, removedIds = [] }) {
  * Save one puzzle's schedule (a newer re-review's analysis is kept). Throws TrainingVersionError if newer data is stored. Returns false without writing when
  * the puzzle's key no longer exists (a re-review removed it), otherwise writes the schedule and returns true.
  */
-export async function savePuzzle(area, puzzle) {
-  const key = puzzleStorageKey(puzzle.id);
-  const stored = await area.get([VERSION_KEY, key]);
-  if (!isWritableVersion(stored[VERSION_KEY])) throw new TrainingVersionError();
-  if (!(key in stored)) return false;
-  await area.set({ [key]: { ...stored[key], schedule: puzzle.schedule } });
-  return true;
+export function savePuzzle(area, puzzle) {
+  return withPracticeLock(async () => {
+    const key = puzzleStorageKey(puzzle.id);
+    const stored = await area.get([VERSION_KEY, key]);
+    if (!isWritableVersion(stored[VERSION_KEY])) throw new TrainingVersionError();
+    if (!(key in stored)) return false;
+    await area.set({ [key]: { ...stored[key], schedule: puzzle.schedule } });
+    return true;
+  });
 }
 
-export async function saveSettings(area, settings) {
-  await assertWritable(area);
-  await area.set({ [SETTINGS_KEY]: settings });
+const sameSchedule = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * Settle results whose card was written but whose progress part was not (a write that stopped between the two
+ * keys). Such a card holds its credit plan with the progress revision it was planned against; while the record
+ * still has that revision and lacks the receipt, the plan is applied now, before any later result can move the
+ * record on. Returns the settled progress, or null when nothing was pending.
+ */
+function settlePending(all, progress) {
+  if (!canWriteProgress(progress)) return null;
+  let current = progress.progress;
+  let settled = false;
+  for (let pass = 0; pass < 2; pass++) {
+    for (const [name, value] of Object.entries(all)) {
+      const plan = name.startsWith(PUZZLE_PREFIX) ? value?.practiceWrite : null;
+      if (!plan?.writesProgress || plan.priorRev !== current.rev || current.receipts.includes(plan.token)) continue;
+      current = applyCredit(current, { ...plan, today: plan.day }).progress;
+      settled = true;
+    }
+  }
+  return settled ? current : null;
+}
+
+/**
+ * Save one Practice result and any credit it earns under the practice lock.
+ *
+ * Arguments: `id`; `before`, the card's schedule when the result was judged, and `after`, the schedule
+ * applyResult gave it; `today`; `outcome`; `credit` ({ kind }), passed only for a result that qualifies on the
+ * page; `puzzleRating` for the practice rating; `fingerprint`, analysisFingerprint of the card that was judged;
+ * and `token`, a unique ID for this result.
+ *
+ * Everything is re-read first, including the daily limit from the saved settings, and any earlier split write is
+ * settled (see settlePending). Nothing is written for this result when the card is gone ("removed"), its analysis
+ * changed since judging ("revised"), or its schedule no longer holds `before` ("stale", or "duplicate" when
+ * another tab saved the same result). A result earns credit when the card was due and fewer than the saved limit
+ * were reviewed today, and when stored progress can be written; such a pass also raises the practice rating,
+ * which nothing lowers. Malformed or newer progress stays untouched.
+ *
+ * The card is written first with this result's credit plan (token, prior progress revision, day and the exact
+ * award), then the progress, in one `set`. A retry that finds its own plan on the card never adds credit again:
+ * when the progress holds its receipt it replays the planned award for display ("saved", `replayed`); when the
+ * record moved on without the receipt it adds nothing and says so (`ambiguous`).
+ *
+ * Resolves to { status, schedule, card, progress, award, rating, cap, replayed, ambiguous }. Rejects when the
+ * write fails.
+ */
+export function saveResult(area, { id, before, after, today, outcome, credit = null, puzzleRating = null, fingerprint = null, token }) {
+  return withPracticeLock(async () => {
+    const key = puzzleStorageKey(id);
+    const all = await area.get(null);
+    if (!isWritableVersion(all[VERSION_KEY])) throw new TrainingVersionError();
+    const cap = dailyCapFrom(all[SETTINGS_KEY]);
+    let progress = readProgress(PROGRESS_KEY in all ? all[PROGRESS_KEY] : undefined);
+    const settled = settlePending(all, progress);
+    if (settled) {
+      await area.set({ [PROGRESS_KEY]: settled });
+      progress = { status: "ok", progress: settled };
+    }
+    const stored = all[key];
+    const reply = (status, extra = {}) => ({
+      status, schedule: stored?.schedule ?? null, card: stored ?? null, progress, award: null, rating: null, cap,
+      replayed: false, ambiguous: false, ...extra,
+    });
+    if (!stored || typeof stored !== "object" || !stored.schedule) return reply("removed");
+    // A re-review preserves the saved schedule and write mark. Confirm that write before
+    // checking whether the current analysis would allow a new result.
+    const prior = stored.practiceWrite;
+    if (token && prior?.token === token && sameSchedule(stored.schedule, after)) {
+      if (!prior.writesProgress) return reply("saved", { replayed: true });
+      if (canWriteProgress(progress) && progress.progress.receipts.includes(token)) {
+        return reply("saved", { replayed: true, award: prior.award ?? null, rating: prior.rating ?? null });
+      }
+      return reply("saved", { ambiguous: true });
+    }
+    if (fingerprint !== null && analysisFingerprint(stored) !== fingerprint) return reply("revised");
+    if (!sameSchedule(stored.schedule, before)) {
+      return reply(sameSchedule(stored.schedule, after) ? "duplicate" : "stale");
+    }
+    const reviewedToday = Object.entries(all).filter(([name, value]) => name.startsWith(PUZZLE_PREFIX)
+      && value?.schedule?.lastReviewed === today).length;
+    const eligible = earnsCredit({ before, today, reviewedToday, cap });
+    // The practice rating only rises: only an eligible first-try pass (one that earns credit) moves it.
+    const earns = eligible && Boolean(credit) && outcome === "pass";
+    const plan = {
+      token, day: today, earns, kind: credit?.kind ?? null,
+      rate: earns && Number.isFinite(puzzleRating) ? { puzzleRating, score: 1 } : null,
+    };
+    plan.writesProgress = (plan.earns || Boolean(plan.rate)) && canWriteProgress(progress);
+    let credited = null;
+    if (plan.writesProgress) {
+      plan.priorRev = progress.progress.rev;
+      credited = applyCredit(progress.progress, { ...plan, today });
+      plan.award = credited.award;
+      plan.rating = credited.rating;
+    }
+    // The card goes first, so a write that stops partway leaves a card whose plan the next writer settles.
+    const entries = { [key]: { ...stored, schedule: after, practiceWrite: plan } };
+    if (credited) entries[PROGRESS_KEY] = credited.progress;
+    await area.set(entries);
+    return reply("saved", {
+      schedule: after,
+      progress: credited ? { status: "ok", progress: credited.progress } : progress,
+      award: credited?.award ?? null,
+      rating: credited?.rating ?? null,
+    });
+  });
+}
+
+export function saveSettings(area, settings) {
+  return withPracticeLock(async () => {
+    await assertWritable(area);
+    await area.set({ [SETTINGS_KEY]: settings });
+  });
 }
 
 /**
@@ -98,7 +245,12 @@ export async function saveSettings(area, settings) {
  * `byteLimit` (key length plus JSON length), the oldest unmastered orphan goes first, and when none are left
  * the oldest game goes with all its puzzles. Returns every dropped game key.
  */
-export async function pruneGames(area, limit = MAX_GAMES, orphanLimit = MAX_ORPHAN_PUZZLES, byteLimit = MAX_TRAINING_BYTES) {
+export function pruneGames(area, limit = MAX_GAMES, orphanLimit = MAX_ORPHAN_PUZZLES, byteLimit = MAX_TRAINING_BYTES) {
+  return withPracticeLock(() => pruneGamesLocked(area, limit, orphanLimit, byteLimit));
+}
+
+// Progress (`practice:progress`) is never pruned: earned totals outlive the games they came from.
+async function pruneGamesLocked(area, limit = MAX_GAMES, orphanLimit = MAX_ORPHAN_PUZZLES, byteLimit = MAX_TRAINING_BYTES) {
   const { games, puzzles } = await loadTraining(area);
   const sorted = [...games.values()].sort((a, b) => (a.reviewedAt ?? 0) - (b.reviewedAt ?? 0));
   const dropped = sorted.slice(0, Math.max(0, games.size - limit)).map((game) => game.gameKey);
@@ -156,6 +308,9 @@ export async function gameKeyFor({ gameId, initialFen, history }) {
   return `pgn:${hex.slice(0, 16)}`;
 }
 
+/** What webStorageArea returns for a stored value that isn't valid JSON: present, but not readable. */
+export const UNREADABLE = Object.freeze({ unreadable: true });
+
 /** A `storage.local` stand-in over Web Storage, for pages opened outside the extension. */
 export function webStorageArea(storage) {
   const read = (key) => {
@@ -164,7 +319,7 @@ export function webStorageArea(storage) {
     try {
       return JSON.parse(raw);
     } catch {
-      return undefined;
+      return UNREADABLE;
     }
   };
   return {

@@ -27,6 +27,7 @@ function runGate(engine, args) {
 const failing = [
   ["inline-style.html", "inline-style", 2],
   ["inline-style-template.js", "inline-style", 2],
+  ["inline-style-property.js", "inline-style", 1],
   ["black-white.css", "black-white", 4],
   ["banned-font.css", "banned-font", 3],
   ["cursor-none.css", "cursor-none", 1],
