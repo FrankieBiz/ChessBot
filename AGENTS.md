@@ -9,14 +9,14 @@ This is the owner's routing for work on ChessBot. It sets which model to use for
 | Route | Owner's wording | Model ID to use | Verified |
 | :- | :- | :- | :- |
 | Primary | Claude Team: Sonnet and Opus, quota weight 2x | Claude Code `--model sonnet` / `--model opus` (currently `claude-sonnet-5-5` / `claude-opus-5-5`) | Yes: `claude --help` aliases and the current Claude model list |
-| Bulk work | OpenCode Go: DeepSeek V4.1 Flash | `opencode/deepseek-v4.1-flash-free` (`opencode run -m opencode/deepseek-v4.1-flash-free`) | Partly: see the note below |
+| Bulk work | OpenCode Go: DeepSeek V4.1 Flash | `opencode-go/deepseek-v4.1-flash`, paid, approved by the owner for bulk work; select it explicitly with `--model` (`opencode run --model opencode-go/deepseek-v4.1-flash`). The default stays `opencode/deepseek-v4.1-flash-free`. | Yes: `opencode models` lists it under the `opencode-go` provider |
 | GPT | GPT Pro: 6.3 Astra and 6.2 Sol | `gpt-6.3-astra`, `gpt-6.2-sol` (`codex -m <id>`) | Yes: `codex debug models` |
-| Gemini | Gemini Student: Hydrogen only | none recorded | No: the Gemini CLI is not installed, so the "Hydrogen" model name could not be checked |
+| Gemini | Gemini Student: Hydrogen only | `gemini-4-hydrogen` (unverified) | No: the ID comes from third-party guides, not from a Google page or a Gemini CLI, and the Gemini CLI is not installed. Google AI Developers Forum reports say Hydrogen shows as unavailable on student trial accounts in Antigravity, so confirm access before routing work to it. |
 
 - **Primary.** Claude Team Sonnet and Opus are the primary models, with a quota weight of 2x. That figure is the owner's; this file does not define it further.
-- **Bulk work.** Bulk work goes to DeepSeek V4.1 Flash through OpenCode. The only DeepSeek V4.1 Flash ID that `opencode models` lists is the free `opencode/deepseek-v4.1-flash-free`, which is also OpenCode's configured default. No OpenCode Go model ID is listed, so the paid OpenCode Go form could not be verified. Do not switch to a paid OpenCode Go or DeepSeek provider, or any other paid model, without the owner's approval.
+- **Bulk work.** Bulk work goes to DeepSeek V4.1 Flash through OpenCode Go. `opencode-go/deepseek-v4.1-flash` is paid; the owner approved it for bulk work on 2026-12-12. Select it explicitly with `--model` on each run. OpenCode's configured default stays the free `opencode/deepseek-v4.1-flash-free`; do not change the default to a paid model. The paid first-party DeepSeek provider and other paid models still need the owner's approval.
 - **GPT.** Use GPT 6.3 Astra or 6.2 Sol through Codex, chosen with `codex -m gpt-6.3-astra` or `codex -m gpt-6.2-sol`. Do not change Codex's configured default model from this file.
-- **Gemini.** Use only the model the owner calls "Hydrogen" on the Gemini Student plan. Its model ID is unverified; confirm it before writing it anywhere.
+- **Gemini.** Use only the model the owner calls "Hydrogen" on the Gemini Student plan, recorded above as the unverified `gemini-4-hydrogen`. Confirm the ID and that the account can use Hydrogen before routing work to it.
 - Check a model ID against the installed CLI (`claude --help`, `opencode models`, `codex debug models`) before putting it in a script or config. Do not invent IDs.
 - Do not add prices or rankings here.
 
