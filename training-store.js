@@ -187,18 +187,19 @@ export function saveResult(area, { id, before, after, today, outcome, credit = n
       replayed: false, ambiguous: false, ...extra,
     });
     if (!stored || typeof stored !== "object" || !stored.schedule) return reply("removed");
-    if (fingerprint !== null && analysisFingerprint(stored) !== fingerprint) return reply("revised");
-    if (!sameSchedule(stored.schedule, before)) {
-      const plan = stored.practiceWrite;
-      if (!(plan?.token === token && sameSchedule(stored.schedule, after))) {
-        return reply(sameSchedule(stored.schedule, after) ? "duplicate" : "stale");
-      }
-      // This result's card write landed earlier. Its credit, if any, is never added a second time.
-      if (!plan.writesProgress) return reply("saved", { replayed: true });
+    // A re-review preserves the saved schedule and write mark. Confirm that write before
+    // checking whether the current analysis would allow a new result.
+    const prior = stored.practiceWrite;
+    if (token && prior?.token === token && sameSchedule(stored.schedule, after)) {
+      if (!prior.writesProgress) return reply("saved", { replayed: true });
       if (canWriteProgress(progress) && progress.progress.receipts.includes(token)) {
-        return reply("saved", { replayed: true, award: plan.award ?? null, rating: plan.rating ?? null });
+        return reply("saved", { replayed: true, award: prior.award ?? null, rating: prior.rating ?? null });
       }
       return reply("saved", { ambiguous: true });
+    }
+    if (fingerprint !== null && analysisFingerprint(stored) !== fingerprint) return reply("revised");
+    if (!sameSchedule(stored.schedule, before)) {
+      return reply(sameSchedule(stored.schedule, after) ? "duplicate" : "stale");
     }
     const reviewedToday = Object.entries(all).filter(([name, value]) => name.startsWith(PUZZLE_PREFIX)
       && value?.schedule?.lastReviewed === today).length;

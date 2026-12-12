@@ -462,6 +462,25 @@ test("an out-of-range saved limit falls back to the default limit", async () => 
   }
 });
 
+test("a re-review preserves a confirmed retry's award without crediting a stale attempt", async () => {
+  const area = new MemoryArea(legacyStore());
+  const key = "training:card:g1:5";
+  const judged = area.data[key];
+  const args = { ...resultFor(judged, OUTCOMES.pass, { kind: "fork" }), puzzleRating: 1200 };
+  const original = await saveResult(area, args);
+  const revised = { ...judged, best: { uci: "a1b1", pv: ["a1b1"] } };
+  await saveReview(area, { game: gameRecord("g1", 2), puzzles: [revised] });
+  const snapshot = structuredClone(area.data);
+  const retry = await saveResult(area, args);
+  assert.deepEqual([retry.status, retry.replayed, retry.award, retry.rating], ["saved", true, original.award, original.rating]);
+  assert.deepEqual(retry.card.best, revised.best);
+  for (const change of [{ token: "other" }, { after: args.before }]) {
+    const stale = await saveResult(area, { ...args, ...change });
+    assert.deepEqual([stale.status, stale.award, stale.rating], ["revised", null, null]);
+  }
+  assert.deepEqual(area.data, snapshot);
+});
+
 test("a re-review that changed the analysis since judging stops the save; other metadata changes don't", async () => {
   const area = new MemoryArea(legacyStore());
   const judged = structuredClone(area.data["training:card:g1:5"]);

@@ -734,7 +734,8 @@ function persist(result, args) {
     adoptSettings({ dailyCap: saved.cap });
     if (saved.status === "saved") {
       result.saved = true;
-      // A replayed save returns the award it already added, for display only.
+      // Keep the latest analysis for future practice, and the original award for the recap.
+      if (saved.replayed) state.data.puzzles.set(result.id, saved.card);
       result.award = saved.award;
       result.rating = saved.rating;
       if (saved.ambiguous) {

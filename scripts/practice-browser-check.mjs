@@ -366,24 +366,54 @@ check("minors 4 and 7: after Try again the recap shows the award, and focus land
   }
 });
 
-check("retrying a revised card announces why the result did not count", () => {
-  load({ ...base, ...cards(fork), "practice:progress": progress });
-  failNextCardWrite();
-  keys(FORK_KEYS);
-  ab("wait", "#saveRetryBtn");
-  press("nextBtn");
-  evaluate(`const key = "training:card:${fork.id}";
-    const revised = JSON.parse(localStorage.getItem(key));
-    revised.best.uci = "b2b4";
-    localStorage.setItem(key, JSON.stringify(revised));`);
-  press("saveRetryBtn");
-  ab("wait", "--fn", 'document.activeElement.id === "sessionDoneTitle"');
-  assert.equal(errorShown(), false);
-  assert.deepEqual(stored("practice:progress"), progress);
-  assert.deepEqual(stored(`training:card:${fork.id}`).schedule, fork.schedule);
-  assert.doesNotMatch(text("practiceStatus"), /Progress saved|XP/);
-  assert.match(text("practiceStatus"), /changed this puzzle/);
-});
+for (const failure of ["rejected card", "lost reply", "split write"]) {
+  check(`retry after a re-review reports the original result accurately: ${failure}`, () => {
+    load({ ...base, ...cards(fork), "practice:progress": progress });
+    if (failure === "rejected card") failNextCardWrite();
+    else failNextWrite("practice:progress", failure === "lost reply" ? "after" : "before");
+    keys(FORK_KEYS);
+    ab("wait", "#saveRetryBtn");
+    press("nextBtn");
+    ab("wait", "#sessionDoneTitle");
+    const beforeRetry = stored("practice:progress");
+    assert.equal(beforeRetry.solves, failure === "lost reply" ? 4 : 3);
+    // Re-review the original game, retaining any schedule and write mark that reached storage.
+    const review = {
+      game: base["training:game:chesscom:1"],
+      puzzles: [{ ...fork, best: { uci: "b2b4", san: "b4", pv: ["b2b4"] } }],
+    };
+    ab("eval", `import("./training-store.js").then(({ saveReview, webStorageArea }) =>
+      saveReview(webStorageArea(localStorage), ${JSON.stringify(review)}))`);
+    const revised = stored(`training:card:${fork.id}`);
+    assert.equal(revised.best.uci, "b2b4");
+    press("saveRetryBtn");
+    ab("wait", "--fn", 'document.activeElement.id === "sessionDoneTitle" && document.getElementById("practiceStatus").textContent');
+    assert.equal(errorShown(), false);
+    assert.deepEqual(stored(`training:card:${fork.id}`), revised);
+    if (failure === "rejected card") {
+      assert.deepEqual(stored("practice:progress"), progress);
+      assert.deepEqual(revised.schedule, fork.schedule);
+      assert.doesNotMatch(text("practiceStatus"), /Progress saved|XP/);
+      assert.match(text("practiceStatus"), /changed this puzzle/);
+      assert.equal(visible("recapStats"), false);
+      return;
+    }
+    const saved = stored("practice:progress");
+    if (failure === "lost reply") assert.deepEqual(saved, beforeRetry);
+    assert.deepEqual([saved.solves, saved.finds.fork, saved.rated, saved.rating, saved.rev], [4, 1, 1, 1216, 1]);
+    assert.deepEqual(saved.receipts, [revised.practiceWrite.token]);
+    assert.equal(revised.practiceWrite.award.xp, 11);
+    assert.deepEqual(revised.practiceWrite.rating, { before: 1200, after: 1216 });
+    assert.equal(revised.schedule.step, 2);
+    assert.equal(text("practiceStatus"), "Progress saved. +11 XP.");
+    assert.doesNotMatch(text("practiceNotice"), /wasn't counted/);
+    assert.match(text("recapStats"), /1 reviewed · 1 first try · \+11 XP/);
+    assert.match(text("recapNotes"), /Practice rating 1216 \(\+16 this session\)\./);
+    assert.match(text("recapNotes"), /New find: Fork\./);
+    assert.equal(visible("recapMoment"), true);
+    assert.equal(text("recapMove"), "Ne7+");
+  });
+}
 
 check("mixed retry announces only confirmed credit and explains removed and superseded results", () => {
   load({ ...base, ...cards(fork, forkB, forkC), "practice:progress": progress });
