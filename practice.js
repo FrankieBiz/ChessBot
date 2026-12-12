@@ -249,6 +249,13 @@ function checkIcon() {
   return svg;
 }
 
+// Keep the card's original eligibility while its result is on screen.
+function earlyThemePuzzle() {
+  if (state.mode !== "theme" || !state.puzzle) return false;
+  const schedule = state.results.get(state.puzzle.id)?.before ?? state.puzzle.schedule;
+  return !isDue({ schedule }, today);
+}
+
 /** Today's ring, level, five practice days and the XP rule. `award` picks the one accent motion for a new solve. */
 function renderScoresheet({ award = null } = {}) {
   const cap = dailyCap();
@@ -279,11 +286,13 @@ function renderScoresheet({ award = null } = {}) {
   dom.scoresheet.classList.toggle("hidden", !state.detailsOpen || status === "loading");
   dom.levelText.textContent = info ? `Level ${info.level}` : "Progress";
   dom.levelNext.textContent = info ? `${info.toNext} XP to level ${info.next}` : "";
-  dom.ruleText.textContent = atLimit ? "Extra practice · Daily limit reached." : "Solve a due puzzle first try for 10 XP.";
+  const early = earlyThemePuzzle();
+  dom.ruleText.textContent = atLimit ? "Extra practice · Daily limit reached."
+    : early ? "Extra practice · This puzzle isn't due." : "Solve a due puzzle first try for 10 XP.";
   dom.ruleText.classList.toggle("hidden", !known || !canSave());
 
   // Momentum and the practice rating: labelled practice features, separate from the five-day scoresheet.
-  dom.momentumText.classList.toggle("hidden", !known);
+  dom.momentumText.classList.toggle("hidden", !known || early || (state.mode === "theme" && atLimit));
   dom.ratingText.classList.toggle("hidden", !known || !progress.rated);
   if (known) {
     const momentum = momentumOn(progress, today);
@@ -413,7 +422,7 @@ function updateDay() {
 }
 
 async function startSession({ filter = null, label = "" } = {}) {
-  if (!filter && state.dailyRefreshNeeded && !(await refreshDaily())) return;
+  if (state.dailyRefreshNeeded && !(await refreshDaily())) return;
   stopLine();
   updateDay();
   state.deferred = 0;
@@ -495,7 +504,7 @@ function loadCurrentPuzzle() {
 
   const { firstPass, index } = state.queue;
   dom.sessionCounter.textContent = isRepeat(state.queue) ? "One more try" : `Puzzle ${index + 1} of ${firstPass}`;
-  const extra = state.mode === "theme" && (!isDue(puzzle, today) || todayRing(playable(), { today, cap: dailyCap() }).reviewed >= dailyCap());
+  const extra = state.mode === "theme" && (earlyThemePuzzle() || todayRing(playable(), { today, cap: dailyCap() }).reviewed >= dailyCap());
   dom.sessionBadge.textContent = state.mode === "theme"
     ? `${extra ? "Extra practice" : "Practice"} · ${state.themeLabel}`
     : "Daily review";
@@ -1217,7 +1226,7 @@ dom.showLineBtn.addEventListener("click", () => {
 });
 
 dom.nextBtn.addEventListener("click", async () => {
-  if (state.mode === "daily" && state.dailyRefreshNeeded && !(await refreshDaily())) return;
+  if (state.dailyRefreshNeeded && !(await refreshDaily())) return;
   // Nothing reloads at a new local day: this set finishes with its repeats and recap, saves in flight finish and
   // failed ones keep their Try again. loadCurrentPuzzle dates the next attempt and applies the saved limit.
   const wasLast = isLastPuzzle();
@@ -1284,7 +1293,15 @@ function reportSection(title, ...children) {
   return section;
 }
 
-function renderReport() {
+async function renderReport() {
+  if (state.dailyRefreshNeeded) {
+    dom.reportBody.replaceChildren(element("p", "report-empty", "Loading weaknesses…"));
+    if (!(await refreshDaily())) {
+      dom.reportBody.replaceChildren(element("p", "report-empty", "Reopen Weaknesses to try again."));
+      return;
+    }
+    renderScoresheet();
+  }
   try {
     const report = weaknessReport([...state.data.games.values()]);
     if (!report.ready) {

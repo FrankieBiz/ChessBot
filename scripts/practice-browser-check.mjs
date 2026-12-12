@@ -187,9 +187,11 @@ check("re-review major 2: a limit lowered mid-set leaves the next card's schedul
 
 const forkC = { ...fork, id: "chesscom:1:23", createdAt: "2026-12-03", phase: "endgame" };
 function practicePhase(phase) {
-  ab("click", "#tabReportBtn");
+  if (!visible("panelReport")) ab("click", "#tabReportBtn");
+  ab("wait", "#reportBody .report-row button");
   evaluate(`[...document.querySelectorAll("#reportBody .report-row")]
     .find((row) => row.textContent.startsWith("${phase}")).querySelector("button").click();`);
+  ab("wait", "#hintBtn");
   ab("focus", "#board");
 }
 
@@ -209,7 +211,7 @@ function solveEndgameInAnotherTab({ lowerLimit }) {
   } finally {
     ab("tab", "close");
   }
-  ab("wait", "--fn", 'document.getElementById("dailyCapInput").value === "2"');
+  if (lowerLimit) ab("wait", "--fn", 'document.getElementById("dailyCapInput").value === "2"');
 }
 
 function expectRecapWithoutReviewing(card) {
@@ -244,6 +246,35 @@ for (const dailyCap of [20, 2]) {
     assert.equal(text("sessionBadge"), "Extra practice · Opening");
   });
 }
+
+check("direct Weaknesses practice refreshes another tab's credit before offering XP", () => {
+  const b = { ...forkB, phase: "opening" };
+  const schedules = () => [fork, b, forkC].map((card) => stored(`training:card:${card.id}`).schedule);
+  // B is due but the limit is full. C has already earned credit even with a slot left.
+  for (const [dailyCap, phase] of [[2, "Opening"], [3, "Endgame"]]) {
+    load({ ...base, ...fiveGames, ...cards(fork, b, forkC), "practice:settings": { dailyCap }, "practice:progress": progress });
+    keys(FORK_KEYS);
+    ab("wait", "--text", "New find");
+    // Also cover credit arriving while Weaknesses is already open.
+    if (dailyCap === 3) ab("click", "#tabReportBtn");
+    solveEndgameInAnotherTab({ lowerLimit: false });
+    const before = schedules();
+    const credited = stored("practice:progress");
+    assert.deepEqual([credited.rating, credited.finds.fork, credited.receipts.length], [1231, 2, 2]);
+    practicePhase(phase); // Skip Next in the first tab.
+    assert.deepEqual({
+      badge: text("sessionBadge"), ring: text("ringText"), due: text("dueCount"),
+      rating: text("ratingText").split(".")[0], cap: evaluate('return document.getElementById("dailyCapInput").valueAsNumber;'),
+    }, {
+      badge: `Extra practice · ${phase}`, ring: dailyCap === 2 ? "2 reviewed · 1 still due" : "2 of 3 reviewed",
+      due: "1", rating: "Practice rating 1231", cap: dailyCap,
+    });
+    assert.doesNotMatch(evaluate('return document.getElementById("panelSession").innerText;'), /10 XP|XP a solve|New find/);
+    if (dailyCap === 2) assert.match(text("ruleText"), /Daily limit reached/);
+    assert.deepEqual(schedules(), before);
+    assert.deepEqual(stored("practice:progress"), credited);
+  }
+});
 
 check("a cross-tab limit change preserves the local pending review and its repeat", () => {
   load({ ...base, ...fiveGames, ...cards(fork, forkB, forkC), "practice:progress": progress });
