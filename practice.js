@@ -17,7 +17,7 @@ import {
 import {
   MAX_DAILY_CAP, PROGRESS_KEY, ROW_DAYS, analysisFingerprint, attemptStep, collection, dailyCapFrom, dayMarks, evidenceLine,
   findsLabel, levelInfo, masteryFor, momentumOn, multiplierFor, newAttempt, puzzleRatingFor, qualifies, readProgress,
-  recap, todayRing, verifiedFind, xpOf,
+  recap, sessionRating, todayRing, verifiedFind, xpOf,
 } from "./progress.js";
 import { EASY_FIND_CHANCE, PHASES, reportFilter, weaknessReport } from "./weakness.js";
 import { TrainingVersionError, loadTraining, saveResult, saveSettings, webStorageArea } from "./training-store.js";
@@ -122,8 +122,8 @@ const state = {
   inflight: new Map(),
   failedSaves: new Map(),
   saving: new Set(),
-  // Set when a result was recorded on a new local day: the next boundary rebuilds the queue for that day.
-  needsNewDay: false,
+  // First-pass cards left out of this set because the saved daily limit was reached part-way through.
+  deferred: 0,
   detailsOpen: true,
   unloadable: new Set(),
   lineTimer: null,
@@ -378,7 +378,7 @@ function startSession({ filter = null, label = "" } = {}) {
   stopLine();
   // A new local day starts here, before the queue is built for it.
   if (dayChanged()) today = localDate();
-  state.needsNewDay = false;
+  state.deferred = 0;
   state.mode = filter ? "theme" : "daily";
   state.themeLabel = label;
   state.queue = startQueue(buildSession(offerable(), { today, cap: dailyCap(), filter }));
@@ -394,12 +394,23 @@ function isLastPuzzle() {
   return currentId(advanceQueue(state.queue, state.attempt.outcome ?? OUTCOMES.unverified)) === null;
 }
 
+/**
+ * Before a first-pass daily card loads, check it against the saved daily limit and today's reviews (a new local
+ * day starts a fresh count). When the limit is already reached, the rest of the first pass waits for another day:
+ * this set keeps its results and repeats, and extra practice stays available from Weaknesses.
+ */
+function reconcileWithLimit() {
+  const { queue } = state;
+  if (state.mode !== "daily" || isRepeat(queue) || !currentId(queue)) return;
+  if (todayRing(playable(), { today, cap: dailyCap() }).reviewed < dailyCap()) return;
+  state.deferred += queue.firstPass - queue.index;
+  state.queue = { ...queue, ids: [...queue.ids.slice(0, queue.index), ...queue.ids.slice(queue.firstPass)], firstPass: queue.index };
+}
+
 function loadCurrentPuzzle() {
-  // A fresh attempt never starts on yesterday's queue: rebuild it for the new day instead.
-  if ((dayChanged() || state.needsNewDay) && state.mode === "daily") {
-    startSession();
-    return;
-  }
+  // A fresh attempt is dated on the day it starts; the set already under way keeps its results and repeats.
+  if (dayChanged()) today = localDate();
+  reconcileWithLimit();
   stopLine();
   cancelMotion();
   state.epoch++;
@@ -634,11 +645,8 @@ function markRecovered(id) {
  */
 function recordOutcome(outcome, { credit = null, san = null, uci = null, tactic = null } = {}) {
   if (isRepeat(state.queue)) return;
-  // A result entered after midnight belongs to the new day; the queue is rebuilt at the next boundary.
-  if (dayChanged()) {
-    today = localDate();
-    state.needsNewDay = true;
-  }
+  // A result entered after midnight belongs to the new day.
+  if (dayChanged()) today = localDate();
   const puzzle = state.puzzle;
   const before = puzzle.schedule;
   const updated = applyResult(puzzle, outcome, today);
@@ -678,8 +686,13 @@ function persist(result, args) {
     }
     if (saved.status === "saved") {
       result.saved = true;
+      // A replayed save returns the award it already added, for display only.
       result.award = saved.award;
       result.rating = saved.rating;
+      if (saved.ambiguous) {
+        result.ambiguous = true;
+        showNotice("This result is saved, but its XP couldn't be confirmed, so none was added.");
+      }
     } else {
       // Another tab saved this result first, a re-review changed or removed the puzzle, or its schedule moved on:
       // keep what storage holds and leave this result out of the recap.
@@ -733,12 +746,24 @@ function updateSaveError() {
 
 dom.saveRetryBtn.addEventListener("click", () => {
   const failed = [...state.failedSaves.values()];
+  // Remember focus before the button is disabled, which would drop it to the page.
+  const hadFocus = document.activeElement === dom.saveRetryBtn;
   // saveResult re-reads the card first, so a write that did land is never applied twice. Each failure stays
   // listed until its own retry resolves.
-  for (const { result, args } of failed) persist(result, args);
+  const retries = failed.map(({ result, args }) => persist(result, args));
   dom.saveRetryBtn.disabled = true;
-  Promise.allSettled([...state.saving]).then(() => {
+  Promise.allSettled(retries).then(() => {
     dom.saveRetryBtn.disabled = false;
+    if (state.failedSaves.size) {
+      if (hadFocus) dom.saveRetryBtn.focus();
+      return;
+    }
+    const awards = failed.map(({ result }) => result.award).filter(Boolean);
+    const xp = awards.reduce((sum, award) => sum + award.xp, 0);
+    announce(xp ? `Progress saved. +${xp} XP.` : "Progress saved.");
+    if (!hadFocus && document.activeElement !== document.body) return;
+    const target = [dom.doneTitle, dom.nextBtn].find((node) => !node.closest(".hidden"));
+    (target ?? dom.board).focus();
   });
 });
 
@@ -897,13 +922,16 @@ function renderSummary() {
     if (summary.bonus) notes.push(`Includes ${summary.bonus} momentum XP.`);
     if (summary.levelReached) notes.push(`Level ${summary.levelReached} reached.`);
     // The practice rating sits outside the XP totals.
-    const rated = [...state.results.values()].filter((result) => result.saved && !result.dropped && result.rating);
-    if (rated.length) notes.push(`${ratingChange({ before: rated[0].rating.before, after: rated.at(-1).rating.after })}.`);
+    const rating = sessionRating([...state.results.values()], state.progress.progress?.rating);
+    if (rating && Number.isFinite(rating.current)) {
+      notes.push(`Practice rating ${rating.current} (${rating.change >= 0 ? "+" : ""}${rating.change} this session).`);
+    }
     for (const kind of summary.newFinds) notes.push(`New find: ${TACTIC_LABEL[kind]}.`);
     const allTomorrow = summary.reviewed > 0 && summary.firstTry === 0
       && [...state.results.values()].every((result) => result.puzzle.schedule.due === addDays(today, 1));
     if (allTomorrow) notes.push("They'll return tomorrow.");
     if (summary.unsaved) notes.push(`${plural(summary.unsaved, "result")} couldn't be saved.`);
+    if (state.deferred) notes.push(`${plural(state.deferred, "puzzle")} left for another day: the daily limit was lowered.`);
     if (summary.unverified) notes.push(`${summary.unverified} couldn't be checked and keep their schedule.`);
     if (state.mode === "daily") {
       if (more > 0) text = `${plural(more, "more puzzle")} ${more === 1 ? "is" : "are"} due.`;
@@ -1005,7 +1033,8 @@ function renderCollection({ focusKind = null } = {}) {
     const bar = element("span", "mastery-bar");
     bar.setAttribute("aria-hidden", "true");
     const fill = element("span", "mastery-fill");
-    fill.style.setProperty("--fill", String(mastery.fraction));
+    // Eleven fixed widths in CSS, from 0 to 10 tenths: no style attribute.
+    fill.dataset.fill = String(Math.round(mastery.fraction * 10));
     bar.append(fill);
     const marks = element("span", "mastery-text", mastery.next === null
       ? `All ${mastery.total} marks`
@@ -1123,17 +1152,12 @@ dom.showLineBtn.addEventListener("click", () => {
 });
 
 dom.nextBtn.addEventListener("click", () => {
-  // A new local day starts a fresh set rather than finishing yesterday's queue. Nothing reloads, so saves still
-  // in flight finish and failed ones keep their Try again.
-  if ((dayChanged() || state.needsNewDay) && state.mode === "daily") {
-    startSession();
-    dom.board.focus();
-    return;
-  }
+  // Nothing reloads at a new local day: this set finishes with its repeats and recap, saves in flight finish and
+  // failed ones keep their Try again. loadCurrentPuzzle dates the next attempt and applies the saved limit.
   const wasLast = isLastPuzzle();
   state.queue = advanceQueue(state.queue, state.attempt.outcome ?? OUTCOMES.unverified);
   loadCurrentPuzzle();
-  if (!wasLast) dom.board.focus();
+  if (!wasLast && state.puzzle) dom.board.focus();
 });
 
 dom.backToDailyBtn.addEventListener("click", () => {
@@ -1267,6 +1291,26 @@ async function applySavedBoardTheme() {
   }
 }
 
+/** A daily limit saved in another tab applies here from the next puzzle on. */
+function adoptSettings(settings) {
+  const cap = dailyCapFrom(settings);
+  if (cap === dailyCap()) return;
+  state.data.settings = { ...state.data.settings, dailyCap: cap };
+  dom.capInput.value = String(cap);
+  renderScoresheet();
+}
+extension?.storage?.onChanged?.addListener((changes, areaName) => {
+  if (areaName === "local" && changes["practice:settings"]) adoptSettings(changes["practice:settings"].newValue);
+});
+globalThis.addEventListener?.("storage", (event) => {
+  if (event.key !== "practice:settings") return;
+  try {
+    adoptSettings(JSON.parse(event.newValue));
+  } catch {
+    // Unreadable settings keep the current limit.
+  }
+});
+
 async function loadAndStart() {
   state.loadFailed = false;
   try {
@@ -1289,7 +1333,14 @@ async function init() {
   else {
     document.addEventListener("visibilitychange", () => {
       // Only between puzzles, so a puzzle in progress is never lost; the page is never reloaded.
-      if (document.visibilityState === "visible" && dayChanged() && !state.puzzle && state.mode === "daily") startSession();
+      if (document.visibilityState !== "visible" || !dayChanged() || state.puzzle || state.mode !== "daily") return;
+      // A recap on screen stays, redrawn for the new day; an empty home starts the new day's set.
+      if (state.results.size) {
+        today = localDate();
+        renderSummary();
+      } else {
+        startSession();
+      }
     });
   }
   await loadAndStart();

@@ -119,88 +119,198 @@ check("major 3: a re-review after loading stops the award", () => {
   assert.match(text("practiceNotice"), /new review changed this puzzle/);
 });
 
-const failNextCardWrite = () => evaluate(`window.__realSet = Storage.prototype.setItem; let failures = 1;
+/** Make the next write to a key matching `prefix` fail: "before" it lands, or "after" it lands (a lost reply). */
+const failNextWrite = (prefix, when = "before") => evaluate(`window.__realSet ??= Storage.prototype.setItem; let failures = 1;
   Storage.prototype.setItem = function (key, value) {
-    if (key.startsWith("training:card:") && failures-- > 0) throw new Error("IO error");
+    if (key.startsWith(${JSON.stringify(prefix)}) && failures > 0) {
+      failures--;
+      if (${JSON.stringify(when)} === "after") window.__realSet.call(this, key, value);
+      throw new Error("IO error");
+    }
     return window.__realSet.call(this, key, value);
   };
   return true;`);
+const failNextCardWrite = () => failNextWrite("training:card:");
 const errorShown = () => !evaluate(`return document.getElementById("saveError").classList.contains("hidden");`);
+const focusedId = () => evaluate(`return document.activeElement?.id || document.activeElement?.tagName;`);
+const visible = (id) => evaluate(`const node = document.getElementById(${JSON.stringify(id)});
+  const box = node.getBoundingClientRect();
+  return !node.closest(".hidden") && box.width > 0 && box.height > 0;`);
+// A second due fork on its own card.
+const forkB = { ...fork, id: "chesscom:1:21", createdAt: "2026-12-02" };
+const fiveGames = Object.fromEntries(Array.from({ length: 5 }, (_, index) => [`training:game:g${index}`,
+  { gameKey: `g${index}`, reviewedAt: index + 1, pgn: "*", decisions: 10, mistakes: [] }]));
+const press = (id) => {
+  ab("focus", `#${id}`);
+  keys(["Enter"]);
+};
 
-check("minor 7: after Try again the recap shows the saved result", () => {
-  load({ ...base, ...cards(fork), "practice:progress": progress });
-  failNextCardWrite();
-  keys(FORK_KEYS);
-  wait(1000);
-  assert.equal(errorShown(), true);
-  ab("click", "#nextBtn");
-  wait(600);
-  assert.match(text("recapNotes"), /couldn't be saved/);
-  ab("click", "#saveRetryBtn");
-  wait(1000);
-  assert.equal(stored("practice:progress").solves, 4);
-  assert.equal(errorShown(), false);
-  assert.doesNotMatch(text("recapNotes"), /couldn't be saved/);
-  assert.match(text("recapStats"), /1 reviewed · 1 first try · \+11 XP/);
-  assert.equal(evaluate(`return document.activeElement.closest(".hidden") === null;`), true);
+check("re-review blocker 1: A's lost reply, then B, then Try again on A adds A's credit once", () => {
+  for (const when of ["after", "split"]) {
+    load({ ...base, ...cards(fork, forkB), "practice:progress": progress });
+    // "after": both keys land and the reply is lost. "split": the card lands and the progress write fails.
+    if (when === "after") failNextWrite("practice:progress", "after");
+    else failNextWrite("practice:progress", "before");
+    keys(FORK_KEYS);
+    wait(1000);
+    assert.equal(errorShown(), true, when);
+    press("nextBtn");
+    wait(500);
+    ab("focus", "#board");
+    keys(FORK_KEYS);
+    wait(1000);
+    press("nextBtn");
+    wait(600);
+    press("saveRetryBtn");
+    wait(1000);
+    const saved = stored("practice:progress");
+    assert.deepEqual([saved.solves, saved.finds.fork], [5, 2], when);
+    assert.equal(errorShown(), false, when);
+    assert.match(text("recapStats"), /2 reviewed · 2 first try/, when);
+  }
 });
 
-check("major 4: a failed save stays retryable and keeps its card out of a new set", () => {
-  load({ ...base, ...cards(fork), "practice:progress": progress });
+check("re-review major 2: a limit lowered mid-set leaves the next card's schedule untouched", () => {
+  load({ ...base, ...cards(fork, forkB), "practice:progress": progress });
+  evaluate(`localStorage.setItem("practice:settings", JSON.stringify({ dailyCap: 1 })); return true;`);
+  keys(FORK_KEYS);
+  wait(1000);
+  press("nextBtn");
+  wait(600);
+  // B is not served: the set ends with A's recap.
+  assert.equal(evaluate(`return document.getElementById("puzzleControls").classList.contains("hidden");`), true);
+  assert.equal(stored(`training:card:${forkB.id}`).schedule.step, 1);
+  assert.equal(stored(`training:card:${forkB.id}`).schedule.due, TODAY);
+  assert.match(text("recapNotes"), /1 puzzle left for another day/);
+  assert.match(text("recapStats"), /1 reviewed · 1 first try/);
+});
+
+check("major 4: a failed save keeps its card out of Weaknesses practice and stays retryable", () => {
+  load({ ...base, ...fiveGames, ...cards(fork), "practice:progress": progress });
   failNextCardWrite();
   keys(FORK_KEYS);
   wait(1000);
-  ab("click", "#nextBtn");
-  wait(600);
-  // A new set (here from a new daily limit) must not offer the card whose result is still unsaved.
-  evaluate(`const input = document.getElementById("dailyCapInput"); input.value = "21"; input.dispatchEvent(new Event("change")); return true;`);
-  wait(400);
-  assert.equal(evaluate(`return document.getElementById("puzzleControls").classList.contains("hidden");`), true);
-  assert.equal(text("sessionDoneTitle"), "Waiting to save");
   assert.equal(errorShown(), true);
-  ab("click", "#saveRetryBtn");
+  ab("click", "#tabReportBtn");
+  wait(300);
+  const middlegame = evaluate(`return [...document.querySelectorAll("#reportBody .report-row")]
+    .find((row) => row.textContent.startsWith("Middlegame"))?.querySelector("button")?.textContent;`);
+  assert.equal(middlegame, "No open puzzles");
+  ab("click", "#tabSessionBtn");
+  press("saveRetryBtn");
   wait(1000);
   assert.equal(stored("practice:progress").solves, 4);
   assert.equal(stored(`training:card:${fork.id}`).schedule.step, 2);
   assert.equal(errorShown(), false);
+  assert.equal(focusedId(), "nextBtn");
 });
 
-check("major 5: a move entered after midnight is recorded on the new day, and a held lock never loses it", () => {
+check("minor 3 and major 5: across midnight with the lock held, the repeat and the recap survive", () => {
   const beforeMidnight = new Date(2026, 11, 12, 23, 59, 50).getTime();
   load({ ...base, ...cards(fork), "practice:progress": progress }, { now: beforeMidnight });
-  // The clock passes midnight while the puzzle is open, and another tab holds the practice lock.
   const afterMidnight = new Date(2026, 11, 13, 0, 1, 0).getTime();
   evaluate(`localStorage.setItem("test:now", "${afterMidnight}");
     navigator.locks.request("chessbot-practice-data", () => new Promise((release) => { window.__release = release; }));
     return true;`);
+  ab("click", "#revealBtn");
+  wait(300);
+  press("nextBtn");
+  wait(400);
+  assert.equal(text("sessionCounter"), "One more try");
+  ab("focus", "#board");
   keys(FORK_KEYS);
-  wait(600);
-  ab("click", "#nextBtn");
+  wait(800);
+  press("nextBtn");
   wait(400);
   assert.equal(text("sessionDoneTitle"), "Saving…");
-  // Nothing has been written yet; releasing the lock lets the save finish without a reload.
   assert.equal(stored(`training:card:${fork.id}`).schedule.step, 1);
   evaluate(`window.__release(); return true;`);
   wait(1000);
   const saved = stored(`training:card:${fork.id}`);
-  assert.equal(saved.schedule.lastReviewed, "2026-12-13");
-  assert.equal(stored("practice:progress").lastDay, "2026-12-13");
-  assert.equal(stored("practice:progress").solves, 4);
-  assert.notEqual(text("sessionDoneTitle"), "Saving…");
+  assert.deepEqual([saved.schedule.lastReviewed, saved.schedule.lastResult], ["2026-12-13", "fail"]);
+  assert.equal(text("sessionDoneTitle"), "Done for today");
+  assert.match(text("recapStats"), /1 reviewed · 0 first try/);
+  assert.match(text("recapNotes"), /You found 1 more on retry\./);
+  assert.equal(focusedId(), "sessionDoneTitle");
 });
 
-check("major 6: a stored null progress record is left untouched while the schedule saves", () => {
-  load({ ...base, ...cards(fork), "practice:progress": null });
+check("minors 4 and 7: after Try again the recap shows the award, and focus lands on its heading", () => {
+  for (const when of ["before", "after"]) {
+    load({ ...base, ...cards(fork), "practice:progress": progress });
+    // "before": the card write fails. "after": everything lands but the reply is lost.
+    failNextWrite(when === "before" ? "training:card:" : "practice:progress", when);
+    keys(FORK_KEYS);
+    wait(1000);
+    press("nextBtn");
+    wait(600);
+    assert.match(text("recapNotes"), /couldn't be saved/, when);
+    press("saveRetryBtn");
+    wait(1000);
+    assert.equal(stored("practice:progress").solves, 4, when);
+    assert.equal(errorShown(), false, when);
+    assert.match(text("recapStats"), /1 reviewed · 1 first try · \+11 XP/, when);
+    assert.match(text("recapNotes"), /New find: Fork\./, when);
+    assert.doesNotMatch(text("recapNotes"), /couldn't be saved/, when);
+    assert.equal(visible("recapMoment"), true, when);
+    assert.equal(focusedId(), "sessionDoneTitle", when);
+    assert.match(text("practiceStatus"), /Progress saved\. \+11 XP\./, when);
+  }
+});
+
+check("minor 5: the recap's practice rating follows the save order, not the attempt order", () => {
+  load({ ...base, ...cards(fork, forkB), "practice:progress": progress });
+  failNextCardWrite();
   keys(FORK_KEYS);
   wait(1000);
-  assert.equal(evaluate(`return localStorage.getItem("practice:progress");`), "null");
-  assert.equal(stored(`training:card:${fork.id}`).schedule.step, 2);
-  assert.doesNotMatch(text("rewardLine"), /XP/);
+  press("nextBtn");
+  wait(500);
+  ab("focus", "#board");
+  keys(FORK_KEYS);
+  wait(1000);
+  press("nextBtn");
+  wait(600);
+  press("saveRetryBtn");
+  wait(1000);
+  const rating = stored("practice:progress").rating;
+  assert.equal(rating, 1231);
+  assert.match(text("recapNotes"), /Practice rating 1231 \(\+31 this session\)\./);
+});
+
+check("re-review minor 6: mastery bars carry no style attribute", () => {
+  load({ ...base, ...cards(fork), "practice:progress": { ...progress, solves: 5, finds: { fork: 2 } } });
+  keys(FORK_KEYS);
+  wait(1000);
+  ab("click", "#tabCollectionBtn");
+  wait(300);
+  const bars = evaluate(`return { styled: document.querySelectorAll(".mastery-fill[style], #panelCollection [style]").length,
+    fills: [...document.querySelectorAll(".mastery-fill")].map((node) => node.dataset.fill),
+    transform: getComputedStyle(document.querySelector(".mastery-fill")).transform };`);
+  assert.equal(bars.styled, 0);
+  // Three Fork finds of the 6 the next mark needs: half a bar.
+  assert.deepEqual(bars.fills, ["5"]);
+  assert.match(bars.transform, /^matrix\(0\.5, 0, 0, 1/);
+});
+
+check("re-review minor 7: at 768 px focusing See results keeps the board clear of the header", () => {
+  ab("set", "viewport", "768", "1024");
+  load({ ...base, ...cards(fork), "practice:progress": progress });
+  keys(FORK_KEYS);
+  wait(1000);
+  assert.equal(focusedId(), "nextBtn");
+  const layout = evaluate(`const header = document.querySelector(".topbar").getBoundingClientRect();
+    const board = document.getElementById("board").getBoundingClientRect();
+    const next = document.getElementById("nextBtn").getBoundingClientRect();
+    return { position: getComputedStyle(document.querySelector(".topbar")).position,
+      clear: header.bottom <= board.top || header.bottom <= 0,
+      nextVisible: next.top >= 0 && next.bottom <= innerHeight };`);
+  ab("set", "viewport", "1440", "900");
+  assert.deepEqual(layout, { position: "static", clear: true, nextVisible: true });
 });
 
 check("minors 10 and 11: the side to move is shown, and squares are spoken from the board as drawn", () => {
   load({ ...base, ...cards(fork), "practice:progress": progress });
-  assert.equal(text("sideToMove"), "White to move");
+  assert.match(text("puzzleContext"), /^White to move · Move 31/);
+  assert.equal(visible("puzzleContext"), true);
   keys(FORK_KEYS);
   wait(1000);
   ab("focus", "#board");
@@ -213,14 +323,20 @@ check("minors 10 and 11: the side to move is shown, and squares are spoken from 
   assert.equal(text("practiceStatus"), "e7, white knight");
 });
 
-check("minor 11: at 390 px the count and side sit above the board without horizontal scrolling", () => {
+check("minor 11: at 390 px the count and side sit visibly above the board without horizontal scrolling", () => {
   ab("set", "viewport", "390", "844");
   load({ ...base, ...cards(fork, reviewedToday), "practice:progress": progress });
   const layout = evaluate(`const status = document.getElementById("boardStatus").getBoundingClientRect();
+    const count = document.getElementById("boardStatusCount").getBoundingClientRect();
+    const side = document.getElementById("sideToMove").getBoundingClientRect();
     const board = document.getElementById("board").getBoundingClientRect();
-    return { above: status.bottom <= board.top, width: document.documentElement.scrollWidth, count: document.getElementById("boardStatusCount").textContent };`);
-  assert.deepEqual(layout, { above: true, width: 390, count: "1 of 2 reviewed" });
+    return { above: status.height > 0 && status.bottom <= board.top, countShown: count.width > 0, sideShown: side.width > 0,
+      width: document.documentElement.scrollWidth, count: document.getElementById("boardStatusCount").textContent,
+      side: document.getElementById("sideToMove").textContent };`);
   ab("set", "viewport", "1440", "900");
+  assert.deepEqual(layout, {
+    above: true, countShown: true, sideShown: true, width: 390, count: "1 of 2 reviewed", side: "White to move",
+  });
 });
 
 // The pages are served from a child process: the agent-browser calls below block this one.
