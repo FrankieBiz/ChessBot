@@ -203,9 +203,11 @@ export function findFor({ puzzle, uci, verdict, comparison = null }) {
 
 /**
  * The session recap from confirmed results only. `results` holds one entry per first-pass card:
- * { id, outcome, saved, award, recovered }. A card solved again on its repeat counts once as recovered.
+ * { id, outcome, saved, award, recovered, dropped }. A failed card solved later in the session counts once as recovered.
  */
 export function recap(results) {
+  // A result another tab saved first, or on a card a re-review removed, belongs to neither count.
+  results = results.filter((result) => !result.dropped);
   const saved = results.filter((result) => result.saved && result.outcome !== OUTCOMES.unverified);
   const reviewed = saved.length;
   const firstTry = saved.filter((result) => result.outcome === OUTCOMES.pass).length;

@@ -49,48 +49,106 @@
     </section>
 
     <aside class="inspector">
-      <nav class="sidebar-tabs practice-tabs" role="tablist">
-        <button id="tabSessionBtn" class="tab-btn active" type="button" role="tab" aria-selected="true">
+      <nav class="sidebar-tabs practice-tabs" role="tablist" aria-label="Practice">
+        <button id="tabSessionBtn" class="tab-btn active" type="button" role="tab" aria-selected="true" aria-controls="panelSession">
           Today <span id="dueCount" class="tab-count">0</span>
         </button>
-        <button id="tabReportBtn" class="tab-btn" type="button" role="tab" aria-selected="false">
+        <button id="tabReportBtn" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panelReport" tabindex="-1">
           Weaknesses
+        </button>
+        <button id="tabCollectionBtn" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panelCollection" tabindex="-1">
+          Collection
         </button>
       </nav>
 
-      <div id="panelSession" class="tab-panel">
+      <div id="panelSession" class="tab-panel" role="tabpanel" aria-labelledby="tabSessionBtn">
         <div class="inspector-scroll drill-panel">
+          <div id="ringRow" class="ring-row hidden">
+            <svg class="score-ring" viewBox="0 0 36 36" aria-hidden="true" focusable="false">
+              <circle class="ring-track" cx="18" cy="18" r="15" pathLength="100" />
+              <circle id="ringFill" class="ring-fill" cx="18" cy="18" r="15" pathLength="100" />
+            </svg>
+            <p class="ring-text"><span id="ringText"></span><span id="ringLevel" class="ring-level"></span></p>
+          </div>
+
           <div class="drill-top-row">
             <span id="sessionBadge" class="drill-badge">Daily review</span>
             <strong id="sessionCounter"></strong>
           </div>
           <p id="puzzleContext" class="puzzle-context"></p>
           <p id="puzzlePrompt" class="drill-prompt hidden"></p>
+          <p id="rewardLine" class="reward-line hidden"></p>
+          <div id="saveError" class="save-error hidden" role="alert">
+            <span>Couldn't save progress.</span>
+            <button id="saveRetryBtn" class="btn btn-secondary btn-sm" type="button">Try again</button>
+          </div>
+
+          <div id="promotionPicker" class="promotion-picker hidden" role="group" aria-labelledby="promotionLabel">
+            <span id="promotionLabel" class="promotion-label">Promote to</span>
+            <button class="btn btn-secondary" type="button" data-piece="q">Queen</button>
+            <button class="btn btn-secondary" type="button" data-piece="r">Rook</button>
+            <button class="btn btn-secondary" type="button" data-piece="b">Bishop</button>
+            <button class="btn btn-secondary" type="button" data-piece="n">Knight</button>
+            <button id="promotionCancelBtn" class="btn btn-secondary" type="button">Cancel</button>
+          </div>
 
           <div id="puzzleControls" class="drill-controls hidden">
+            <button id="nextBtn" class="btn btn-primary hidden" type="button">Next</button>
             <button id="hintBtn" class="btn btn-secondary" type="button">Hint</button>
             <button id="revealBtn" class="btn btn-secondary" type="button">Show Answer</button>
-            <button id="showLineBtn" class="btn btn-secondary hidden" type="button">Show line</button>
+            <button id="showLineBtn" class="btn btn-secondary hidden" type="button">Show best line</button>
             <a id="openGameLink" class="btn btn-secondary hidden" href="./review.html" target="_blank" rel="noopener">Open game</a>
-            <button id="nextBtn" class="btn btn-primary hidden" type="button">Next →</button>
           </div>
 
           <div id="sessionDone" class="drill-done hidden">
-            <h2 id="sessionDoneTitle">Done for today</h2>
+            <h2 id="sessionDoneTitle" tabindex="-1">Done for today</h2>
+            <p id="recapStats" class="recap-stats hidden"></p>
+            <p id="recapNotes" class="recap-notes hidden"></p>
             <p id="sessionDoneText"></p>
+            <div id="recapMoment" class="recap-moment hidden">
+              <span class="recap-moment-label">Your move</span>
+              <strong id="recapMove" class="recap-move"></strong>
+              <p id="recapSentence"></p>
+            </div>
             <div class="drill-done-actions">
+              <button id="backToDailyBtn" class="btn btn-primary hidden" type="button">Back to today's puzzles</button>
+              <button id="retryLoadBtn" class="btn btn-primary hidden" type="button">Retry</button>
               <a id="reviewGameLink" class="btn btn-secondary" href="./review.html">Review a game</a>
-              <button id="backToDailyBtn" class="btn btn-secondary hidden" type="button">Back to today's puzzles</button>
+              <button id="openCollectionBtn" class="btn btn-secondary hidden" type="button">Collection</button>
             </div>
           </div>
+
+          <section id="scoresheet" class="scoresheet hidden" aria-labelledby="levelText">
+            <div class="score-level">
+              <h2 id="levelText" class="level-text">Level 1</h2>
+              <span id="levelNext" class="level-next"></span>
+            </div>
+            <p id="ruleText" class="score-rule"></p>
+            <ol id="dayMarks" class="day-marks" aria-hidden="true"></ol>
+            <p id="daysText" class="days-text"></p>
+            <p id="progressNote" class="progress-note hidden"></p>
+          </section>
         </div>
       </div>
 
-      <div id="panelReport" class="tab-panel hidden">
+      <div id="panelReport" class="tab-panel hidden" role="tabpanel" aria-labelledby="tabReportBtn">
         <div id="reportBody" class="inspector-scroll report"></div>
+      </div>
+
+      <div id="panelCollection" class="tab-panel hidden" role="tabpanel" aria-labelledby="tabCollectionBtn">
+        <div class="inspector-scroll collection">
+          <h2 id="collectionTitle" class="collection-title" tabindex="-1">Loading collection…</h2>
+          <p id="collectionNote" class="collection-note"></p>
+          <ol id="collectionList" class="collection-list"></ol>
+          <div class="drill-done-actions">
+            <button id="backToPuzzleBtn" class="btn btn-secondary hidden" type="button">Back to puzzle</button>
+          </div>
+        </div>
       </div>
     </aside>
   </main>
+
+  <p id="practiceStatus" class="sr-only" role="status" aria-live="polite"></p>
 
   <script type="module" src="./practice.js"></script>
 </body>
