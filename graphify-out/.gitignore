@@ -1,0 +1,7 @@
+# Machine-local Graphify state. These hold absolute paths on the machine that built the graph.
+.graphify_python
+.graphify_root
+
+# Extraction caches and the per-run token log. Graphify rebuilds them on every run.
+cache/
+cost.json
