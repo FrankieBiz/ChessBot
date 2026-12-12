@@ -445,7 +445,8 @@ function loadCurrentPuzzle() {
     ? `${extra ? "Extra practice" : "Practice"} · ${state.themeLabel}`
     : "Daily review";
   const moveNumber = puzzle.fen.split(" ")[5];
-  dom.puzzleContext.textContent = `Move ${moveNumber} vs ${puzzle.opponent || "your opponent"} · ${puzzle.gameDate}`;
+  const side = game.turn() === "b" ? "Black" : "White";
+  dom.puzzleContext.textContent = `${side} to move · Move ${moveNumber} vs ${puzzle.opponent || "your opponent"} · ${puzzle.gameDate}`;
   setPrompt(drillPrompt({ playedSan: puzzle.gameMove.san, review: puzzleReview(puzzle) }));
   dom.controls.classList.remove("hidden");
   dom.hintBtn.classList.remove("hidden");
@@ -1009,7 +1010,8 @@ function renderCollection({ focusKind = null } = {}) {
     const marks = element("span", "mastery-text", mastery.next === null
       ? `All ${mastery.total} marks`
       : `Mark ${mastery.reached} of ${mastery.total} · next at ${findsLabel(mastery.next)}`);
-    item.append(mark, name, count, bar, marks);
+    item.append(mark, name, count);
+    if (row.count) item.append(bar, marks);
     if (examples.has(row.kind)) item.append(element("span", "collection-example", `This session: ${examples.get(row.kind)}`));
     return item;
   }));

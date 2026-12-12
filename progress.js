@@ -240,15 +240,11 @@ export function analysisFingerprint(puzzle) {
 /** Mastery marks for one tactic: finds needed for each of four marks. */
 export const MASTERY_MARKS = Object.freeze([1, 3, 6, 10]);
 
-/** Progress toward the next mastery mark for a tactic with `count` finds. */
+/** Marks reached for a tactic with `count` finds, and how far the finds are toward the next mark. */
 export function masteryFor(count) {
   const reached = MASTERY_MARKS.filter((mark) => count >= mark).length;
   const next = MASTERY_MARKS[reached] ?? null;
-  const floor = reached ? MASTERY_MARKS[reached - 1] : 0;
-  return {
-    reached, total: MASTERY_MARKS.length, next,
-    fraction: next === null ? 1 : (count - floor) / (next - floor),
-  };
+  return { reached, total: MASTERY_MARKS.length, next, fraction: next === null ? 1 : count / next };
 }
 
 /**

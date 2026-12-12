@@ -386,8 +386,9 @@
 }
 
 /* ── Side to move and, on narrow screens, the compact count above the board ──────────────────────── */
+/* Narrow screens only: on a wide screen the inspector carries the count and the side to move. */
 .board-status {
-  display: flex;
+  display: none;
   align-items: baseline;
   justify-content: space-between;
   gap: var(--s-3);
@@ -448,6 +449,7 @@
 @media (max-width: 980px) {
   body.is-browsing .board-column,
   body.board-idle .board-column { display: none; }
+  .board-status { display: flex; }
   .board-status-count { display: inline; color: var(--text); }
 }
 

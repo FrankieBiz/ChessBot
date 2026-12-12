@@ -402,8 +402,8 @@ test("momentum builds one step per earning day and decays one step per missed da
 
 test("mastery marks count finds toward 1, 3, 6 and 10", () => {
   assert.deepEqual(masteryFor(0), { reached: 0, total: 4, next: 1, fraction: 0 });
-  assert.deepEqual(masteryFor(2), { reached: 1, total: 4, next: 3, fraction: 0.5 });
-  assert.deepEqual(masteryFor(6), { reached: 3, total: 4, next: 10, fraction: 0 });
+  assert.deepEqual(masteryFor(2), { reached: 1, total: 4, next: 3, fraction: 2 / 3 });
+  assert.deepEqual(masteryFor(6), { reached: 3, total: 4, next: 10, fraction: 0.6 });
   assert.deepEqual(masteryFor(14), { reached: 4, total: 4, next: null, fraction: 1 });
 });
 
