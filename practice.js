@@ -3,7 +3,13 @@
 // only after the result that earned them is saved.
 import { COLOR, FEN, INPUT_EVENT_TYPE } from "./vendor/cm-chessboard/src/Chessboard.js";
 import { MARKER_TYPE } from "./vendor/cm-chessboard/src/extensions/markers/Markers.js";
-import { clearPlayedMove, createBoard, markPlayedMove, renderCoordinates, requestPromotion, setPieceSet } from "./board-setup.js";
+import { arrowParts, buildSvg } from "./board-shapes.js";
+import {
+  BOARD_PREF_DEFAULTS, BOARD_PREF_KEYS, BOARD_THEMES, applyBoardPrefsToRoot, boardPrefChanges, normalizeBoardPrefs,
+} from "./board-prefs.js";
+import {
+  PIECE_SETS, clearPlayedMove, createBoard, markPlayedMove, renderCoordinates, requestPromotion, setPieceSet,
+} from "./board-setup.js";
 import { attachBoardKeyboard } from "./board-keyboard.js";
 import { compareRootMoves } from "./analysis.js";
 import { StockfishEngine } from "./engine.js";
@@ -25,9 +31,7 @@ import { STOCKFISH_WORKER_PATH } from "./vendor/stockfish/engine-config.js";
 
 const extension = globalThis.browser ?? globalThis.chrome;
 const area = extension?.storage?.local ?? webStorageArea(globalThis.localStorage);
-const ARROW_BEST = { class: "arrow-best" };
 const PHASE_LABELS = { opening: "Opening", middlegame: "Middlegame", endgame: "Endgame" };
-const BOARD_THEMES = ["tournament", "emerald", "slate", "walnut"];
 const PIECE_MOTION_MS = 160;
 const NEWER_DATA = "Your saved practice data comes from a newer version of ChessBot. You can practice, but progress won't be saved.";
 
@@ -132,17 +136,30 @@ const state = {
   reducedMotion: false,
 };
 
-// The saved piece set has to be known before the board is drawn.
+// The saved board settings, the same keys Review writes. The piece set has to be known before the board is drawn.
+let boardPrefs = { ...BOARD_PREF_DEFAULTS };
 try {
-  setPieceSet((await area.get("pieceSet")).pieceSet);
+  boardPrefs = normalizeBoardPrefs(await area.get(BOARD_PREF_KEYS));
 } catch {
-  // Keep the default set.
+  // Keep the default board.
 }
+setPieceSet(boardPrefs.pieceSet);
+applyBoardPrefsToRoot(document.documentElement, boardPrefs);
 // Empty until a puzzle loads: a starting position would read as a task to solve.
 const board = createBoard(dom.board, { position: FEN.empty });
 const showCoordinates = (orientation) => renderCoordinates(byId("rankCoords"), byId("fileCoords"), orientation);
 showCoordinates("w");
 const userColor = (puzzle) => (puzzle.color === "b" ? COLOR.black : COLOR.white);
+
+/** The best move after a puzzle ends, drawn with the review's arrow component in the shape layer. */
+let bestArrowMove = null;
+function showBestArrow(move) {
+  bestArrowMove = move ? { from: move.from, to: move.to } : null;
+  const layer = byId("shapeLayer");
+  if (!layer) return;
+  const arrow = move ? arrowParts({ ...bestArrowMove, kind: "best" }, board.getOrientation(), boardPrefs.arrowWidth) : null;
+  layer.replaceChildren(...(arrow ? [buildSvg(arrow)] : []));
+}
 let engine = null;
 let engineFailed = false;
 
@@ -300,7 +317,8 @@ function renderScoresheet({ award = null } = {}) {
   }
   dom.ruleText.textContent = atLimit ? "Extra practice · Daily limit reached."
     : early ? "Extra practice · This puzzle isn't due." : "Solve a due puzzle first try for 10 XP.";
-  dom.ruleText.classList.toggle("hidden", !known || !canSave());
+  // An offer computed from cards another tab has since changed could be stale: say nothing until the refresh lands.
+  dom.ruleText.classList.toggle("hidden", !known || !canSave() || state.dailyRefreshNeeded);
 
   // Momentum and the practice rating: labelled practice features, separate from the five-day scoresheet.
   dom.momentumText.classList.toggle("hidden", !known || extra);
@@ -425,6 +443,22 @@ async function refreshDaily() {
   }
 }
 
+/**
+ * Another tab (or a save) changed the cards or the limit: check today's limit again soon. A burst of card writes
+ * merges into one refresh. The active attempt keeps its original puzzle; refreshDaily leaves state.puzzle alone.
+ */
+const DAILY_REFRESH_MS = 150;
+let dailyRefreshTimer = null;
+function needDailyRefresh() {
+  state.dailyRefreshNeeded = true;
+  if (dailyRefreshTimer !== null || state.loadFailed) return;
+  dailyRefreshTimer = setTimeout(async () => {
+    dailyRefreshTimer = null;
+    if (!state.dailyRefreshNeeded || state.loadFailed) return;
+    if (await refreshDaily()) renderScoresheet();
+  }, DAILY_REFRESH_MS);
+}
+
 function updateDay() {
   if (dayChanged()) {
     today = localDate();
@@ -509,7 +543,7 @@ function loadCurrentPuzzle() {
   showCoordinates(puzzle.color === "b" ? "b" : "w");
   board.setPosition(puzzle.fen, false);
   showSideToMove(game.turn());
-  board.removeArrows();
+  showBestArrow(null);
   board.removeMarkers(MARKER_TYPE.circle);
   const last = parseUciMove(puzzle.history.at(-1));
   if (last) markPlayedMove(board, last.from, last.to);
@@ -894,7 +928,7 @@ function finishPuzzle(message, tone) {
   setPrompt(message, tone);
   announce(message);
   const best = parseUciMove(puzzle.best.uci);
-  if (best) board.addArrow(ARROW_BEST, best.from, best.to);
+  showBestArrow(best);
   dom.hintBtn.classList.add("hidden");
   dom.revealBtn.classList.add("hidden");
   dom.showLineBtn.classList.toggle("hidden", puzzle.best.pv.length < 2);
@@ -952,7 +986,7 @@ async function finishSession() {
   const played = state.results.size > 0;
   state.puzzle = null;
   board.disableMoveInput();
-  board.removeArrows();
+  showBestArrow(null);
   board.removeMarkers(MARKER_TYPE.circle);
   clearPlayedMove(board);
   dom.controls.classList.add("hidden");
@@ -1209,7 +1243,7 @@ dom.showLineBtn.addEventListener("click", () => {
     state.lineTimer = null;
     const nextStep = state.lineStep === null || state.lineStep >= line.length ? 1 : state.lineStep + 1;
     try {
-      board.removeArrows();
+      showBestArrow(null);
       board.setPosition(playTo(nextStep), false);
     } catch {
       stopLine();
@@ -1220,7 +1254,7 @@ dom.showLineBtn.addEventListener("click", () => {
     return;
   }
   stopLine();
-  board.removeArrows();
+  showBestArrow(null);
   board.setPosition(playTo(0), false);
   let index = 0;
   state.lineTimer = setInterval(() => {
@@ -1259,7 +1293,7 @@ dom.capInput.addEventListener("change", () => {
   dom.capInput.value = String(cap);
   state.data.settings = { ...state.data.settings, dailyCap: cap };
   if (canSave()) {
-    state.dailyRefreshNeeded = true;
+    needDailyRefresh();
     saveSettings(area, state.data.settings).catch(() => showNotice("Couldn't save the daily limit."));
   }
   if (state.mode === "daily" && !state.puzzle) startSession();
@@ -1376,34 +1410,49 @@ async function renderReport() {
 }
 
 
-async function applySavedBoardTheme() {
-  try {
-    const { boardTheme } = await area.get("boardTheme");
-    if (BOARD_THEMES.includes(boardTheme)) {
-      dom.themeWrap.classList.remove(...BOARD_THEMES.map((name) => `theme-${name}`));
-      dom.themeWrap.classList.add(`theme-${boardTheme}`);
-    }
-  } catch {
-    // Keep the default theme.
-  }
+function applyBoardTheme(name) {
+  dom.themeWrap.classList.remove(...BOARD_THEMES.map((theme) => `theme-${theme}`));
+  dom.themeWrap.classList.add(`theme-${name}`);
 }
+
+/** A board setting changed on Review (or another Practice tab) shows here at once, mid-puzzle included. */
+function adoptBoardPrefs(changes) {
+  const before = boardPrefs;
+  boardPrefs = normalizeBoardPrefs({ ...boardPrefs, ...changes });
+  if (boardPrefs.boardTheme !== before.boardTheme) applyBoardTheme(boardPrefs.boardTheme);
+  if (boardPrefs.pieceSet !== before.pieceSet) {
+    // The sprite isn't cached, so redrawing the pieces picks up the new set without rebuilding the board.
+    board.props.style.pieces.file = PIECE_SETS[setPieceSet(boardPrefs.pieceSet)];
+    board.view.redrawPieces();
+  }
+  applyBoardPrefsToRoot(document.documentElement, boardPrefs);
+  showBestArrow(bestArrowMove);
+}
+function followBoardPrefs(change) {
+  const changes = boardPrefChanges(change);
+  if (changes) adoptBoardPrefs(changes);
+}
+extension?.storage?.onChanged?.addListener((changes, areaName) => {
+  if (areaName === "local") followBoardPrefs(changes);
+});
+globalThis.addEventListener?.("storage", (event) => followBoardPrefs(event));
 
 /** A daily limit saved in another tab applies here from the next puzzle on. */
 function adoptSettings(settings) {
   const cap = dailyCapFrom(settings);
   if (cap === dailyCap()) return;
-  state.dailyRefreshNeeded = true;
+  needDailyRefresh();
   state.data.settings = { ...state.data.settings, dailyCap: cap };
   dom.capInput.value = String(cap);
   renderScoresheet();
 }
 extension?.storage?.onChanged?.addListener((changes, areaName) => {
   if (areaName !== "local") return;
-  if (Object.keys(changes).some((key) => key.startsWith(PUZZLE_PREFIX))) state.dailyRefreshNeeded = true;
+  if (Object.keys(changes).some((key) => key.startsWith(PUZZLE_PREFIX))) needDailyRefresh();
   if (changes["practice:settings"]) adoptSettings(changes["practice:settings"].newValue);
 });
 globalThis.addEventListener?.("storage", (event) => {
-  if (event.key === null || event.key.startsWith(PUZZLE_PREFIX)) state.dailyRefreshNeeded = true;
+  if (event.key === null || event.key.startsWith(PUZZLE_PREFIX)) needDailyRefresh();
   if (event.key !== "practice:settings") return;
   try {
     adoptSettings(JSON.parse(event.newValue));
@@ -1429,10 +1478,12 @@ async function loadAndStart() {
 }
 
 async function init() {
-  await applySavedBoardTheme();
+  applyBoardTheme(boardPrefs.boardTheme);
   if (previewing) showNotice(`Previewing ${today}: progress isn't saved.`);
   else {
     document.addEventListener("visibilitychange", () => {
+      // Back on this tab: a change made elsewhere while it was hidden is checked now.
+      if (document.visibilityState === "visible" && state.dailyRefreshNeeded) needDailyRefresh();
       // Only between puzzles, so a puzzle in progress is never lost; the page is never reloaded.
       if (document.visibilityState !== "visible" || !dayChanged() || state.puzzle || state.mode !== "daily") return;
       // A recap on screen stays, redrawn for the new day; an empty home starts the new day's set.

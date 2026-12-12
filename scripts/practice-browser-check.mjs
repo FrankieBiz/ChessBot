@@ -555,7 +555,8 @@ check("mixed retry announces only confirmed credit and explains removed and supe
     newer.schedule.due = "2026-12-14";
     localStorage.setItem(key, JSON.stringify(newer));`);
   press("saveRetryBtn");
-  ab("wait", "--fn", 'document.activeElement.id === "sessionDoneTitle"');
+  // announce() writes the live region in the next animation frame, after focus moves: wait for the message itself.
+  ab("wait", "--fn", 'document.activeElement.id === "sessionDoneTitle" && document.getElementById("practiceStatus").textContent.includes("result saved")');
   assert.equal(errorShown(), false);
   assert.equal(stored("practice:progress").solves, 4);
   assert.match(text("practiceStatus"), /1 result saved\. \+11 XP\./);
@@ -671,6 +672,25 @@ check("minor 11: at 390 px the count and side sit visibly above the board withou
   });
 });
 
+check("Today minor: a limit filled in another tab removes the 10 XP offer without a click", () => {
+  load({ ...base, ...cards(fork, reviewedToday), "practice:settings": { dailyCap: 2 }, "practice:progress": progress });
+  assert.match(text("ruleText"), /10 XP/);
+  // A same-document write fires no storage event, so the other tab's write comes from a real second tab.
+  const doneElsewhere = { ...fork, id: "chesscom:1:98", schedule: { ...fork.schedule, due: "2026-12-15", lastReviewed: TODAY } };
+  const tabs = () => JSON.parse(ab("tab", "list", "--json"));
+  const listed = tabs();
+  const first = (listed.data?.tabs ?? listed.tabs ?? listed).find((tab) => tab.active)?.tabId;
+  ab("tab", "new", "--label", "writer", `${url}/icons/icon.svg`);
+  evaluate(`localStorage.setItem(${JSON.stringify(`training:card:${doneElsewhere.id}`)}, ${JSON.stringify(JSON.stringify(doneElsewhere))}); return true;`);
+  ab("tab", "close", "writer");
+  if (first) ab("tab", first);
+  wait(1500);
+  const rule = evaluate(`const node = document.getElementById("ruleText"); return { text: node.textContent, hidden: node.classList.contains("hidden") };`);
+  assert.equal(rule.hidden, false);
+  assert.doesNotMatch(rule.text, /10 XP/);
+  assert.match(rule.text, /Daily limit reached/);
+});
+
 // The pages are served from a child process: the agent-browser calls below block this one.
 const SERVER = String.raw`import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
@@ -705,7 +725,10 @@ try {
   execFileSync("agent-browser", ["--session", SESSION, "--init-script", clockScript, "open", "about:blank"], { encoding: "utf8" });
   ab("set", "viewport", "1440", "900");
   let failed = 0;
-  for (const { name, fn } of checks) {
+  // CHECK_ONLY=<text> runs only the checks whose name contains it.
+  const only = process.env.CHECK_ONLY;
+  const selected = only ? checks.filter(({ name }) => name.includes(only)) : checks;
+  for (const { name, fn } of selected) {
     try {
       fn();
       console.log(`ok - ${name}`);
@@ -714,7 +737,7 @@ try {
       console.log(`not ok - ${name}\n  ${String(error.message).split("\n").join("\n  ")}`);
     }
   }
-  console.log(`${checks.length - failed} of ${checks.length} passed`);
+  console.log(`${selected.length - failed} of ${selected.length} passed`);
   process.exitCode = failed ? 1 : 0;
 } finally {
   try {

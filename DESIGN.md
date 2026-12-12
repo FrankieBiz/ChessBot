@@ -35,8 +35,13 @@ colors:
   board-tournament-last-move: "#e6c93c"
   board-edge: "#1a1916"
   played-move-amber: "#e0a43a"
-  reply-orange: "#ec9a76"
-  tactic-red: "#e2574c"
+  arrow-casing: "#14120f"
+  arrow-best: "#81b64c"
+  arrow-reply: "#e8823c"
+  arrow-threat: "#e0524f"
+  arrow-best-colorblind: "#56b4e9"
+  arrow-reply-colorblind: "#e69f00"
+  arrow-threat-colorblind: "#d55e00"
 typography:
   figure:
     fontFamily: '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
@@ -141,7 +146,7 @@ components:
   grade-badge:
     textColor: "{colors.bg}"
     rounded: "50%"
-    size: "28px"
+    size: "min(28px, 5.25%)"
   chesscom-review-button:
     backgroundColor: "#262421"
     textColor: "#f3f1ec"
@@ -246,7 +251,7 @@ The default theme is **Tournament**: the classic vinyl tournament board.
 | Board edge | a single 1 px ring, `#1a1916` |
 | Evaluation rail | ivory `#f0ead6` over charcoal `#2a2824` |
 
-The other themes are options, picked in Board options:
+The other themes are options, picked in Settings under Board (see [Board settings](#board-settings)):
 
 | Theme | Light | Dark | Last move |
 | :- | :- | :- | :- |
@@ -261,13 +266,50 @@ Board markers and arrows carry meaning:
 | Mark | Colour |
 | :- | :- |
 | Played move: wash on the origin square, corner marks on the destination | amber `#e0a43a` (28% and 95% opacity) |
-| Best line arrow | accent green, `rgba(129, 182, 76, 0.9)` |
-| Bad played move arrow | danger red, `rgba(224, 82, 79, 0.9)` |
-| Brilliant move arrow | brilliant cyan, `rgba(38, 198, 218, 0.9)` |
-| Opponent's reply arrow | soft orange `#ec9a76` |
-| Tactic arrow | dashed red `#e2574c` |
-| Answer arrows (`review.js`, `ANSWER_STROKE`) | reply `#e8823c`, better `#81b64c`, dark edge `#14120f` |
-| Drawn arrows and circles (`review.js`, `SHAPE_STROKE`) | green `#15781b`, red `#882020`, blue `#003088`, yellow `#e68f00`; the threat arrow is `#e0524f` |
+| Best line, Stockfish's move in a variation, **Show better move**, Practice's answer | `--arrow-best`, accent green `#81b64c` |
+| Opponent's reply (**Show reply**, and the replying side's moves in **Play reply line**; the other side's moves there draw as best-line arrows) | `--arrow-reply`, orange `#e8823c` |
+| Threat (X) | `--arrow-threat`, danger red `#e0524f` |
+| Drawn arrows and circles (`review.js`, `SHAPE_STROKE`) | green `#15781b`, red `#882020`, blue `#003088`, yellow `#e68f00` |
+
+### Arrows
+
+Every engine arrow is one component (`board-shapes.js`, `arrowParts`), drawn in the review's shape layer (`#shapeLayer`, an `<svg viewBox="0 0 8 8">` over the board, in square units) and in the same layer on Practice. cm-chessboard's Arrows extension stays registered but draws nothing. The tokens live in the `review.css` `:root` and are a deliberate extension of the board palette:
+
+| Token | Value | Use |
+| :- | :- | :- |
+| `--arrow-casing` | `#14120f` | The dark casing under every engine arrow. It carries the 3:1 contrast against light and dark squares |
+| `--arrow-best` | `#81b64c` (= `--accent`) | Best line and better move |
+| `--arrow-reply` | `#e8823c` | Opponent's reply |
+| `--arrow-threat` | `#e0524f` (= `--danger`) | Threat |
+| `--arrow-core` / `--arrow-casing-w` | `0.17` / `0.25` square | Core and casing widths (Standard) |
+| `--arrow-core-minor` / `--arrow-casing-w-minor` | `0.12` / `0.2` square | A minor threat |
+| `--arrow-rim` | `0.08` square | The casing head's stroke, so it rims the core head by 0.04 |
+| `--arrow-opacity` | `0.9` | On the group, so casing and core never blend into each other |
+
+- **Casing and core.** A casing line and head under a core line and head. No single fill colour can reach 3:1 on both squares of a theme, so the casing does it: at 0.9 it is at least 3.68:1 on every dark square (Tournament olive) and above 11:1 on every light one. `tests/board-shapes.test.js` checks this for every theme in `review.css`, so a new theme can't drop below it.
+- **Telling them apart without colour.** Best is solid. The reply adds an **origin dot** on its from-square (r 0.14 square inside a 0.05 casing ring). The threat has a **dashed core** (`0.22 0.14`, butt caps) over a solid casing, so it alternates red and near-black. A **minor threat is thinner, not fainter**.
+- **Tip.** The tip stops 0.18 square short of the target's centre, so the piece there stays readable. The head is as long as it is wide: 0.62 square at Standard, 0.72 at Bold.
+- **Layering, bottom to top:** squares, the played-move marks, pieces, the best or better arrow, the reply, the threat, the player's drawings, the drawing in progress, the grade badge.
+- **Legend.** The same glyph at 16 by 6 px (`legendParts`) sits in the **Threat** pill and beside the variation label, so the board's key is in the words that name it.
+- **Colours by class.** Fills and strokes come from CSS classes, never from per-element colour literals, so a preset repaints with no JavaScript and no style attribute.
+- **Motion.** Arrows never animate: no draw-on, dash offset or fade. They appear and disappear in one frame.
+- **Drawn shapes** keep their brushes and the Shift, Ctrl, Alt and Cmd modifiers. They have no casing yet; lifting their palette is a later pass.
+
+**The Colour-blind Preset exception.** With **Arrow colours: Colour-blind friendly**, `[data-arrow-colors="colorblind"]` swaps the three arrow colours for Okabe-Ito values: best `#56b4e9`, reply `#e69f00`, threat `#d55e00` (8.10, 8.30 and 4.83:1 against the casing). Under deuteranopia the standard reply and best arrows look the same; these stay distinct. This is the one place a non-accent hue stands for "best". The Meaning Rule allows it only because the player chooses it, and it applies only to arrows.
+
+### Board settings
+
+Five keys in `storage.local` (Web Storage outside the extension), shared by Review and Practice (`board-prefs.js`). Each default is the original look, an unknown saved value falls back to the default, and both pages follow `storage.onChanged`, so an open tab updates live.
+
+| Key | Values | Default | Applies as |
+| :- | :- | :- | :- |
+| `boardTheme` | `tournament`, `emerald`, `slate`, `walnut` | `tournament` | `.theme-*` on `#boardThemeWrap` |
+| `pieceSet` | `staunton`, `staunty` | `staunton` | `PIECE_SETS` in `board-setup.js` |
+| `arrowWidth` | `standard`, `bold` | `standard` | `data-arrow-width` on the root: Bold sets `--arrow-core` 0.22 and `--arrow-casing-w` 0.30 |
+| `arrowColors` | `standard`, `colorblind` | `standard` | `data-arrow-colors` on the root (the preset above) |
+| `showCoordinates` | `true`, `false` | `true` | `data-coords="hidden"` on the root hides the gutter coordinates and collapses their tracks |
+
+The arrow and coordinate attributes sit on `<html>`, not on `#boardThemeWrap`, so the legend glyphs in the text follow the preset too. A default value removes its attribute.
 
 Markers sit under the pieces and never cover them. Grade badges sit on the destination square's corner.
 
@@ -315,7 +357,7 @@ Weights in use are 400, 500, 600 and 700, plus 800 on two small badges (`.pv-ran
 ## Layout
 
 - **Spacing scale:** `--s-1` 4, `--s-2` 8, `--s-3` 12, `--s-4` 16, `--s-5` 20, `--s-6` 24 and `--s-8` 32 px. There is no `--s-7`. Use the tokens; some older rules still carry literal values off the scale, such as a 14 px gap in the drills panel.
-- **Page:** `--gutter` 24 px, `--content-max` 1320 px. Controls are `--control-h`, 32 px tall.
+- **Page:** `--gutter` 24 px, `--content-max` 1320 px. Controls are `--control-h`, 32 px tall. At 600 px and below, or with a coarse pointer, buttons, chips and link buttons are at least 44 px tall, and icon and close buttons 44 by 44.
 - **Board first.** The board is sized first and the panels fit around it. It is the largest element on the page, and nothing overlaps a piece.
 - **Desktop, 1200 px and wider:** three columns, notation, board and inspector. Notation is 192 to 240 px, the inspector 368 to 432 px, and the board is capped at 720 px. `--content-max` widens to fit all three.
 - **Below 980 px:** the panels stack under the board. Further adjustments at 600 and 360 px.
@@ -329,13 +371,15 @@ Flat, with tonal layering. Panels sit on `--bg` as `--bg-elevated` or `--surface
 
 - `--shadow-float`: `0 4px 12px rgba(0, 0, 0, 0.4)`. Floating layers only: menus, drawers, modals, tooltips and pop-overs.
 - Hairline rings, not shadows: the board edge (`0 0 0 1px #1a1916`) and the evaluation rail (`0 0 0 1px rgba(0, 0, 0, 0.5)`).
-- One existing exception: the on-board grade badge (`.square-badge`) has a 2 px dark ring, a drop shadow and an inset highlight so it reads over any square. Do not copy it to other components.
+- One existing exception: the on-board grade badge (`.square-badge`) has a 2 px dark ring and a drop shadow so it reads over any square. Do not copy it to other components.
 
 ### Named Rules
 
 **The Border-First Rule.** Separate things with a border or a tonal step, never with a shadow. A shadow means the layer floats above the page.
 
 **The No Glow Rule.** No glows, no gradients, no gradient text and no top-light effects on the board or pieces.
+
+The theme swatches in the Board settings (`.swatch-*`) are written as `linear-gradient(135deg, light 50%, dark 50%)`. That is a hard-stop split into two flat halves, not a blend, and it is the one allowed use of `linear-gradient`.
 
 ## Shapes
 
@@ -381,13 +425,13 @@ Compact, flat and squared to 6 px. A button is 32 px tall by default (`--control
 
 ### Chips
 
-Theme and piece choices (`.theme-chip`, `.piece-chip`): 6 px radius, `--border`, a 3% white fill, Caption type at 600. Selected is the accent border and accent tint.
+Every board choice (`.theme-chip`, `.piece-chip`, and `.piece-chip.pref-chip` for arrows and coordinates): 6 px radius, `--border`, a 3% white fill, Caption type at 600. Selected is the accent border, accent tint and `--text`. Every chip carries `aria-pressed`.
 
 ### Panels, modals and drawers
 
 - **Board frame and inspector:** `--bg-elevated`, 1 px `--border`, 8 px radius, 16 px padding.
 - **Modal:** 520 px wide (92vw at most), `--surface`, 8 px radius, `--shadow-float`.
-- **Drawer:** 390 px wide from the right, `--surface`, a left border and `--shadow-float`.
+- **Drawer:** 390 px wide from the right, `--surface`, a left border and `--shadow-float`. **Board** is the first group (heading in Title type): Theme, Pieces, Arrow width, Arrow colours and Coordinates. Board choices save at once, each to its own key, and a caption line in `--text-muted` says "Saved on this computer." without a fade. While focus is in the Board group (or a fine pointer hovers it) the backdrop lightens to `rgba(17, 16, 14, 0.24)` so the change shows behind it. **AI Coach** follows, with its own **Save Settings**.
 
 ### Fields
 
@@ -399,7 +443,7 @@ Moves sit in equal columns so every grade glyph lines up. A move cell is Label t
 
 ### Grade badge
 
-A 28 px circle on the destination square's corner, filled with the grade colour, with the glyph in `#11100e` or white, whichever passes 4.5:1. It pops in with opacity and scale.
+A circle on the destination square's corner, 28 px or 42% of a square (`min(28px, 5.25%)` of the board), whichever is smaller, so on a phone it never covers the piece. It is filled with the grade colour, with the glyph in `#11100e` or white, whichever passes 4.5:1. It pops in with opacity and scale.
 
 ### ChessBot Review button (Chess.com)
 
@@ -448,12 +492,12 @@ A 28 px circle on the destination square's corner, filled with the grade colour,
 
 ## Known Findings
 
-The gate was added with 11 findings already in the code, and 8 existing `style.setProperty` calls in `review.js` and `content.js` were added when the gate began to check them (19 in all). They are recorded in `scripts/ui-slop-gate.baseline`, and the gate fails only on new findings. This file does not change app code to clear them. Fix one when you are already working on that code, then run `npm run ui:gate -- --update-baseline` so the list shrinks.
+The gate was added with 11 findings already in the code, and 8 existing `style.setProperty` calls in `review.js` and `content.js` were added when the gate began to check them (19 in all; 18 remain since 3.12, which fixed the selected chips). They are recorded in `scripts/ui-slop-gate.baseline`, and the gate fails only on new findings. This file does not change app code to clear them. Fix one when you are already working on that code, then run `npm run ui:gate -- --update-baseline` so the list shrinks.
 
-**Pure white (8):**
+**Pure white (7):**
 
 - `content.css`: the ChessBot Review button's hover text, `#ffffff`.
-- `review.css`: the active tab (`.tab-btn.active`), the selected theme and piece chips, `.line-move:focus-visible`, and the hovers on `.opening-study > summary`, `.count-jump` and `.line-move`.
+- `review.css`: the active tab (`.tab-btn.active`), `.line-move:focus-visible`, and the hovers on `.opening-study > summary`, `.count-jump` and `.line-move`.
 - `review.js`: the contrast picker's light result, `#ffffff`, used on dark grade colours.
 
 **Font stacks naming Inter or Roboto (3):**
@@ -471,7 +515,7 @@ Other deviations the gate does not check, also left as they are:
 ## Unconfirmed
 
 1. **The North Star and brand words.** "Studio Dark" is the stylesheet's own name. The analysis-room metaphor rests on the brand words tournament, precise and calm, which the owner has not chosen (see PRODUCT.md).
-2. **Dark only.** There is no light theme and no `prefers-color-scheme` handling. Whether one is ever wanted is the owner's call.
+2. **Dark only.** There is no light theme and no `prefers-color-scheme` handling; both pages declare `color-scheme: dark` and a `#11100e` `theme-color`, so native controls render dark. Whether a light theme is ever wanted is the owner's call.
 3. **Inter and Roboto stay in `--font-sans` for now.** Replacing the stack with a system or another licensed face is the owner's decision. The gate only stops new uses.
 4. **Bundled fonts.** No font files ship, so most users see the system face. Whether to bundle a face is part of the same decision.
 5. **The pure-white colours are baselined, not fixed,** because the change that added the gate was not allowed to restyle the app.
