@@ -31,7 +31,9 @@ import { AI_PRESETS, coachEndpoint, coachRequestBody, migrateCoachSettings } fro
 import { coachEvidence } from "./coach-evidence.js";
 import { findTactic, reviewTactics } from "./motifs.js";
 import { captureGain, describeThreat, lineSteps, threatFen } from "./lines.js";
-import { arrowLine, makeShape, shapeColor, squareAt, squareCenter, toggleShape } from "./board-shapes.js";
+import {
+  arrowLine, arrowParts, buildSvg, legendParts, makeShape, shapeColor, squareAt, squareCenter, toggleShape,
+} from "./board-shapes.js";
 import { annotatedPgn, GRADE_NAG, mistakeComment, pgnFileName, swingText } from "./annotated-pgn.js";
 import { explainError } from "./coach-reasons.js";
 import { problemReportUrl } from "./report.js";
@@ -62,9 +64,9 @@ import {
 const extension = globalThis.browser ?? globalThis.chrome;
 const trainingArea = extension?.storage?.local ?? webStorageArea(globalThis.localStorage);
 const SVG_NS = "http://www.w3.org/2000/svg";
-// Arrows drawn while a line plays or a variation is evaluated. The review's own answers use the shape layer.
-const ARROW_BEST = { class: "arrow-best" };
-const ARROW_COACH_REPLY = { class: "arrow-coach-reply" };
+// Arrow kinds for a line played on the board or a variation's best move. Every engine arrow uses the shape layer.
+const ARROW_BEST = "best";
+const ARROW_COACH_REPLY = "reply";
 const BOOK_CLASSIFICATION = { key: "book", label: "Book", symbol: "📖", color: "#a88865" };
 const REVIEW_CLASSIFICATIONS = { ...CLASSIFICATIONS, book: BOOK_CLASSIFICATION };
 
@@ -199,6 +201,8 @@ const state = {
   variationEvalRunId: 0,
   // The one engine arrow that answers a question ("Show reply", "Show better move"), on the position it belongs to.
   answerArrow: null,
+  // The engine arrow of a line playing on the board or a variation's best move, on the position it belongs to.
+  lineArrow: null,
   // The review's invitation at the starting position, once the review has finished.
   invitation: { kind: "pending" },
   // The latest evaluation of the variation position, so a threat can be judged against it.
@@ -303,6 +307,7 @@ const dom = {
   boardEl: document.getElementById("board"),
   squareBadgeOverlay: document.getElementById("squareBadgeOverlay"),
   shapeLayer: document.getElementById("shapeLayer"),
+  variationLegend: document.getElementById("variationLegend"),
   threatBtn: document.getElementById("threatBtn"),
   threatBanner: document.getElementById("threatBanner"),
   threatText: document.getElementById("threatText"),
@@ -953,7 +958,7 @@ function commitBoardMove(activeChess, move) {
   state.variationUci.push(uci);
   state.variationMoves.push(moveObj.san);
   state.coachReplyPly = null;
-  board.removeArrows();
+  setLineArrow(null);
   clearPlayedMove(board);
   dom.squareBadgeOverlay.classList.add("hidden");
   updateCapturedPieces(activeChess.fen());
@@ -978,14 +983,14 @@ async function evaluateVariationPosition() {
   if (position.terminal) {
     dom.variationEvalTag.textContent = position.terminal.checkmate ? "#" : "½–½";
     updateEvalBarFromData(position.terminal);
-    board.removeArrows();
+    setLineArrow(null);
     return;
   }
   if (!engine) {
     dom.variationEvalTag.textContent = withRule("");
     return;
   }
-  dom.variationEvalTag.textContent = withRule("Eval...");
+  dom.variationEvalTag.textContent = withRule("Eval…");
   try {
     // During a review this runs on the next free engine, ahead of the review's queue.
     const res = await interactiveSearch((searchEngine) => (
@@ -995,11 +1000,8 @@ async function evaluateVariationPosition() {
     if (state.showThreat && state.shownFen === position.fen) refreshThreat();
     dom.variationEvalTag.textContent = withRule(formatEval(res.eval));
     updateEvalBarFromData(res);
-    board.removeArrows();
     const best = parseUci(res.bestMove);
-    if (best) {
-      board.addArrow(ARROW_BEST, best.from, best.to);
-    }
+    setLineArrow(best ? { fen: position.fen, from: best.from, to: best.to, kind: ARROW_BEST } : null);
   } catch {
     // Ignore interrupted variation eval
   }
@@ -1160,7 +1162,7 @@ function playVariationOnBoard(basePly, pvMoves, arrow, prefix = []) {
   state.variationBasePly = basePly;
   state.variationUci = prefix.slice();
   state.variationMoves = prefix.length ? sim.history().slice(-prefix.length) : [];
-  board.removeArrows();
+  setLineArrow(null);
   clearPlayedMove(board);
   dom.squareBadgeOverlay.classList.add("hidden");
   showPosition(sim.fen(), true);
@@ -1183,8 +1185,7 @@ function playVariationOnBoard(basePly, pvMoves, arrow, prefix = []) {
       state.variationUci.push(moveToUci(m));
       state.variationMoves.push(m.san);
       showPosition(sim.fen(), true);
-      board.removeArrows();
-      board.addArrow(arrow, m.from, m.to);
+      setLineArrow({ fen: sim.fen(), from: m.from, to: m.to, kind: arrow });
       updateCapturedPieces(sim.fen());
       playSound(m.san.includes("+") ? "check" : m.captured ? "capture" : "move");
       renderVariationBanner();
@@ -2218,6 +2219,7 @@ function goToPly(ply, animate = true, withSound = false) {
   const pos = state.positions[clamped];
   if (board) {
     state.answerArrow = null;
+    state.lineArrow = null;
     showPosition(pos.fen, animate);
     board.removeMarkers(MARKER_TYPE.circle);
     if (pos.move && !state.drillActive) markPlayedMove(board, pos.move.from, pos.move.to);
@@ -2305,7 +2307,7 @@ function updateEvalBar(ply) {
 function updateArrowsForPly(ply) {
   // A variation draws its own arrows; the game move's arrows return when it ends.
   if (!board || state.exploring) return;
-  board.removeArrows();
+  state.lineArrow = null;
   state.answerArrow = null;
   const review = state.moveReviews[ply];
   const reply = review?.coachReply;
@@ -2349,7 +2351,7 @@ function showBetterMove(ply = state.currentPly) {
   state.variationMoves = [];
   const { number, color } = state.positions[ply].move;
   state.variationLabel = `Before ${gameMoveLabel(ply)} · Stockfish plays ${number}${color === "w" ? "." : "..."} ${review.bestSan || `${best.from}-${best.to}`}`;
-  board.removeArrows();
+  state.lineArrow = null;
   clearPlayedMove(board);
   dom.squareBadgeOverlay.classList.add("hidden");
   state.answerArrow = { key: shapeKey(before.fen), from: best.from, to: best.to, kind: "better" };
@@ -4165,9 +4167,8 @@ document.addEventListener("click", (event) => {
 document.addEventListener("scroll", hideLinePreview, true);
 
 // ── Arrows and circles drawn with the right mouse button ──────────────────────────────────────────
-const SHAPE_STROKE = { green: "#15781b", red: "#882020", blue: "#003088", yellow: "#e68f00", threat: "#e0524f" };
-// The review's answers: one solid arrow with a dark edge, so it reads on light and dark squares alike.
-const ANSWER_STROKE = { reply: "#e8823c", better: "#81b64c", edge: "#14120f" };
+// The player's brushes keep their colours. The engine's arrows (best, reply, threat) use the arrow component.
+const SHAPE_STROKE = { green: "#15781b", red: "#882020", blue: "#003088", yellow: "#e68f00" };
 let drawing = null;
 
 const shapeKey = (fen) => (fen ? fen.split(" ").slice(0, 2).join(" ") : "");
@@ -4177,19 +4178,33 @@ function boardSquareAt(event) {
   return squareAt((event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height, state.orientation);
 }
 
-function shapeElement(shape, { pending = false, threat = null } = {}) {
-  const color = threat ? "threat" : shape.color;
+function shapeElement(shape, { pending = false } = {}) {
   const classes = ["shape", shape.to ? "shape-arrow" : "shape-circle"];
   if (pending) classes.push("shape-pending");
-  if (threat) classes.push("shape-threat", ...(threat.serious ? [] : ["is-minor"]));
   if (!shape.to) {
     const { x, y } = squareCenter(shape.from, state.orientation);
-    return createSvgEl("circle", { cx: x, cy: y, r: 0.46, stroke: SHAPE_STROKE[color], class: classes.join(" ") });
+    return createSvgEl("circle", { cx: x, cy: y, r: 0.46, stroke: SHAPE_STROKE[shape.color], class: classes.join(" ") });
   }
   const line = arrowLine(shape.from, shape.to, state.orientation, 0.5);
   return createSvgEl("line", {
-    ...line, stroke: SHAPE_STROKE[color], "marker-end": `url(#shape-head-${color})`, class: classes.join(" "),
+    ...line, stroke: SHAPE_STROKE[shape.color], "marker-end": `url(#shape-head-${shape.color})`, class: classes.join(" "),
   });
+}
+
+/** The engine arrow of a playing line or a variation's best move, on `fen`; null clears it. */
+function setLineArrow(arrow) {
+  state.lineArrow = arrow ? { key: shapeKey(arrow.fen), from: arrow.from, to: arrow.to, kind: arrow.kind } : null;
+  renderShapeLayer();
+}
+
+const arrowWidth = () => "standard";
+
+/** The variation label's key: the glyph of the arrow on the board, beside the words that name it. */
+function renderVariationLegend(kind) {
+  const legend = dom.variationLegend;
+  if (!legend) return;
+  legend.replaceChildren(...(kind ? [buildSvg(legendParts(kind))] : []));
+  legend.classList.toggle("hidden", !kind || !state.exploring);
 }
 
 function renderShapeLayer() {
@@ -4198,34 +4213,32 @@ function renderShapeLayer() {
   const key = shapeKey(state.shownFen);
   const shapes = [...(state.shapes.get(key) ?? [])];
   const children = [];
-  const threat = state.showThreat && threatView.key === key ? threatView.arrow : null;
+  // Bottom to top: the best or better arrow, the reply, the threat, then the player's own drawings.
+  const engine = [];
   const answer = state.answerArrow?.key === key ? state.answerArrow : null;
-  if (shapes.length || drawing?.current || threat || answer) {
+  if (answer) engine.push({ ...answer, kind: answer.kind === "reply" ? "reply" : "best" });
+  const line = state.lineArrow?.key === key ? state.lineArrow : null;
+  if (line) engine.push(line);
+  engine.sort((a, b) => (a.kind === "best" ? 0 : 1) - (b.kind === "best" ? 0 : 1));
+  const threat = state.showThreat && threatView.key === key ? threatView.arrow : null;
+  if (threat) engine.push({ ...threat, kind: "threat", minor: !threat.serious });
+  if (shapes.length || drawing?.current) {
     const defs = createSvgEl("defs");
-    const head = (id, fill, size = 4) => {
+    for (const [color, stroke] of Object.entries(SHAPE_STROKE)) {
       const marker = createSvgEl("marker", {
-        id, viewBox: "0 0 10 10", refX: 0, refY: 5,
-        markerWidth: size, markerHeight: size, orient: "auto", markerUnits: "strokeWidth",
+        id: `shape-head-${color}`, viewBox: "0 0 10 10", refX: 0, refY: 5,
+        markerWidth: 4, markerHeight: 4, orient: "auto", markerUnits: "strokeWidth",
       });
-      marker.append(createSvgEl("path", { d: "M0,0 L10,5 L0,10 Z", fill }));
+      marker.append(createSvgEl("path", { d: "M0,0 L10,5 L0,10 Z", fill: stroke }));
       defs.append(marker);
-    };
-    for (const [color, stroke] of Object.entries(SHAPE_STROKE)) head(`shape-head-${color}`, stroke);
-    // Heads are sized so the edge's head (0.25 wide stroke) is about 0.1 of a square larger than the colour's (0.17).
-    for (const [kind, stroke] of Object.entries(ANSWER_STROKE)) head(`answer-head-${kind}`, stroke, kind === "edge" ? 3.1 : 4);
+    }
     children.push(defs);
   }
-  if (answer) {
-    // The edge is the same arrow drawn wider underneath; its head, scaled by stroke width, rims the coloured one.
-    const line = arrowLine(answer.from, answer.to, state.orientation, 0.68);
-    children.push(createSvgEl("line", { ...line, stroke: ANSWER_STROKE.edge, "marker-end": "url(#answer-head-edge)", class: "answer-arrow answer-arrow-edge" }));
-    const inner = arrowLine(answer.from, answer.to, state.orientation, 0.62);
-    children.push(createSvgEl("line", { ...inner, stroke: ANSWER_STROKE[answer.kind], "marker-end": `url(#answer-head-${answer.kind})`, class: `answer-arrow answer-arrow-${answer.kind}` }));
-  }
-  if (threat) children.push(shapeElement(threat, { threat }));
+  for (const arrow of engine) children.push(buildSvg(arrowParts(arrow, state.orientation, arrowWidth())));
   for (const shape of shapes) children.push(shapeElement(shape));
   if (drawing?.current) children.push(shapeElement(makeShape(drawing.from, drawing.current, drawing.color), { pending: true }));
   layer.replaceChildren(...children);
+  renderVariationLegend(engine.find((arrow) => arrow.kind !== "threat")?.kind ?? null);
 }
 
 dom.boardThemeWrap.addEventListener("mousedown", (event) => {
@@ -4355,7 +4368,7 @@ function stepBackInVariation() {
   state.boardEpoch++;
   state.variationEvalRunId++;
   const sim = replayVariation(state.positions[state.variationBasePly], state.variationUci);
-  board.removeArrows();
+  setLineArrow(null);
   showPosition(sim.fen(), true);
   updateCapturedPieces(sim.fen());
   renderVariationBanner();

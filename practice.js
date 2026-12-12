@@ -3,6 +3,7 @@
 // only after the result that earned them is saved.
 import { COLOR, FEN, INPUT_EVENT_TYPE } from "./vendor/cm-chessboard/src/Chessboard.js";
 import { MARKER_TYPE } from "./vendor/cm-chessboard/src/extensions/markers/Markers.js";
+import { arrowParts, buildSvg } from "./board-shapes.js";
 import { clearPlayedMove, createBoard, markPlayedMove, renderCoordinates, requestPromotion, setPieceSet } from "./board-setup.js";
 import { attachBoardKeyboard } from "./board-keyboard.js";
 import { compareRootMoves } from "./analysis.js";
@@ -25,7 +26,6 @@ import { STOCKFISH_WORKER_PATH } from "./vendor/stockfish/engine-config.js";
 
 const extension = globalThis.browser ?? globalThis.chrome;
 const area = extension?.storage?.local ?? webStorageArea(globalThis.localStorage);
-const ARROW_BEST = { class: "arrow-best" };
 const PHASE_LABELS = { opening: "Opening", middlegame: "Middlegame", endgame: "Endgame" };
 const BOARD_THEMES = ["tournament", "emerald", "slate", "walnut"];
 const PIECE_MOTION_MS = 160;
@@ -143,6 +143,14 @@ const board = createBoard(dom.board, { position: FEN.empty });
 const showCoordinates = (orientation) => renderCoordinates(byId("rankCoords"), byId("fileCoords"), orientation);
 showCoordinates("w");
 const userColor = (puzzle) => (puzzle.color === "b" ? COLOR.black : COLOR.white);
+
+/** The best move after a puzzle ends, drawn with the review's arrow component in the shape layer. */
+function showBestArrow(move) {
+  const layer = byId("shapeLayer");
+  if (!layer) return;
+  const arrow = move ? arrowParts({ from: move.from, to: move.to, kind: "best" }, board.getOrientation(), "standard") : null;
+  layer.replaceChildren(...(arrow ? [buildSvg(arrow)] : []));
+}
 let engine = null;
 let engineFailed = false;
 
@@ -526,7 +534,7 @@ function loadCurrentPuzzle() {
   showCoordinates(puzzle.color === "b" ? "b" : "w");
   board.setPosition(puzzle.fen, false);
   showSideToMove(game.turn());
-  board.removeArrows();
+  showBestArrow(null);
   board.removeMarkers(MARKER_TYPE.circle);
   const last = parseUciMove(puzzle.history.at(-1));
   if (last) markPlayedMove(board, last.from, last.to);
@@ -911,7 +919,7 @@ function finishPuzzle(message, tone) {
   setPrompt(message, tone);
   announce(message);
   const best = parseUciMove(puzzle.best.uci);
-  if (best) board.addArrow(ARROW_BEST, best.from, best.to);
+  showBestArrow(best);
   dom.hintBtn.classList.add("hidden");
   dom.revealBtn.classList.add("hidden");
   dom.showLineBtn.classList.toggle("hidden", puzzle.best.pv.length < 2);
@@ -969,7 +977,7 @@ async function finishSession() {
   const played = state.results.size > 0;
   state.puzzle = null;
   board.disableMoveInput();
-  board.removeArrows();
+  showBestArrow(null);
   board.removeMarkers(MARKER_TYPE.circle);
   clearPlayedMove(board);
   dom.controls.classList.add("hidden");
@@ -1226,7 +1234,7 @@ dom.showLineBtn.addEventListener("click", () => {
     state.lineTimer = null;
     const nextStep = state.lineStep === null || state.lineStep >= line.length ? 1 : state.lineStep + 1;
     try {
-      board.removeArrows();
+      showBestArrow(null);
       board.setPosition(playTo(nextStep), false);
     } catch {
       stopLine();
@@ -1237,7 +1245,7 @@ dom.showLineBtn.addEventListener("click", () => {
     return;
   }
   stopLine();
-  board.removeArrows();
+  showBestArrow(null);
   board.setPosition(playTo(0), false);
   let index = 0;
   state.lineTimer = setInterval(() => {

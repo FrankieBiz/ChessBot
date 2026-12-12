@@ -55,6 +55,33 @@
   --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
   --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  /* Engine arrows (board-shapes.js, arrowParts): a dark casing under a coloured core, in square units. The casing
+     carries 3:1 against every square; the core carries the colour. Widths match ARROW_SIZES in board-shapes.js. */
+  --arrow-casing: #14120f;
+  --arrow-best: #81b64c;
+  --arrow-reply: #e8823c;
+  --arrow-threat: #e0524f;
+  --arrow-core: 0.17;
+  --arrow-casing-w: 0.25;
+  --arrow-core-minor: 0.12;
+  --arrow-casing-w-minor: 0.2;
+  --arrow-rim: 0.08;
+  --arrow-opacity: 0.9;
+}
+
+/* Board settings (review.js and practice.js, applyBoardPrefs), set on the root so the board and its legends agree. */
+[data-arrow-width="bold"] {
+  --arrow-core: 0.22;
+  --arrow-casing-w: 0.3;
+  --arrow-core-minor: 0.17;
+  --arrow-casing-w-minor: 0.25;
+}
+
+/* Colour-blind friendly (Okabe-Ito): a deliberate exception to the One Accent Rule, chosen by the player. */
+[data-arrow-colors="colorblind"] {
+  --arrow-best: #56b4e9;
+  --arrow-reply: #e69f00;
+  --arrow-threat: #d55e00;
 }
 
 * {
@@ -656,31 +683,7 @@ html, body {
   }
 }
 
-/* Comparison Arrows */
-.cm-chessboard .arrows .arrow.arrow-best .arrow-head {
-  fill: rgba(129, 182, 76, 0.94);
-}
-.cm-chessboard .arrows .arrow.arrow-best .arrow-line {
-  stroke: rgba(129, 182, 76, 0.9);
-}
-.cm-chessboard .arrows .arrow.arrow-played-bad .arrow-head {
-  fill: rgba(224, 82, 79, 0.94);
-}
-.cm-chessboard .arrows .arrow.arrow-played-bad .arrow-line {
-  stroke: rgba(224, 82, 79, 0.9);
-}
-.cm-chessboard .arrows .arrow.arrow-brilliant .arrow-head {
-  fill: rgba(38, 198, 218, 0.94);
-}
-.cm-chessboard .arrows .arrow.arrow-brilliant .arrow-line {
-  stroke: rgba(38, 198, 218, 0.9);
-}
-
-.cm-chessboard .arrows .arrow.arrow-coach-reply .arrow-head { fill: #ec9a76; }
-.cm-chessboard .arrows .arrow.arrow-coach-reply .arrow-line { stroke: #ec9a76; }
 .cm-chessboard .marker.marker-frame-danger { fill: #ec9a76; opacity: .85; }
-.cm-chessboard .arrows .arrow.arrow-tactic .arrow-head { fill: #e2574c; }
-.cm-chessboard .arrows .arrow.arrow-tactic .arrow-line { stroke: #e2574c; stroke-dasharray: 3 2; }
 
 /* Transport Controls */
 .nav-controls {
@@ -1904,14 +1907,66 @@ a.btn {
   opacity: 0.5;
 }
 
-.shape-layer .shape-threat {
-  stroke-dasharray: 0.22 0.14;
-  stroke-linecap: butt;
-  opacity: 0.9;
+/* Engine arrows: best line and better move, the opponent's reply (origin dot) and the threat (dashed core).
+   Opacity sits on the group, so the casing and the core never blend into each other. Arrows never animate. */
+.shape-layer .arrow { opacity: var(--arrow-opacity); }
+.arrow-best { --arrow-color: var(--arrow-best); }
+.arrow-reply { --arrow-color: var(--arrow-reply); }
+.arrow-threat { --arrow-color: var(--arrow-threat); }
+
+.arrow .arrow-casing,
+.arrow .arrow-core {
+  fill: none;
+  stroke-linecap: round;
 }
 
-.shape-layer .shape-threat.is-minor {
-  opacity: 0.45;
+.arrow .arrow-casing {
+  stroke: var(--arrow-casing);
+  stroke-width: var(--arrow-casing-w);
+}
+
+.arrow .arrow-core {
+  stroke: var(--arrow-color);
+  stroke-width: var(--arrow-core);
+}
+
+/* The casing's head is the core's head with a rim, so it always shows about 0.04 square around it. */
+.arrow .arrow-casing-head {
+  fill: var(--arrow-casing);
+  stroke: var(--arrow-casing);
+  stroke-width: var(--arrow-rim);
+  stroke-linejoin: round;
+}
+
+.arrow .arrow-core-head,
+.arrow .arrow-core-dot { fill: var(--arrow-color); }
+.arrow .arrow-casing-dot { fill: var(--arrow-casing); }
+
+/* The threat alternates red and near-black: a dashed core over a solid casing. */
+.arrow-threat .arrow-core {
+  stroke-dasharray: 0.22 0.14;
+  stroke-linecap: butt;
+}
+
+/* A minor threat is thinner, not fainter. */
+.arrow.is-minor .arrow-casing { stroke-width: var(--arrow-casing-w-minor); }
+.arrow.is-minor .arrow-core { stroke-width: var(--arrow-core-minor); }
+
+/* The same glyph, 16 by 6 px, beside the words that name an arrow: the board's key sits in the text. */
+.arrow-legend {
+  --arrow-core: 2;
+  --arrow-casing-w: 3.4;
+  --arrow-rim: 1.4;
+  width: 16px;
+  height: 6px;
+  flex: none;
+  overflow: visible;
+}
+
+.arrow-legend .arrow-threat .arrow-core { stroke-dasharray: 2.4 1.6; }
+.banner-threat.is-minor .arrow-legend {
+  --arrow-core: 1.2;
+  --arrow-casing-w: 2.6;
 }
 
 /* Threat banner */
@@ -1937,6 +1992,9 @@ a.btn {
 }
 
 .threat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
   font-size: 12px;
   font-weight: 800;
   background: rgba(224, 82, 79, 0.24);
@@ -2263,16 +2321,6 @@ a.btn {
   line-height: var(--lh-label);
   color: var(--text-secondary);
 }
-
-/* The review's answer arrows, drawn in the shape layer: solid, with a dark edge. */
-.shape-layer .answer-arrow {
-  fill: none;
-  stroke-linecap: round;
-}
-
-.shape-layer .answer-arrow-edge { stroke-width: 0.25; }
-.shape-layer .answer-arrow-reply,
-.shape-layer .answer-arrow-better { stroke-width: 0.17; }
 
 /* The played move: a faint amber wash where it started, amber corner marks where it landed. */
 .cm-chessboard .markers .marker.marker-played-from {
