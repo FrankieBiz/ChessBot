@@ -1,7 +1,7 @@
 // Practice progress: XP, levels, the five-day scoresheet, today's ring and the tactic collection.
 // Pure functions: no storage, DOM or clock access. The spaced-review schedule in deck.js is never changed
 // here; progress only adds rewards on top of a result that deck.js already decided.
-import { OUTCOMES, addDays, buildSession, dueCount, isDue } from "./deck.js";
+import { DEFAULT_DAILY_CAP, OUTCOMES, addDays, buildSession, dueCount, isDue } from "./deck.js";
 import { TACTIC_LABEL, findTactic } from "./motifs.js";
 import { replayGame } from "./variation.js";
 
@@ -10,12 +10,23 @@ export const PROGRESS_VERSION = 1;
 export const XP_PER_SOLVE = 10;
 export const XP_PER_LEVEL = 100;
 export const ROW_DAYS = 5;
+/** The daily limit's bounds, shared by the page and the locked save. */
+export const MAX_DAILY_CAP = 200;
+/** Momentum: each earning day adds one step, each missed day takes one away; a step is +1 XP a solve. */
+export const MAX_MOMENTUM = 5;
+/** The practice rating: an Elo-style number for this extension only, not a chess rating. */
+export const START_RATING = 1200;
+const RATING_FLOOR = 400;
+const RATING_CEILING = 3000;
 /** The collection's tactics, in a stable order. */
 export const TACTIC_KINDS = Object.freeze(Object.keys(TACTIC_LABEL));
 // deck.js stores this many plies of each engine line.
 const EVIDENCE_PLIES = 8;
 // motifs.js counts the payoff over the tactic's move and this many plies after it, then any exchange still running.
 const PAYOFF_PLIES = 5;
+// motifs.js names a tactic only when it wins at least this much material, unless it mates.
+const MIN_GAIN = 2;
+const PIECE_VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
 
 const isCount = (value) => Number.isSafeInteger(value) && value >= 0;
 const isPlainObject = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -24,35 +35,58 @@ const isPlainObject = (value) => Boolean(value) && typeof value === "object" && 
 export const isIsoDate = (value) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)
   && addDays(value, 0) === value;
 
-export function emptyProgress() {
-  return { v: PROGRESS_VERSION, solves: 0, days: 0, lastDay: null, finds: {} };
+/** The daily limit from saved settings, or the default when it is missing or out of bounds. */
+export function dailyCapFrom(settings) {
+  const stored = isPlainObject(settings) ? settings.dailyCap : undefined;
+  return Number.isInteger(stored) && stored >= 1 && stored <= MAX_DAILY_CAP ? stored : DEFAULT_DAILY_CAP;
 }
 
+export function emptyProgress() {
+  return {
+    v: PROGRESS_VERSION, solves: 0, days: 0, lastDay: null, finds: {},
+    bonus: 0, momentum: 0, rating: START_RATING, rated: 0,
+  };
+}
+
+const optional = (value, check) => value === undefined || check(value);
+
 /**
- * Read the stored progress record. Status is "absent" (never earned: start from zero), "ok", "newer" (a later
- * ChessBot wrote it) or "malformed". Only "absent" and "ok" may be written; the other two stay untouched.
+ * Read the stored progress record. Status is "absent" (no key: start from zero), "ok", "newer" (a later
+ * ChessBot wrote it) or "malformed" (including a stored null). Only "absent" and "ok" may be written; the
+ * other two stay untouched. Pass `undefined` only when the key is missing.
  */
 export function readProgress(stored) {
-  if (stored === undefined || stored === null) return { status: "absent", progress: emptyProgress() };
+  if (stored === undefined) return { status: "absent", progress: emptyProgress() };
   if (!isPlainObject(stored)) return { status: "malformed", progress: null };
   if (typeof stored.v === "number" && Number.isFinite(stored.v) && stored.v > PROGRESS_VERSION) {
     return { status: "newer", progress: null };
   }
-  const { v, solves, days, lastDay, finds } = stored;
+  const { v, solves, days, lastDay, finds, bonus, momentum, rating, rated, last } = stored;
   const valid = v === PROGRESS_VERSION && isCount(solves) && isCount(days) && days <= solves
     && (days === 0 ? lastDay === null : isIsoDate(lastDay)) && isPlainObject(finds)
     && Object.entries(finds).every(([kind, count]) => Object.hasOwn(TACTIC_LABEL, kind) && isCount(count) && count > 0)
-    && Object.values(finds).reduce((sum, count) => sum + count, 0) <= solves;
-  return valid
-    ? { status: "ok", progress: { v, solves, days, lastDay, finds: { ...finds } } }
-    : { status: "malformed", progress: null };
+    && Object.values(finds).reduce((sum, count) => sum + count, 0) <= solves
+    && optional(bonus, (value) => isCount(value) && value <= solves * MAX_MOMENTUM)
+    && optional(momentum, (value) => isCount(value) && value <= MAX_MOMENTUM)
+    && optional(rating, (value) => Number.isSafeInteger(value) && value >= RATING_FLOOR && value <= RATING_CEILING)
+    && optional(rated, isCount)
+    && optional(last, (value) => typeof value === "string" && value.length <= 64);
+  if (!valid) return { status: "malformed", progress: null };
+  const progress = {
+    v, solves, days, lastDay, finds: { ...finds },
+    bonus: bonus ?? 0, momentum: momentum ?? 0, rating: rating ?? START_RATING, rated: rated ?? 0,
+  };
+  if (last !== undefined) progress.last = last;
+  return { status: "ok", progress };
 }
 
 export const canWriteProgress = (read) => read.status === "ok" || read.status === "absent";
 
-/** XP and level from the number of solves: 10 XP each, a level every 100 XP, starting at level 1. */
-export function levelInfo(solves) {
-  const xp = solves * XP_PER_SOLVE;
+/** Total XP: 10 for each earned solve plus any momentum bonus. */
+export const xpOf = (progress) => progress.solves * XP_PER_SOLVE + (progress.bonus ?? 0);
+
+/** The level from total XP: a level every 100 XP, starting at level 1. */
+export function levelInfo(xp) {
   const level = 1 + Math.floor(xp / XP_PER_LEVEL);
   return { xp, level, next: level + 1, toNext: XP_PER_LEVEL - (xp % XP_PER_LEVEL) };
 }
@@ -102,26 +136,118 @@ export function earnsCredit({ before, today, reviewedToday, cap }) {
   return Boolean(before) && isDue({ schedule: before }, today) && reviewedToday < cap;
 }
 
-/** Add one earned solve. A day counts only when it is later than the last earning day. */
+/** Whole calendar days from one YYYY-MM-DD date to a later one. */
+export function daysBetween(from, to) {
+  const utc = (iso) => {
+    const [year, month, day] = iso.split("-").map(Number);
+    return Date.UTC(year, month - 1, day);
+  };
+  return Math.round((utc(to) - utc(from)) / 86_400_000);
+}
+
+/**
+ * Momentum as of `today`: one step lost for each day missed since the last earning day, never below zero.
+ * It only lowers the bonus on future solves; XP already earned never changes.
+ */
+export function momentumOn(progress, today) {
+  const momentum = progress.momentum ?? 0;
+  if (!progress.lastDay || today <= progress.lastDay) return momentum;
+  return Math.max(0, momentum - Math.max(0, daysBetween(progress.lastDay, today) - 1));
+}
+
+/** The momentum multiplier shown to the player: x1.0 to x1.5. */
+export const multiplierFor = (momentum) => 1 + momentum / XP_PER_SOLVE;
+
+/**
+ * Add one earned solve. A day counts only when it is later than the last earning day. The first solve of a new
+ * day raises momentum by one step after any decay; each solve earns 10 XP plus one XP per momentum step.
+ */
 export function addSolve(progress, { today, kind = null }) {
   const newDay = progress.lastDay === null || today > progress.lastDay;
   const known = kind !== null && Object.hasOwn(TACTIC_LABEL, kind) ? kind : null;
   const finds = { ...progress.finds };
   if (known) finds[known] = (finds[known] ?? 0) + 1;
+  // The very first earning day starts at x1.0; each later earning day adds a step after any decay.
+  let momentum = progress.momentum ?? 0;
+  if (newDay && progress.lastDay !== null) momentum = Math.min(MAX_MOMENTUM, momentumOn(progress, today) + 1);
   const next = {
-    v: PROGRESS_VERSION,
+    ...emptyProgress(),
+    ...progress,
     solves: progress.solves + 1,
     days: progress.days + (newDay ? 1 : 0),
     lastDay: newDay ? today : progress.lastDay,
     finds,
+    bonus: (progress.bonus ?? 0) + momentum,
+    momentum,
   };
-  const level = levelInfo(next.solves).level;
+  const level = levelInfo(xpOf(next)).level;
   return {
     progress: next,
     award: {
-      xp: XP_PER_SOLVE, newDay, kind: known, firstFind: Boolean(known) && !progress.finds[known],
-      level, levelUp: level > levelInfo(progress.solves).level,
+      xp: XP_PER_SOLVE + momentum, bonus: momentum, newDay, kind: known, firstFind: Boolean(known) && !progress.finds[known],
+      level, levelUp: level > levelInfo(xpOf(progress)).level,
     },
+  };
+}
+
+/**
+ * A puzzle's practice rating from how often players find a sound move there (`findChance`, 0 to 100): harder
+ * puzzles rate higher. Without an estimate a puzzle rates at the starting rating.
+ */
+export function puzzleRatingFor(puzzle) {
+  const chance = puzzle?.findChance;
+  if (!Number.isFinite(chance)) return START_RATING;
+  return Math.round(Math.min(2000, Math.max(600, START_RATING + 10 * (50 - chance))));
+}
+
+/** One Elo-style practice-rating update: `score` 1 for a first-try pass, 0 for a fail. */
+export function applyRating(progress, { puzzleRating, score }) {
+  const rating = progress.rating ?? START_RATING;
+  const rated = progress.rated ?? 0;
+  const k = rated < 10 ? 32 : 16;
+  const expected = 1 / (1 + 10 ** ((puzzleRating - rating) / 400));
+  const next = Math.min(RATING_CEILING, Math.max(RATING_FLOOR, Math.round(rating + k * (score - expected))));
+  return { progress: { ...progress, rating: next, rated: rated + 1 }, rating: { before: rating, after: next } };
+}
+
+/**
+ * Apply one saved result's credit to progress: an earned solve, a practice-rating update, or both, stamped with
+ * the result's write token so a retry can tell whether this record already holds it.
+ */
+export function applyCredit(progress, { today, earns, kind = null, rate = null, token }) {
+  let next = { ...emptyProgress(), ...progress };
+  let award = null;
+  let rating = null;
+  if (earns) ({ progress: next, award } = addSolve(next, { today, kind }));
+  if (rate) ({ progress: next, rating } = applyRating(next, rate));
+  return { progress: { ...next, last: token }, award, rating };
+}
+
+/**
+ * The analysis a result was judged against: the position, the game move, the best move and line, the stored
+ * lines and their evaluations, and the grade. A re-review that changes any of these makes an earlier judgement
+ * stale; changes to names, dates, theme or schedule do not.
+ */
+export function analysisFingerprint(puzzle) {
+  return JSON.stringify([
+    puzzle?.fen ?? null, puzzle?.initialFen ?? null, puzzle?.history ?? null, puzzle?.gameMove?.uci ?? null,
+    puzzle?.best?.uci ?? null, puzzle?.best?.pv ?? null,
+    (puzzle?.root?.lines ?? []).map((line) => [line?.pv ?? null, line?.eval ?? null, line?.winWhite ?? null]),
+    puzzle?.root?.eval ?? null, puzzle?.root?.winWhite ?? null, puzzle?.grade ?? null, puzzle?.missedMate ?? null,
+  ]);
+}
+
+/** Mastery marks for one tactic: finds needed for each of four marks. */
+export const MASTERY_MARKS = Object.freeze([1, 3, 6, 10]);
+
+/** Progress toward the next mastery mark for a tactic with `count` finds. */
+export function masteryFor(count) {
+  const reached = MASTERY_MARKS.filter((mark) => count >= mark).length;
+  const next = MASTERY_MARKS[reached] ?? null;
+  const floor = reached ? MASTERY_MARKS[reached - 1] : 0;
+  return {
+    reached, total: MASTERY_MARKS.length, next,
+    fraction: next === null ? 1 : (count - floor) / (next - floor),
   };
 }
 
@@ -184,16 +310,38 @@ export function verifiedFind(puzzle, line) {
   }
   const tactic = findTactic(puzzle.fen, line.slice(0, EVIDENCE_PLIES), { baselineFen });
   if (!tactic || tactic.ply !== 0 || !Object.hasOwn(TACTIC_LABEL, tactic.kind)) return null;
-  if (!tactic.mates && exchangeCutOff(moves)) return null;
+  if (!tactic.mates && recaptureErasesGain(puzzle.fen, moves, baselineFen)) return null;
   return tactic;
 }
 
-/** A stored line cut off while the payoff's exchange is still running can't prove the material is kept. */
-function exchangeCutOff(moves) {
-  if (moves.length < EVIDENCE_PLIES) return false;
+function materialFor(game, color) {
+  let total = 0;
+  for (const piece of game.board().flat()) {
+    if (piece) total += (piece.color === color ? 1 : -1) * PIECE_VALUE[piece.type];
+  }
+  return total;
+}
+
+/**
+ * Whether the line stops with an exchange still open. When the payoff window reaches the end of the available
+ * line on a capture, try every legal recapture on that square: if one leaves less than the tactic's minimum
+ * gain, the line doesn't prove the material is kept. Short lines are checked the same way as long ones.
+ */
+function recaptureErasesGain(fen, moves, baselineFen) {
   let end = PAYOFF_PLIES + 1;
   while (end < moves.length && moves[end - 1].captured && moves[end].captured) end++;
-  return end >= moves.length && Boolean(moves.at(-1).captured);
+  if (end < moves.length) return false;
+  const last = moves.at(-1);
+  if (!last?.captured) return false;
+  const game = replayGame(fen, moves.map((move) => move.lan));
+  const mover = moves[0].color;
+  const start = materialFor(replayGame(baselineFen, []), mover);
+  return game.moves({ verbose: true }).filter((move) => move.to === last.to && move.captured).some((move) => {
+    game.move(move);
+    const gain = materialFor(game, mover) - start;
+    game.undo();
+    return gain < MIN_GAIN;
+  });
 }
 
 /** The tactic kind to award for an accepted move, or null. */
@@ -206,7 +354,8 @@ export function findFor({ puzzle, uci, verdict, comparison = null }) {
  * { id, outcome, saved, award, recovered, dropped }. A failed card solved later in the session counts once as recovered.
  */
 export function recap(results) {
-  // A result another tab saved first, or on a card a re-review removed, belongs to neither count.
+  // A result another tab saved first, a re-review replaced, or on a card a re-review removed, belongs to
+  // neither count.
   results = results.filter((result) => !result.dropped);
   const saved = results.filter((result) => result.saved && result.outcome !== OUTCOMES.unverified);
   const reviewed = saved.length;
@@ -217,6 +366,7 @@ export function recap(results) {
   return {
     reviewed, firstTry, recovered,
     xp: awards.reduce((sum, award) => sum + award.xp, 0),
+    bonus: awards.reduce((sum, award) => sum + (award.bonus ?? 0), 0),
     newFinds: awards.filter((award) => award.firstFind).map((award) => award.kind),
     levelReached: awards.filter((award) => award.levelUp).map((award) => award.level).at(-1) ?? null,
     unsaved: results.filter((result) => !result.saved && result.outcome !== OUTCOMES.unverified).length,

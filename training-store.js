@@ -1,4 +1,6 @@
-import { PROGRESS_KEY, addSolve, canWriteProgress, earnsCredit, readProgress } from "./progress.js";
+import {
+  PROGRESS_KEY, analysisFingerprint, applyCredit, canWriteProgress, dailyCapFrom, earnsCredit, readProgress,
+} from "./progress.js";
 
 // Saved practice data. Each game and each puzzle has its own storage key, so the review page and a
 // Practice page can save at the same time without overwriting each other's records.
@@ -47,7 +49,8 @@ export async function loadTraining(area) {
   }
   return {
     version, writable: isWritableVersion(all[VERSION_KEY]), games, puzzles, settings: { ...(all[SETTINGS_KEY] ?? {}) },
-    progress: readProgress(all[PROGRESS_KEY]),
+    // A stored null or unreadable value is malformed, not missing.
+    progress: readProgress(PROGRESS_KEY in all ? all[PROGRESS_KEY] : undefined),
   };
 }
 
@@ -82,8 +85,11 @@ async function saveReviewLocked(area, { game, puzzles, removedIds = [] }) {
   const keys = puzzles.map((puzzle) => puzzleStorageKey(puzzle.id));
   const stored = keys.length ? await area.get(keys) : {};
   for (const [index, puzzle] of puzzles.entries()) {
-    const schedule = stored[keys[index]]?.schedule;
-    entries[keys[index]] = schedule && typeof schedule === "object" ? { ...puzzle, schedule } : puzzle;
+    const kept = stored[keys[index]];
+    const schedule = kept?.schedule;
+    entries[keys[index]] = schedule && typeof schedule === "object"
+      ? { ...puzzle, schedule, ...(kept.practiceWrite ? { practiceWrite: kept.practiceWrite } : {}) }
+      : puzzle;
   }
   try {
     await area.set(entries);
@@ -120,44 +126,76 @@ export function savePuzzle(area, puzzle) {
 const sameSchedule = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
- * Save one Practice result and any credit it earns, in one write, under the practice lock.
+ * Save one Practice result and any credit it earns under the practice lock.
  *
- * `before` is the card's schedule when the result was judged and `after` the schedule applyResult gave it.
- * Everything is re-read first: the card must still exist ("removed" otherwise) and still hold `before`
- * ("stale" when another tab or an earlier attempt changed it; "already" when it already holds `after`, as
- * after a write that landed but reported an error). Nothing is written in those cases, so a retry never
- * double-applies. `credit` ({ kind }) is passed only for a result that qualifies on the page; it earns when the
- * card was due and fewer than `cap` cards were reviewed today, and when the stored progress can be written.
- * Malformed or newer progress is left untouched and the schedule still saves.
+ * Arguments: `id`; `before`, the card's schedule when the result was judged, and `after`, the schedule
+ * applyResult gave it; `today`; `outcome`; `credit` ({ kind }), passed only for a result that qualifies on the
+ * page; `puzzleRating` for the practice rating; `fingerprint`, analysisFingerprint of the card that was judged;
+ * and `token`, a unique ID for this result.
  *
- * Resolves to { status, schedule, progress, award }: `progress` is the readProgress result after the write and
- * `award` the confirmed credit, or null. Rejects when the write fails, with nothing applied by this call.
+ * Everything is re-read first, including the daily limit from the saved settings. Nothing is written when the
+ * card is gone ("removed"), its analysis changed since judging ("revised"), or its schedule no longer holds
+ * `before` ("stale", or "duplicate" when another tab saved the same result). A result earns credit when the card
+ * was due and fewer than the saved limit were reviewed today, and when stored progress can be written; due
+ * results under the limit also update the practice rating. Malformed or newer progress stays untouched.
+ *
+ * The card is written first with this result's token and plan, then the progress, in one `set`. If a retry finds
+ * its own token on the card, the card part landed: it completes the progress part unless the progress record
+ * already carries the token ("saved" either way), so a partial write is finished and never applied twice.
+ *
+ * Resolves to { status, schedule, card, progress, award, rating, cap }. Rejects when the write fails.
  */
-export function saveResult(area, { id, before, after, today, cap, credit = null }) {
+export function saveResult(area, { id, before, after, today, outcome, credit = null, puzzleRating = null, fingerprint = null, token }) {
   return withPracticeLock(async () => {
     const key = puzzleStorageKey(id);
     const all = await area.get(null);
     if (!isWritableVersion(all[VERSION_KEY])) throw new TrainingVersionError();
-    const progress = readProgress(all[PROGRESS_KEY]);
+    const cap = dailyCapFrom(all[SETTINGS_KEY]);
+    const progress = readProgress(PROGRESS_KEY in all ? all[PROGRESS_KEY] : undefined);
     const stored = all[key];
-    if (!stored || typeof stored !== "object" || !stored.schedule) return { status: "removed", schedule: null, progress, award: null };
+    const reply = (status, extra = {}) => ({
+      status, schedule: stored?.schedule ?? null, card: stored ?? null, progress, award: null, rating: null, cap, ...extra,
+    });
+    if (!stored || typeof stored !== "object" || !stored.schedule) return reply("removed");
+    if (fingerprint !== null && analysisFingerprint(stored) !== fingerprint) return reply("revised");
     if (!sameSchedule(stored.schedule, before)) {
-      const status = sameSchedule(stored.schedule, after) ? "already" : "stale";
-      return { status, schedule: stored.schedule, progress, award: null };
+      const plan = stored.practiceWrite;
+      if (!(plan?.token === token && sameSchedule(stored.schedule, after))) {
+        return reply(sameSchedule(stored.schedule, after) ? "duplicate" : "stale");
+      }
+      // This result's card write landed earlier; finish its progress part if that didn't.
+      if (!plan.writesProgress || !canWriteProgress(progress) || progress.progress.last === token) {
+        return reply("saved", { recovered: true });
+      }
+      const credited = applyCredit(progress.progress, { ...plan, today: stored.schedule.lastReviewed ?? today });
+      await area.set({ [PROGRESS_KEY]: credited.progress });
+      return reply("saved", {
+        schedule: after, progress: { status: "ok", progress: credited.progress }, award: credited.award, rating: credited.rating,
+      });
     }
     const reviewedToday = Object.entries(all).filter(([name, value]) => name.startsWith(PUZZLE_PREFIX)
       && value?.schedule?.lastReviewed === today).length;
-    const entries = { [key]: { ...stored, schedule: after } };
-    let award = null;
-    let next = progress;
-    if (credit && canWriteProgress(progress) && earnsCredit({ before, today, reviewedToday, cap })) {
-      const added = addSolve(progress.progress, { today, kind: credit.kind ?? null });
-      entries[PROGRESS_KEY] = added.progress;
-      award = added.award;
-      next = { status: "ok", progress: added.progress };
+    const eligible = earnsCredit({ before, today, reviewedToday, cap });
+    const rated = eligible && Number.isFinite(puzzleRating) && (outcome === "pass" || outcome === "fail");
+    const plan = {
+      token, earns: eligible && Boolean(credit), kind: credit?.kind ?? null,
+      rate: rated ? { puzzleRating, score: outcome === "pass" ? 1 : 0 } : null,
+    };
+    plan.writesProgress = (plan.earns || Boolean(plan.rate)) && canWriteProgress(progress);
+    // The card goes first, so a write that stops partway leaves a card that a retry recognises as its own.
+    const entries = { [key]: { ...stored, schedule: after, practiceWrite: plan } };
+    let credited = null;
+    if (plan.writesProgress) {
+      credited = applyCredit(progress.progress, { ...plan, today });
+      entries[PROGRESS_KEY] = credited.progress;
     }
     await area.set(entries);
-    return { status: "saved", schedule: after, progress: next, award };
+    return reply("saved", {
+      schedule: after,
+      progress: credited ? { status: "ok", progress: credited.progress } : progress,
+      award: credited?.award ?? null,
+      rating: credited?.rating ?? null,
+    });
   });
 }
 
@@ -238,6 +276,9 @@ export async function gameKeyFor({ gameId, initialFen, history }) {
   return `pgn:${hex.slice(0, 16)}`;
 }
 
+/** What webStorageArea returns for a stored value that isn't valid JSON: present, but not readable. */
+export const UNREADABLE = Object.freeze({ unreadable: true });
+
 /** A `storage.local` stand-in over Web Storage, for pages opened outside the extension. */
 export function webStorageArea(storage) {
   const read = (key) => {
@@ -246,7 +287,7 @@ export function webStorageArea(storage) {
     try {
       return JSON.parse(raw);
     } catch {
-      return undefined;
+      return UNREADABLE;
     }
   };
   return {
