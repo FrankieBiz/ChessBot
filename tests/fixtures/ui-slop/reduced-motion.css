@@ -1,0 +1,5 @@
+/* Fixture: must fail the reduced-motion rule (1 finding, reported on the first motion line). */
+.toast { opacity: 0; }
+.toast.is-open { opacity: 1; transition: opacity 150ms ease-out; }
+@keyframes pulse { from { opacity: 1; } to { opacity: 0.6; } }
+.live { animation: pulse 1s ease-in-out infinite alternate; }

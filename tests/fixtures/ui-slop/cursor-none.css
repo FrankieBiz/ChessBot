@@ -1,0 +1,2 @@
+/* Fixture: must fail the cursor-none rule (1 finding). */
+.board.dragging { cursor: none; }

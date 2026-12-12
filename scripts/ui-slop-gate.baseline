@@ -1,0 +1,13 @@
+# UI slop gate baseline: findings already in the code when the gate was added.
+# Format: rule<TAB>file<TAB>trimmed line text. Regenerate with: npm run ui:gate -- --update-baseline
+banned-font	content.css	font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+banned-font	content.css	font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+banned-font	review.css	--font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+black-white	content.css	color: #ffffff;
+black-white	review.css	.count-jump:hover:not(:disabled) { color: #ffffff; text-decoration-color: rgba(255, 255, 255, 0.8); }
+black-white	review.css	.line-move:hover { background: var(--surface-hover); color: #fff; }
+black-white	review.css	.opening-study > summary:hover { color: #ffffff; }
+black-white	review.css	color: #fff;
+black-white	review.css	color: #ffffff;
+black-white	review.css	color: #ffffff;
+black-white	review.js	return (luminance + 0.05) / (0.0055 + 0.05) >= 4.5 ? "#11100e" : "#ffffff";

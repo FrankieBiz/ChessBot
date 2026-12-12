@@ -1,0 +1,5 @@
+/* Fixture: must fail the black-white rule (4 findings). */
+.a { color: #ffffff; }
+.b { background: #000000; }
+.c { color: #FFF; }
+.d { border-color: #000; }

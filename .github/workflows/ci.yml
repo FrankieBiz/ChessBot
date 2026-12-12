@@ -30,6 +30,14 @@ jobs:
       - run: npm ci
       - run: npm test
 
+  ui-gate:
+    name: UI slop gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      # Fails only on findings that are not in scripts/ui-slop-gate.baseline.
+      - run: bash scripts/ui-slop-gate.sh
+
   build:
     name: Build extension packages
     runs-on: ubuntu-latest

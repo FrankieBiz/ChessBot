@@ -1,0 +1,15 @@
+/* Fixture: must pass every rule. Near misses for each pattern. */
+:root {
+  --bg: #11100e;
+  --text: #f3f1ec;
+  --paper: #fff8e1;
+  --ink: #0000008a;
+  --font-sans: -apple-system, "Segoe UI", system-ui, sans-serif;
+  --transition-speed: 150ms;
+}
+.has-transition:hover { color: var(--text); }
+.panel { cursor: pointer; transition: opacity var(--transition-speed) ease-out; }
+.panel.is-static { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .panel { transition: none; }
+}
