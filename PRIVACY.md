@@ -20,12 +20,12 @@ None of this is sent to the ChessBot developers. Uninstalling the extension dele
 ## What leaves your device
 
 1. **Chess.com.** ChessBot sends requests to Chess.com's public API (`api.chess.com`):
-   - When you select ChessBot Review on a finished Chess.com game, it loads that game, using the game ID and the players' usernames from the page or the username you saved in Settings.
+   - ChessBot reads the page's game URL on your device to place the ChessBot Review button and, when you select the button on a finished game, sends usernames and archive dates to Chess.com's public API and matches the game ID against the IDs in the returned games on your device.
    - On the review page, it loads the public profile of each Chess.com player shown beside the board, and of the username you saved in Settings, to show their photo. Photos load from Chess.com's image servers (such as `images.chesscomfiles.com`).
    - When you open a player's games, it loads that player's public game archives.
 
-   Your Chess.com username is used only in these requests. Chess.com's privacy policy applies to them.
-2. **AI Coach, only if you set it up.** AI Coach is off until you set up a provider in Settings. Nothing is sent until you select AI Explain. Then ChessBot sends the position, the move played, its grade, and Stockfish's lines and evaluations to the endpoint you chose, with your API key if you entered one. Player names and the rest of the game are not sent. The endpoint can be OpenAI, DeepSeek, Google Gemini, any HTTPS address you enter, or a local model on `localhost` or `127.0.0.1`. The browser asks your permission for that address the first time. The provider's own privacy policy applies to what it does with the request.
+   ChessBot sends your Chess.com username to Chess.com's public API when it looks up games or loads public profiles for that username, and uses it on your device for display and to identify your side for the Weaknesses report and when importing PGNs. Chess.com's privacy policy applies to them.
+2. **AI Coach, only if you set it up.** AI Coach is off until you set up a provider in Settings. Nothing is sent until you select AI Explain. Then ChessBot sends the position, the side that played the move, the move played, its grade, the expected-score loss, Stockfish's lines and evaluations, the search depth and the selected model to the endpoint you chose, with your API key if you entered one. Player names and the rest of the game are not sent. The endpoint can be OpenAI, DeepSeek, Google Gemini, any HTTPS address you enter, or a local model on `localhost` or `127.0.0.1`. The browser asks your permission for that address the first time. The provider's own privacy policy applies to what it does with the request.
 3. **Links you choose to open.** Report a problem opens a GitHub bug form in a new tab, with your ChessBot version, browser and any error message in the link. It includes no game data, and nothing is filed unless you submit the form. Example games in opening study open on `lichess.org`.
 
 ## What ChessBot does not do
