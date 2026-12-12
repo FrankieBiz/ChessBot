@@ -186,16 +186,20 @@ check("re-review major 2: a limit lowered mid-set leaves the next card's schedul
 });
 
 const forkC = { ...fork, id: "chesscom:1:23", createdAt: "2026-12-03", phase: "endgame" };
-function practicePhase(phase) {
+function openWeaknesses() {
   if (!visible("panelReport")) ab("click", "#tabReportBtn");
   ab("wait", "#reportBody .report-row button");
+}
+
+function practicePhase(phase) {
+  openWeaknesses();
   evaluate(`[...document.querySelectorAll("#reportBody .report-row")]
     .find((row) => row.textContent.startsWith("${phase}")).querySelector("button").click();`);
   ab("wait", "#hintBtn");
   ab("focus", "#board");
 }
 
-function solveEndgameInAnotherTab({ lowerLimit }) {
+function solveEndgameInAnotherTab({ lowerLimit = false, expectedStep = 2 } = {}) {
   ab("tab", "new", `${url}/practice.html`);
   try {
     ab("wait", "#hintBtn");
@@ -207,7 +211,7 @@ function solveEndgameInAnotherTab({ lowerLimit }) {
       ab("press", "Tab");
       ab("wait", "--fn", 'JSON.parse(localStorage.getItem("practice:settings"))?.dailyCap === 2');
     }
-    assert.equal(stored(`training:card:${forkC.id}`).schedule.step, 2);
+    assert.equal(stored(`training:card:${forkC.id}`).schedule.step, expectedStep);
   } finally {
     ab("tab", "close");
   }
@@ -251,16 +255,22 @@ check("direct Weaknesses practice refreshes another tab's credit before offering
   const b = { ...forkB, phase: "opening" };
   const schedules = () => [fork, b, forkC].map((card) => stored(`training:card:${card.id}`).schedule);
   // B is due but the limit is full. C has already earned credit even with a slot left.
-  for (const [dailyCap, phase] of [[2, "Opening"], [3, "Endgame"]]) {
-    load({ ...base, ...fiveGames, ...cards(fork, b, forkC), "practice:settings": { dailyCap }, "practice:progress": progress });
+  for (const [initialCap, dailyCap, phase] of [[2, 2, "Opening"], [20, 2, "Opening"], [3, 3, "Endgame"]]) {
+    load({ ...base, ...fiveGames, ...cards(fork, b, forkC), "practice:settings": { dailyCap: initialCap }, "practice:progress": progress });
     keys(FORK_KEYS);
     ab("wait", "--text", "New find");
     // Also cover credit arriving while Weaknesses is already open.
-    if (dailyCap === 3) ab("click", "#tabReportBtn");
-    solveEndgameInAnotherTab({ lowerLimit: false });
+    if (dailyCap === 3) openWeaknesses();
+    solveEndgameInAnotherTab({ lowerLimit: initialCap !== dailyCap });
     const before = schedules();
     const credited = stored("practice:progress");
     assert.deepEqual([credited.rating, credited.finds.fork, credited.receipts.length], [1231, 2, 2]);
+    if (dailyCap === 2) {
+      openWeaknesses(); // Check the report before starting a set can refresh it again.
+      assert.equal(text("dueCount"), "1");
+      assert.match(text("practiceSubtitle"), /^1 due today · 3 saved puzzles · 0 mastered/);
+      assert.equal(evaluate('return document.getElementById("dailyCapInput").valueAsNumber;'), dailyCap);
+    }
     practicePhase(phase); // Skip Next in the first tab.
     assert.deepEqual({
       badge: text("sessionBadge"), ring: text("ringText"), due: text("dueCount"),
@@ -274,6 +284,90 @@ check("direct Weaknesses practice refreshes another tab's credit before offering
     assert.deepEqual(schedules(), before);
     assert.deepEqual(stored("practice:progress"), credited);
   }
+});
+
+function startEndgame(...list) {
+  load({ ...base, ...fiveGames, ...cards(...list), "practice:settings": { dailyCap: 3 }, "practice:progress": progress });
+  practicePhase("Endgame");
+}
+
+function expectExtraEndgame() {
+  assert.equal(visible("ruleText"), true);
+  assert.deepEqual([text("sessionBadge"), text("ruleText")],
+    ["Extra practice · Endgame", "Extra practice · This puzzle isn't due."]);
+  assert.doesNotMatch(evaluate('return document.getElementById("panelSession").innerText;'), /10 XP|XP a solve|New find/);
+}
+
+check("Endgame Next leaves a card mastered in another tab out of the first pass", () => {
+  startEndgame({ ...fork, phase: "endgame" }, { ...forkC, schedule: { ...forkC.schedule, step: 4 } });
+  assert.equal(text("sessionCounter"), "Puzzle 1 of 2");
+  keys(FORK_KEYS);
+  ab("wait", "--text", "New find");
+  solveEndgameInAnotherTab({ expectedStep: 4 });
+  const mastered = stored(`training:card:${forkC.id}`);
+  const { step, mastered: done, due, lapses } = mastered.schedule;
+  assert.deepEqual([step, done, due, lapses], [4, true, null, 0]);
+  const credited = stored("practice:progress");
+  expectRecapWithoutReviewing(mastered);
+  assert.equal(text("sessionDoneTitle"), "Practice complete");
+  assert.deepEqual(stored("practice:progress"), credited);
+});
+
+check("Endgame resumed through Today reflects another tab's credit and keeps the original save check", () => {
+  startEndgame(fork, forkC);
+  assert.equal(text("sessionBadge"), "Practice · Endgame");
+  solveEndgameInAnotherTab();
+  const saved = stored(`training:card:${forkC.id}`);
+  const credited = stored("practice:progress");
+  openWeaknesses();
+  assert.equal(text("dueCount"), "1");
+  ab("click", "#tabSessionBtn");
+  assert.equal(text("ringText"), "1 of 2 reviewed");
+  assert.match(text("ratingText"), /Practice rating 1216/);
+  expectExtraEndgame();
+  press("revealBtn");
+  ab("eval", 'navigator.locks.request("chessbot-practice-data", () => true)');
+  assert.deepEqual(stored(`training:card:${forkC.id}`), saved);
+  assert.deepEqual(stored("practice:progress"), credited);
+});
+
+check("Endgame repeat is extra practice even when the first attempt was due", () => {
+  startEndgame(forkC);
+  press("revealBtn");
+  press("nextBtn");
+  ab("wait", "#hintBtn");
+  assert.equal(text("sessionCounter"), "One more try");
+  expectExtraEndgame();
+  const failed = stored(`training:card:${forkC.id}`);
+  keys(FORK_KEYS);
+  ab("wait", "#nextBtn");
+  assert.deepEqual(stored(`training:card:${forkC.id}`), failed);
+  assert.deepEqual(stored("practice:progress"), progress);
+});
+
+check("Endgame drops a removed card but keeps early practice and the queued repeat", () => {
+  const early = { ...forkC, schedule: { ...forkC.schedule, due: "2026-12-13" } };
+  startEndgame({ ...fork, phase: "endgame" }, { ...forkB, phase: "endgame" }, early);
+  press("revealBtn");
+  ab("tab", "new", `${url}/practice.html`);
+  try {
+    evaluate(`localStorage.removeItem("training:card:${forkB.id}");`);
+  } finally {
+    ab("tab", "close");
+  }
+  press("nextBtn");
+  ab("wait", "#hintBtn");
+  assert.equal(text("sessionCounter"), "Puzzle 2 of 2");
+  expectExtraEndgame();
+  keys(FORK_KEYS);
+  ab("wait", "#nextBtn");
+  press("nextBtn");
+  ab("wait", "#hintBtn");
+  assert.equal(text("sessionCounter"), "One more try");
+  expectExtraEndgame();
+  assert.equal(stored(`training:card:${forkC.id}`).schedule.due, early.schedule.due);
+  assert.equal(stored(`training:card:${forkB.id}`), undefined);
+  assert.deepEqual(stored("practice:progress"), progress);
 });
 
 check("a cross-tab limit change preserves the local pending review and its repeat", () => {

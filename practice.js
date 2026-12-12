@@ -249,11 +249,15 @@ function checkIcon() {
   return svg;
 }
 
-// Keep the card's original eligibility while its result is on screen.
+// Only the display follows another tab's schedule. The active attempt keeps its
+// original puzzle so saveResult can detect a conflicting write.
 function earlyThemePuzzle() {
   if (state.mode !== "theme" || !state.puzzle) return false;
-  const schedule = state.results.get(state.puzzle.id)?.before ?? state.puzzle.schedule;
-  return !isDue({ schedule }, today);
+  if (isRepeat(state.queue)) return true;
+  const result = state.results.get(state.puzzle.id);
+  if (result && !result.dropped) return !isDue({ schedule: result.before }, today);
+  const saved = state.data.puzzles.get(state.puzzle.id);
+  return !saved || !isDue(saved, today);
 }
 
 /** Today's ring, level, five practice days and the XP rule. `award` picks the one accent motion for a new solve. */
@@ -287,12 +291,19 @@ function renderScoresheet({ award = null } = {}) {
   dom.levelText.textContent = info ? `Level ${info.level}` : "Progress";
   dom.levelNext.textContent = info ? `${info.toNext} XP to level ${info.next}` : "";
   const early = earlyThemePuzzle();
+  const extra = state.mode === "theme" && (early || atLimit);
+  // A first-pass result can itself fill the limit. Keep its badge until Next.
+  if (state.puzzle && (isRepeat(state.queue) || !state.results.has(state.puzzle.id))) {
+    dom.sessionBadge.textContent = state.mode === "theme"
+      ? `${extra ? "Extra practice" : "Practice"} · ${state.themeLabel}`
+      : "Daily review";
+  }
   dom.ruleText.textContent = atLimit ? "Extra practice · Daily limit reached."
     : early ? "Extra practice · This puzzle isn't due." : "Solve a due puzzle first try for 10 XP.";
   dom.ruleText.classList.toggle("hidden", !known || !canSave());
 
   // Momentum and the practice rating: labelled practice features, separate from the five-day scoresheet.
-  dom.momentumText.classList.toggle("hidden", !known || early || (state.mode === "theme" && atLimit));
+  dom.momentumText.classList.toggle("hidden", !known || extra);
   dom.ratingText.classList.toggle("hidden", !known || !progress.rated);
   if (known) {
     const momentum = momentumOn(progress, today);
@@ -443,17 +454,21 @@ function isLastPuzzle() {
 
 // Only trim the original first pass. Newly due cards are offered after the recap, and repeats
 // belong to this set even if the date, limit or saved schedules changed.
-function reconcileDailyQueue() {
+function reconcileQueue() {
   const { queue } = state;
-  if (state.mode !== "daily" || isRepeat(queue) || !currentId(queue)) return;
-  const due = queue.ids.slice(queue.index, queue.firstPass).filter((id) => {
+  if (isRepeat(queue) || !currentId(queue)) return;
+  // Theme practice allows early cards, but never a missing or mastered one.
+  const eligible = queue.ids.slice(queue.index, queue.firstPass).filter((id) => {
     const card = state.data.puzzles.get(id);
-    return card && isDue(card, today);
+    return card && (state.mode === "theme" ? !card.schedule.mastered : isDue(card, today));
   });
-  const reviewed = allPuzzles().filter((card) => card.schedule.lastReviewed === today).length;
-  const remaining = due.slice(0, Math.max(0, dailyCap() - reviewed));
+  let remaining = eligible;
+  if (state.mode === "daily") {
+    const reviewed = allPuzzles().filter((card) => card.schedule.lastReviewed === today).length;
+    remaining = eligible.slice(0, Math.max(0, dailyCap() - reviewed));
+    state.deferred += eligible.length - remaining.length;
+  }
   if (remaining.length === queue.firstPass - queue.index) return;
-  state.deferred += due.length - remaining.length;
   state.queue = {
     ...queue, firstPass: queue.index + remaining.length,
     ids: [...queue.ids.slice(0, queue.index), ...remaining, ...queue.ids.slice(queue.firstPass)],
@@ -463,7 +478,7 @@ function reconcileDailyQueue() {
 function loadCurrentPuzzle() {
   // A fresh attempt is dated on the day it starts; the set already under way keeps its results and repeats.
   updateDay();
-  reconcileDailyQueue();
+  reconcileQueue();
   stopLine();
   cancelMotion();
   state.epoch++;
@@ -504,10 +519,6 @@ function loadCurrentPuzzle() {
 
   const { firstPass, index } = state.queue;
   dom.sessionCounter.textContent = isRepeat(state.queue) ? "One more try" : `Puzzle ${index + 1} of ${firstPass}`;
-  const extra = state.mode === "theme" && (earlyThemePuzzle() || todayRing(playable(), { today, cap: dailyCap() }).reviewed >= dailyCap());
-  dom.sessionBadge.textContent = state.mode === "theme"
-    ? `${extra ? "Extra practice" : "Practice"} · ${state.themeLabel}`
-    : "Daily review";
   const moveNumber = puzzle.fen.split(" ")[5];
   const side = game.turn() === "b" ? "Black" : "White";
   dom.puzzleContext.textContent = `${side} to move · Move ${moveNumber} vs ${puzzle.opponent || "your opponent"} · ${puzzle.gameDate}`;
