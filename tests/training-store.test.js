@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import {
   MAX_GAMES, TRAINING_VERSION, TrainingVersionError, gameKeyFor, loadTraining, pruneGames, savePuzzle, saveResult,
   saveReview, saveSettings, webStorageArea, UNREADABLE,
 } from "../training-store.js";
 import { OUTCOMES, applyResult } from "../deck.js";
-import { PROGRESS_KEY, analysisFingerprint, attemptStep, emptyProgress, newAttempt, qualifies } from "../progress.js";
+import { MAX_RECEIPTS, PROGRESS_KEY, analysisFingerprint, attemptStep, emptyProgress, newAttempt, qualifies } from "../progress.js";
 
 class MemoryArea {
   constructor(initial = {}) {
@@ -634,6 +635,18 @@ test("a fail in between, which adds no credit, doesn't make A's retry add credit
     assert.deepEqual([progress.solves, progress.finds.fork, progress.rev], [1, 1, 1], String(split));
     assert.equal(aRetry.replayed, true, String(split));
   }
+});
+
+test("only credited results rotate the receipt IDs described in the privacy policy", async () => {
+  const area = new MemoryArea(legacyStore());
+  const pass = resultFor(area.data["training:card:g1:5"], OUTCOMES.pass);
+  await saveResult(area, pass);
+  for (let i = 0; i < MAX_RECEIPTS; i++) {
+    await saveResult(area, resultFor(area.data["training:card:g1:9"], OUTCOMES.fail));
+  }
+  assert.deepEqual(area.data[PROGRESS_KEY].receipts, [pass.token]);
+  const policy = await readFile(new URL("../PRIVACY.md", import.meta.url), "utf8");
+  assert.ok(policy.includes(`up to the last ${MAX_RECEIPTS} credited results`));
 });
 
 test("a retry whose receipt can't be found adds nothing and says so", async () => {
