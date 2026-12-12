@@ -4,6 +4,17 @@ All notable changes to ChessBot are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added
+
+- **Practice keeps score.** A first-try solve on a due puzzle earns 10 XP, and every 100 XP is a new practice level. The first solve of a day marks one of five practice days, and the days can be apart. A ring shows how many of today's puzzles you have reviewed. Nothing is ever taken away: a wrong move, a hint or Show Answer simply earns nothing, and the puzzle comes back as before.
+- **A tactic collection.** When the move you play is a verified fork, pin, skewer or other tactic in Stockfish's own line for that move, it joins the new Collection tab, with a count of your finds.
+- **A recap at the end of a session**, with your totals, the puzzles you found on a retry and one move worth remembering.
+- **Keyboard move entry on the Practice board.** Tab to the board, use the arrow keys to choose a square, Enter or Space to pick a piece and its square, and Escape to cancel. Promotion, including underpromotion, has its own buttons.
+
+### Changed
+
+- **Practice saves are checked.** A result is shown as saved only after the browser confirms the write, and a failed save says so with a Try again button. Results from two Practice tabs, or a Practice tab and a re-review, no longer overwrite each other.
+
 ## [3.10.1] - 2026-12-11
 
 This release gets the store listing ready. ChessBot has a new store name, a published privacy policy and a store icon with the recommended padding.
