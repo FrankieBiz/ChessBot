@@ -20,7 +20,7 @@ import {
   recap, sessionRating, todayRing, verifiedFind, xpOf,
 } from "./progress.js";
 import { EASY_FIND_CHANCE, PHASES, reportFilter, weaknessReport } from "./weakness.js";
-import { TrainingVersionError, loadTraining, saveResult, saveSettings, webStorageArea } from "./training-store.js";
+import { TrainingVersionError, loadTraining, saveResult, saveSettings, webStorageArea, withPracticeLock } from "./training-store.js";
 import { STOCKFISH_WORKER_PATH } from "./vendor/stockfish/engine-config.js";
 
 const extension = globalThis.browser ?? globalThis.chrome;
@@ -34,7 +34,7 @@ const NEWER_DATA = "Your saved practice data comes from a newer version of Chess
 // `?today=YYYY-MM-DD` runs a later day's session, for checking the schedule in a browser.
 const requestedToday = new URLSearchParams(location.search).get("today");
 const previewing = /^\d{4}-\d{2}-\d{2}$/.test(requestedToday ?? "") && addDays(requestedToday, 0) === requestedToday;
-// The day results are recorded on. It moves forward at a safe boundary when the local date changes.
+// The day results are recorded on. It changes at a safe boundary when the local date changes.
 let today = previewing ? requestedToday : localDate();
 const dayChanged = () => !previewing && localDate() !== today;
 
@@ -122,6 +122,7 @@ const state = {
   inflight: new Map(),
   failedSaves: new Map(),
   saving: new Set(),
+  dailyRefreshNeeded: false,
   // First-pass cards left out of this set because the saved daily limit was reached part-way through.
   deferred: 0,
   detailsOpen: true,
@@ -199,6 +200,12 @@ const offerable = () => {
   return playable().filter((p) => !pending.has(p.id));
 };
 const dailyCap = () => dailyCapFrom(state.data.settings);
+// Pending cards stay out of new sets, but today's pending reviews still take up daily slots.
+function dailySession() {
+  const pending = pendingIds();
+  const reserved = allPuzzles().filter((p) => pending.has(p.id) && p.schedule.lastReviewed === today).length;
+  return buildSession(offerable(), { today, cap: dailyCap() - reserved });
+}
 const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 const canSave = () => state.data.writable && !previewing;
 const shortDate = (iso) => {
@@ -374,14 +381,45 @@ function stopLine() {
   dom.showLineBtn.textContent = "Show best line";
 }
 
-function startSession({ filter = null, label = "" } = {}) {
+// A changed limit can arrive after other tabs reviewed cards. Read both from one snapshot before
+// dealing again. A failed or in-flight local write still reserves its place in today's count.
+async function refreshDaily() {
+  const epoch = state.epoch;
+  try {
+    // Queue behind any local limit edit still being saved.
+    const data = await withPracticeLock(() => loadTraining(area));
+    if (epoch !== state.epoch) return false;
+    for (const { result } of [...state.inflight.values(), ...state.failedSaves.values()]) {
+      data.puzzles.set(result.id, result.puzzle);
+    }
+    state.data = data;
+    state.progress = data.progress;
+    state.dailyRefreshNeeded = false;
+    dom.capInput.value = String(dailyCap());
+    if (!data.writable) showNotice(NEWER_DATA);
+    updateCounts();
+    return true;
+  } catch {
+    showNotice("Couldn't check the daily limit. Try again.");
+    return false;
+  }
+}
+
+function updateDay() {
+  if (dayChanged()) {
+    today = localDate();
+    updateCounts();
+  }
+}
+
+async function startSession({ filter = null, label = "" } = {}) {
+  if (!filter && state.dailyRefreshNeeded && !(await refreshDaily())) return;
   stopLine();
-  // A new local day starts here, before the queue is built for it.
-  if (dayChanged()) today = localDate();
+  updateDay();
   state.deferred = 0;
   state.mode = filter ? "theme" : "daily";
   state.themeLabel = label;
-  state.queue = startQueue(buildSession(offerable(), { today, cap: dailyCap(), filter }));
+  state.queue = startQueue(filter ? buildSession(offerable(), { today, cap: dailyCap(), filter }) : dailySession());
   state.skipped = 0;
   state.results = new Map();
   state.detailsOpen = true;
@@ -394,23 +432,29 @@ function isLastPuzzle() {
   return currentId(advanceQueue(state.queue, state.attempt.outcome ?? OUTCOMES.unverified)) === null;
 }
 
-/**
- * Before a first-pass daily card loads, check it against the saved daily limit and today's reviews (a new local
- * day starts a fresh count). When the limit is already reached, the rest of the first pass waits for another day:
- * this set keeps its results and repeats, and extra practice stays available from Weaknesses.
- */
-function reconcileWithLimit() {
+// Only trim the original first pass. Newly due cards are offered after the recap, and repeats
+// belong to this set even if the date, limit or saved schedules changed.
+function reconcileDailyQueue() {
   const { queue } = state;
   if (state.mode !== "daily" || isRepeat(queue) || !currentId(queue)) return;
-  if (todayRing(playable(), { today, cap: dailyCap() }).reviewed < dailyCap()) return;
-  state.deferred += queue.firstPass - queue.index;
-  state.queue = { ...queue, ids: [...queue.ids.slice(0, queue.index), ...queue.ids.slice(queue.firstPass)], firstPass: queue.index };
+  const due = queue.ids.slice(queue.index, queue.firstPass).filter((id) => {
+    const card = state.data.puzzles.get(id);
+    return card && isDue(card, today);
+  });
+  const reviewed = allPuzzles().filter((card) => card.schedule.lastReviewed === today).length;
+  const remaining = due.slice(0, Math.max(0, dailyCap() - reviewed));
+  if (remaining.length === queue.firstPass - queue.index) return;
+  state.deferred += due.length - remaining.length;
+  state.queue = {
+    ...queue, firstPass: queue.index + remaining.length,
+    ids: [...queue.ids.slice(0, queue.index), ...remaining, ...queue.ids.slice(queue.firstPass)],
+  };
 }
 
 function loadCurrentPuzzle() {
   // A fresh attempt is dated on the day it starts; the set already under way keeps its results and repeats.
-  if (dayChanged()) today = localDate();
-  reconcileWithLimit();
+  updateDay();
+  reconcileDailyQueue();
   stopLine();
   cancelMotion();
   state.epoch++;
@@ -421,7 +465,7 @@ function loadCurrentPuzzle() {
     finishSession();
     return;
   }
-  const puzzle = state.data.puzzles.get(id);
+  const puzzle = isRepeat(state.queue) ? state.results.get(id)?.puzzle : state.data.puzzles.get(id);
   let game;
   try {
     game = replayGame(puzzle.initialFen, puzzle.history);
@@ -668,6 +712,13 @@ function recordOutcome(outcome, { credit = null, san = null, uci = null, tactic 
 
 const newToken = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 
+const droppedNotices = {
+  revised: "A new review changed this puzzle, so that result wasn't counted.",
+  removed: "A new review removed this puzzle, so that result wasn't counted.",
+  duplicate: "Another tab already saved this result. It wasn't counted twice.",
+  stale: "A newer result replaced this one, so it wasn't counted.",
+};
+
 /** Save one result. The reward appears only after the write is confirmed. */
 function persist(result, args) {
   const epoch = state.epoch;
@@ -680,10 +731,7 @@ function persist(result, args) {
     state.failedSaves.delete(result.token);
     state.progress = saved.progress;
     // The saved daily limit wins over this page's copy from now on.
-    if (saved.cap !== dailyCap()) {
-      state.data.settings = { ...state.data.settings, dailyCap: saved.cap };
-      dom.capInput.value = String(saved.cap);
-    }
+    adoptSettings({ dailyCap: saved.cap });
     if (saved.status === "saved") {
       result.saved = true;
       // A replayed save returns the award it already added, for display only.
@@ -697,8 +745,10 @@ function persist(result, args) {
       // Another tab saved this result first, a re-review changed or removed the puzzle, or its schedule moved on:
       // keep what storage holds and leave this result out of the recap.
       result.dropped = true;
+      result.dropReason = saved.status;
       if (saved.card) state.data.puzzles.set(result.id, { ...saved.card });
-      if (saved.status === "revised") showNotice("A new review changed this puzzle, so that result wasn't counted.");
+      else state.data.puzzles.delete(result.id);
+      showNotice(droppedNotices[saved.status]);
     }
     if (showing()) showReward(result);
     updateSaveError();
@@ -706,6 +756,10 @@ function persist(result, args) {
     renderScoresheet({ award: result.award });
     if (state.tab === "collection") renderCollection();
     refreshSummary();
+    // A wrapped award can push the focused action below the viewport after the save.
+    if (showing() && document.activeElement === dom.nextBtn) {
+      dom.nextBtn.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+    }
   }, (error) => {
     state.inflight.delete(result.token);
     if (error instanceof TrainingVersionError) {
@@ -754,13 +808,24 @@ dom.saveRetryBtn.addEventListener("click", () => {
   dom.saveRetryBtn.disabled = true;
   Promise.allSettled(retries).then(() => {
     dom.saveRetryBtn.disabled = false;
+    const results = failed.map(({ result }) => result);
+    const saved = results.filter((result) => result.saved);
+    const messages = [];
+    if (saved.length) {
+      const xp = saved.reduce((sum, result) => sum + (result.award?.xp ?? 0), 0);
+      messages.push(saved.length === results.length ? "Progress saved." : `${plural(saved.length, "result")} saved.`);
+      if (xp) messages.push(`+${xp} XP.`);
+    }
+    for (const result of results) {
+      if (result.dropped) messages.push(droppedNotices[result.dropReason]);
+    }
+    const unsaved = results.filter((result) => !result.saved && !result.dropped).length;
+    if (unsaved) messages.push(`${plural(unsaved, "result")} couldn't be saved.`);
+    announce(messages.join(" "));
     if (state.failedSaves.size) {
       if (hadFocus) dom.saveRetryBtn.focus();
       return;
     }
-    const awards = failed.map(({ result }) => result.award).filter(Boolean);
-    const xp = awards.reduce((sum, award) => sum + award.xp, 0);
-    announce(xp ? `Progress saved. +${xp} XP.` : "Progress saved.");
     if (!hadFocus && document.activeElement !== document.body) return;
     const target = [dom.doneTitle, dom.nextBtn].find((node) => !node.closest(".hidden"));
     (target ?? dom.board).focus();
@@ -893,9 +958,8 @@ function renderSummary() {
   const puzzles = allPuzzles();
   const open = playable();
   const due = dueCount(open, today);
-  const cap = dailyCap();
   const upcoming = puzzles.map((p) => p.schedule.due).filter((date) => date && date > today).sort()[0];
-  const more = state.mode === "daily" && due > 0 ? buildSession(offerable(), { today, cap }).length : 0;
+  const more = state.mode === "daily" && due > 0 ? dailySession().length : 0;
   const summary = recap([...state.results.values()]);
   const attempted = summary.reviewed + summary.unsaved + summary.unverified > 0 || state.results.size > 0;
   const example = attempted ? recapExample() : null;
@@ -1151,7 +1215,8 @@ dom.showLineBtn.addEventListener("click", () => {
   }, 650);
 });
 
-dom.nextBtn.addEventListener("click", () => {
+dom.nextBtn.addEventListener("click", async () => {
+  if (state.mode === "daily" && state.dailyRefreshNeeded && !(await refreshDaily())) return;
   // Nothing reloads at a new local day: this set finishes with its repeats and recap, saves in flight finish and
   // failed ones keep their Try again. loadCurrentPuzzle dates the next attempt and applies the saved limit.
   const wasLast = isLastPuzzle();
@@ -1160,9 +1225,9 @@ dom.nextBtn.addEventListener("click", () => {
   if (!wasLast && state.puzzle) dom.board.focus();
 });
 
-dom.backToDailyBtn.addEventListener("click", () => {
-  startSession();
-  dom.board.focus();
+dom.backToDailyBtn.addEventListener("click", async () => {
+  await startSession();
+  if (state.puzzle) dom.board.focus();
 });
 dom.retryLoadBtn.addEventListener("click", () => loadAndStart());
 
@@ -1172,7 +1237,10 @@ dom.capInput.addEventListener("change", () => {
   const cap = raw !== "" && Number.isFinite(value) && value >= 1 ? Math.min(MAX_DAILY_CAP, value) : dailyCap();
   dom.capInput.value = String(cap);
   state.data.settings = { ...state.data.settings, dailyCap: cap };
-  if (canSave()) saveSettings(area, state.data.settings).catch(() => showNotice("Couldn't save the daily limit."));
+  if (canSave()) {
+    state.dailyRefreshNeeded = true;
+    saveSettings(area, state.data.settings).catch(() => showNotice("Couldn't save the daily limit."));
+  }
   if (state.mode === "daily" && !state.puzzle) startSession();
   else renderScoresheet();
 });
@@ -1295,6 +1363,7 @@ async function applySavedBoardTheme() {
 function adoptSettings(settings) {
   const cap = dailyCapFrom(settings);
   if (cap === dailyCap()) return;
+  state.dailyRefreshNeeded = true;
   state.data.settings = { ...state.data.settings, dailyCap: cap };
   dom.capInput.value = String(cap);
   renderScoresheet();

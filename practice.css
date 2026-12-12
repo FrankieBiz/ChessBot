@@ -250,6 +250,7 @@
 }
 
 .reward-line .btn { font-family: var(--font-sans); }
+#nextBtn { scroll-margin-block: var(--s-2); }
 
 .save-error {
   display: flex;

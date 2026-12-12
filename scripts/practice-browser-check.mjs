@@ -185,6 +185,106 @@ check("re-review major 2: a limit lowered mid-set leaves the next card's schedul
   assert.match(text("recapStats"), /1 reviewed · 1 first try/);
 });
 
+const forkC = { ...fork, id: "chesscom:1:23", createdAt: "2026-12-03", phase: "endgame" };
+function practicePhase(phase) {
+  ab("click", "#tabReportBtn");
+  evaluate(`[...document.querySelectorAll("#reportBody .report-row")]
+    .find((row) => row.textContent.startsWith("${phase}")).querySelector("button").click();`);
+  ab("focus", "#board");
+}
+
+function solveEndgameAndLowerLimitInAnotherTab() {
+  ab("tab", "new", `${url}/practice.html`);
+  try {
+    ab("wait", "#hintBtn");
+    practicePhase("Endgame");
+    keys(FORK_KEYS);
+    ab("wait", "--fn", 'document.getElementById("rewardLine").textContent.includes("XP")');
+    ab("fill", "#dailyCapInput", "2");
+    ab("press", "Tab");
+    ab("wait", "--fn", 'JSON.parse(localStorage.getItem("practice:settings"))?.dailyCap === 2');
+    assert.equal(stored(`training:card:${forkC.id}`).schedule.step, 2);
+  } finally {
+    ab("tab", "close");
+  }
+  ab("wait", "--fn", 'document.getElementById("dailyCapInput").value === "2"');
+}
+
+function expectRecapWithoutReviewing(card) {
+  press("nextBtn");
+  ab("wait", "--fn", 'document.getElementById("nextBtn").offsetWidth === 0');
+  // If a stale queue served the card, reproduce the schedule damage before checking storage.
+  if (visible("revealBtn")) {
+    press("revealBtn");
+    ab("eval", 'navigator.locks.request("chessbot-practice-data", () => true)');
+  }
+  assert.deepEqual(stored(`training:card:${card.id}`).schedule, card.schedule);
+  assert.equal(visible("puzzleControls"), false);
+  assert.match(text("recapStats"), /1 reviewed · 1 first try/);
+}
+
+check("daily review counts another Practice tab's endgame when that tab lowers the limit", () => {
+  const b = { ...forkB, phase: "opening" };
+  load({ ...base, ...fiveGames, ...cards(fork, b, forkC), "practice:progress": progress });
+  keys(FORK_KEYS);
+  ab("wait", "--text", "New find");
+  solveEndgameAndLowerLimitInAnotherTab();
+  assert.equal(stored("practice:progress").solves, 5);
+  expectRecapWithoutReviewing(b);
+  assert.match(text("recapNotes"), /1 puzzle left for another day/);
+  practicePhase("Opening");
+  assert.equal(text("sessionBadge"), "Extra practice · Opening");
+});
+
+check("a cross-tab limit change preserves the local pending review and its repeat", () => {
+  load({ ...base, ...fiveGames, ...cards(fork, forkB, forkC), "practice:progress": progress });
+  failNextCardWrite();
+  press("revealBtn");
+  ab("wait", "#saveRetryBtn");
+  solveEndgameAndLowerLimitInAnotherTab();
+  press("nextBtn");
+  ab("wait", "#hintBtn");
+  assert.equal(text("sessionCounter"), "One more try");
+  keys(FORK_KEYS);
+  ab("wait", "#nextBtn");
+  press("nextBtn");
+  assert.equal(visible("backToDailyBtn"), false);
+  assert.equal(errorShown(), true);
+  press("saveRetryBtn");
+  ab("wait", "--fn", 'document.activeElement.id === "sessionDoneTitle"');
+  assert.deepEqual(stored(`training:card:${forkB.id}`).schedule, forkB.schedule);
+  assert.equal(stored(`training:card:${fork.id}`).schedule.lapses, 1);
+  assert.match(text("recapNotes"), /You found 1 more on retry/);
+});
+
+check("rolling back the local date skips tomorrow's card without a lapse", () => {
+  load({ ...base, ...cards(fork, forkB), "practice:progress": progress });
+  keys(FORK_KEYS);
+  ab("wait", "--text", "New find");
+  evaluate(`localStorage.setItem("test:now", "${new Date(2026, 11, 11, 23, 30).getTime()}");`);
+  expectRecapWithoutReviewing(forkB);
+  assert.match(text("sessionDoneText"), /Next review on Dec 12/);
+  assert.doesNotMatch(text("recapNotes"), /limit/);
+});
+
+check("crossing midnight keeps the original set and offers newly due work after the recap", () => {
+  const tomorrow = { ...forkC, schedule: { ...forkC.schedule, due: "2026-12-13" } };
+  load({ ...base, ...cards(fork, forkB, tomorrow), "practice:progress": progress });
+  keys(FORK_KEYS);
+  ab("wait", "--text", "New find");
+  evaluate(`localStorage.setItem("test:now", "${new Date(2026, 11, 13, 0, 1).getTime()}");`);
+  press("nextBtn");
+  assert.equal(text("sessionCounter"), "Puzzle 2 of 2");
+  assert.equal(text("dueCount"), "2");
+  keys(FORK_KEYS);
+  ab("wait", "#nextBtn");
+  press("nextBtn");
+  ab("wait", "#backToDailyBtn");
+  assert.match(text("recapStats"), /2 reviewed · 2 first try/);
+  assert.equal(text("backToDailyBtn"), "Keep going (1)");
+  assert.deepEqual(stored(`training:card:${tomorrow.id}`).schedule, tomorrow.schedule);
+});
+
 check("major 4: a failed save keeps its card out of Weaknesses practice and stays retryable", () => {
   load({ ...base, ...fiveGames, ...cards(fork), "practice:progress": progress });
   failNextCardWrite();
@@ -257,6 +357,48 @@ check("minors 4 and 7: after Try again the recap shows the award, and focus land
   }
 });
 
+check("retrying a revised card announces why the result did not count", () => {
+  load({ ...base, ...cards(fork), "practice:progress": progress });
+  failNextCardWrite();
+  keys(FORK_KEYS);
+  ab("wait", "#saveRetryBtn");
+  press("nextBtn");
+  evaluate(`const key = "training:card:${fork.id}";
+    const revised = JSON.parse(localStorage.getItem(key));
+    revised.best.uci = "b2b4";
+    localStorage.setItem(key, JSON.stringify(revised));`);
+  press("saveRetryBtn");
+  ab("wait", "--fn", 'document.activeElement.id === "sessionDoneTitle"');
+  assert.equal(errorShown(), false);
+  assert.deepEqual(stored("practice:progress"), progress);
+  assert.deepEqual(stored(`training:card:${fork.id}`).schedule, fork.schedule);
+  assert.doesNotMatch(text("practiceStatus"), /Progress saved|XP/);
+  assert.match(text("practiceStatus"), /changed this puzzle/);
+});
+
+check("mixed retry announces only confirmed credit and explains removed and superseded results", () => {
+  load({ ...base, ...cards(fork, forkB, forkC), "practice:progress": progress });
+  for (const message of ["progress.", "2 puzzles", "3 puzzles"]) {
+    failNextCardWrite();
+    keys(FORK_KEYS);
+    ab("wait", "#saveRetryBtn");
+    ab("wait", "--fn", `document.getElementById("saveError").textContent.includes("${message}")`);
+    press("nextBtn");
+  }
+  evaluate(`localStorage.removeItem("training:card:${fork.id}");
+    const key = "training:card:${forkB.id}";
+    const newer = JSON.parse(localStorage.getItem(key));
+    newer.schedule.due = "2026-12-14";
+    localStorage.setItem(key, JSON.stringify(newer));`);
+  press("saveRetryBtn");
+  ab("wait", "--fn", 'document.activeElement.id === "sessionDoneTitle"');
+  assert.equal(errorShown(), false);
+  assert.equal(stored("practice:progress").solves, 4);
+  assert.match(text("practiceStatus"), /1 result saved\. \+11 XP\./);
+  assert.match(text("practiceStatus"), /removed/);
+  assert.match(text("practiceStatus"), /newer result/);
+});
+
 check("minor 5: the recap's practice rating follows the save order, not the attempt order", () => {
   load({ ...base, ...cards(fork, forkB), "practice:progress": progress });
   failNextCardWrite();
@@ -318,6 +460,19 @@ check("re-review minor 7: at 768 px focusing See results keeps the board clear o
       nextVisible: next.top >= 0 && next.bottom <= innerHeight };`);
   ab("set", "viewport", "1440", "900");
   assert.deepEqual(layout, { position: "static", clear: true, nextVisible: true });
+});
+
+check("the focused See results button stays in view after a first award wraps", () => {
+  for (const [width, height] of [[768, 1024], [390, 844]]) {
+    ab("set", "viewport", String(width), String(height));
+    load({ ...base, ...cards(fork), "practice:progress": progress });
+    keys(FORK_KEYS);
+    ab("wait", "--text", "See collection");
+    assert.equal(focusedId(), "nextBtn");
+    const box = evaluate('return document.activeElement.getBoundingClientRect();');
+    assert.ok(box.top >= 0 && box.bottom <= height, `${width}px: See results at ${box.top}–${box.bottom}`);
+  }
+  ab("set", "viewport", "1440", "900");
 });
 
 check("minors 10 and 11: the side to move is shown, and squares are spoken from the board as drawn", () => {
