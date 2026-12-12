@@ -10,7 +10,7 @@ ChessBot keeps the following in the browser's extension storage (`storage.local`
 
 - Your settings: board theme, piece set, sound, and the Chess.com username you enter in Settings or when ChessBot asks for it on Chess.com.
 - The last 15 Chess.com games you opened with the ChessBot Review button, with the players' names and ratings. If the Chess.com page shows your signed-in username, ChessBot saves it with the game to tell which side you played.
-- The games you reviewed and your practice progress: your mistakes as practice puzzles and when each one is due, and your practice totals (how many puzzles you solved on the first try, on how many days, the date of the last one, and how often you found each kind of tactic).
+- The games you reviewed and your practice progress: your mistakes as practice puzzles and when each one is due, and your practice totals (how many puzzles you solved on the first try, on how many days, the date of the last one, how often you found each kind of tactic, your momentum bonus and your practice rating). Each puzzle also keeps a random ID for its last saved result, so a retried save is never counted twice.
 - If you set up AI Coach: the provider, the endpoint address, the model name and the API key you enter.
 
 **Your AI API key is stored in plain text.** It is not encrypted. Other software or people with access to your browser profile could read it. Use a key you can revoke, and clear the API Key field in Settings and save when you stop using AI Coach.

@@ -9,6 +9,10 @@ All notable changes to ChessBot are recorded here. The format follows [Keep a Ch
 - **Practice keeps score.** A first-try solve on a due puzzle earns 10 XP, and every 100 XP is a new practice level. The first solve of a day marks one of five practice days, and the days can be apart. A ring shows how many of today's puzzles you have reviewed. Nothing is ever taken away: a wrong move, a hint or Show Answer simply earns nothing, and the puzzle comes back as before.
 - **A tactic collection.** When the move you play is a verified fork, pin, skewer or other tactic in Stockfish's own line for that move, it joins the new Collection tab, with a count of your finds.
 - **A recap at the end of a session**, with your totals, the puzzles you found on a retry and one move worth remembering.
+- **Momentum.** Each practice day after your first raises a multiplier by 0.1, up to ×1.5, adding 1 XP per step to each first-try solve. A missed day lowers it by 0.1. It never takes back XP you have earned and never changes your five practice days.
+- **Mastery marks.** Each tactic in the Collection shows a bar toward its next mark at 1, 3, 6 and 10 finds. Finds count solves, including puzzles that come back, not unique positions.
+- **A practice rating.** An Elo-style number for this extension only, not a chess rating. It moves up on a first-try solve and down on a miss for due puzzles, and it is kept apart from XP.
+- **The side to move** is shown above the board, and on narrow screens the day's count sits there too.
 - **Keyboard move entry on the Practice board.** Tab to the board, use the arrow keys to choose a square, Enter or Space to pick a piece and its square, and Escape to cancel. Promotion, including underpromotion, has its own buttons.
 
 ### Changed
