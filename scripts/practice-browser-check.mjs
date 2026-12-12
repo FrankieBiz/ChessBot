@@ -555,7 +555,8 @@ check("mixed retry announces only confirmed credit and explains removed and supe
     newer.schedule.due = "2026-12-14";
     localStorage.setItem(key, JSON.stringify(newer));`);
   press("saveRetryBtn");
-  ab("wait", "--fn", 'document.activeElement.id === "sessionDoneTitle"');
+  // announce() writes the live region in the next animation frame, after focus moves: wait for the message itself.
+  ab("wait", "--fn", 'document.activeElement.id === "sessionDoneTitle" && document.getElementById("practiceStatus").textContent.includes("result saved")');
   assert.equal(errorShown(), false);
   assert.equal(stored("practice:progress").solves, 4);
   assert.match(text("practiceStatus"), /1 result saved\. \+11 XP\./);
