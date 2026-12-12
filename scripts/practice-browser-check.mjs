@@ -193,16 +193,18 @@ function practicePhase(phase) {
   ab("focus", "#board");
 }
 
-function solveEndgameAndLowerLimitInAnotherTab() {
+function solveEndgameInAnotherTab({ lowerLimit }) {
   ab("tab", "new", `${url}/practice.html`);
   try {
     ab("wait", "#hintBtn");
     practicePhase("Endgame");
     keys(FORK_KEYS);
     ab("wait", "--fn", 'document.getElementById("rewardLine").textContent.includes("XP")');
-    ab("fill", "#dailyCapInput", "2");
-    ab("press", "Tab");
-    ab("wait", "--fn", 'JSON.parse(localStorage.getItem("practice:settings"))?.dailyCap === 2');
+    if (lowerLimit) {
+      ab("fill", "#dailyCapInput", "2");
+      ab("press", "Tab");
+      ab("wait", "--fn", 'JSON.parse(localStorage.getItem("practice:settings"))?.dailyCap === 2');
+    }
     assert.equal(stored(`training:card:${forkC.id}`).schedule.step, 2);
   } finally {
     ab("tab", "close");
@@ -218,30 +220,37 @@ function expectRecapWithoutReviewing(card) {
     press("revealBtn");
     ab("eval", 'navigator.locks.request("chessbot-practice-data", () => true)');
   }
-  assert.deepEqual(stored(`training:card:${card.id}`).schedule, card.schedule);
+  assert.deepEqual(stored(`training:card:${card.id}`), card);
   assert.equal(visible("puzzleControls"), false);
   assert.match(text("recapStats"), /1 reviewed · 1 first try/);
 }
 
-check("daily review counts another Practice tab's endgame when that tab lowers the limit", () => {
-  const b = { ...forkB, phase: "opening" };
-  load({ ...base, ...fiveGames, ...cards(fork, b, forkC), "practice:progress": progress });
-  keys(FORK_KEYS);
-  ab("wait", "--text", "New find");
-  solveEndgameAndLowerLimitInAnotherTab();
-  assert.equal(stored("practice:progress").solves, 5);
-  expectRecapWithoutReviewing(b);
-  assert.match(text("recapNotes"), /1 puzzle left for another day/);
-  practicePhase("Opening");
-  assert.equal(text("sessionBadge"), "Extra practice · Opening");
-});
+for (const dailyCap of [20, 2]) {
+  const change = dailyCap === 2 ? "unchanged" : "lowered";
+  check(`daily review counts another Practice tab's endgame with the limit ${change}`, () => {
+    const b = { ...forkB, phase: "opening" };
+    load({ ...base, ...fiveGames, ...cards(fork, b, forkC), "practice:settings": { dailyCap }, "practice:progress": progress });
+    keys(FORK_KEYS);
+    ab("wait", "--text", "New find");
+    solveEndgameInAnotherTab({ lowerLimit: dailyCap !== 2 });
+    const credited = stored("practice:progress");
+    assert.deepEqual([credited.solves, credited.finds.fork, credited.receipts.length], [5, 2, 2]);
+    expectRecapWithoutReviewing(b);
+    assert.deepEqual(stored("practice:progress"), credited);
+    assert.equal(text("ringText"), "2 reviewed · 1 still due");
+    assert.match(text("recapNotes"), /1 puzzle left for another day/);
+    if (dailyCap === 2) assert.doesNotMatch(text("recapNotes"), /lowered/);
+    practicePhase("Opening");
+    assert.equal(text("sessionBadge"), "Extra practice · Opening");
+  });
+}
 
 check("a cross-tab limit change preserves the local pending review and its repeat", () => {
   load({ ...base, ...fiveGames, ...cards(fork, forkB, forkC), "practice:progress": progress });
   failNextCardWrite();
   press("revealBtn");
   ab("wait", "#saveRetryBtn");
-  solveEndgameAndLowerLimitInAnotherTab();
+  solveEndgameInAnotherTab({ lowerLimit: true });
   press("nextBtn");
   ab("wait", "#hintBtn");
   assert.equal(text("sessionCounter"), "One more try");

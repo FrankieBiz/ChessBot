@@ -20,7 +20,7 @@ import {
   recap, sessionRating, todayRing, verifiedFind, xpOf,
 } from "./progress.js";
 import { EASY_FIND_CHANCE, PHASES, reportFilter, weaknessReport } from "./weakness.js";
-import { TrainingVersionError, loadTraining, saveResult, saveSettings, webStorageArea, withPracticeLock } from "./training-store.js";
+import { PUZZLE_PREFIX, TrainingVersionError, loadTraining, saveResult, saveSettings, webStorageArea, withPracticeLock } from "./training-store.js";
 import { STOCKFISH_WORKER_PATH } from "./vendor/stockfish/engine-config.js";
 
 const extension = globalThis.browser ?? globalThis.chrome;
@@ -381,8 +381,8 @@ function stopLine() {
   dom.showLineBtn.textContent = "Show best line";
 }
 
-// A changed limit can arrive after other tabs reviewed cards. Read both from one snapshot before
-// dealing again. A failed or in-flight local write still reserves its place in today's count.
+// Another tab can review cards without changing the limit. Read both from one snapshot
+// before dealing again. Pending local writes still reserve their places in today's count.
 async function refreshDaily() {
   const epoch = state.epoch;
   try {
@@ -995,7 +995,7 @@ function renderSummary() {
       && [...state.results.values()].every((result) => result.puzzle.schedule.due === addDays(today, 1));
     if (allTomorrow) notes.push("They'll return tomorrow.");
     if (summary.unsaved) notes.push(`${plural(summary.unsaved, "result")} couldn't be saved.`);
-    if (state.deferred) notes.push(`${plural(state.deferred, "puzzle")} left for another day: the daily limit was lowered.`);
+    if (state.deferred) notes.push(`Daily limit reached. ${plural(state.deferred, "puzzle")} left for another day.`);
     if (summary.unverified) notes.push(`${summary.unverified} couldn't be checked and keep their schedule.`);
     if (state.mode === "daily") {
       if (more > 0) text = `${plural(more, "more puzzle")} ${more === 1 ? "is" : "are"} due.`;
@@ -1369,9 +1369,12 @@ function adoptSettings(settings) {
   renderScoresheet();
 }
 extension?.storage?.onChanged?.addListener((changes, areaName) => {
-  if (areaName === "local" && changes["practice:settings"]) adoptSettings(changes["practice:settings"].newValue);
+  if (areaName !== "local") return;
+  if (Object.keys(changes).some((key) => key.startsWith(PUZZLE_PREFIX))) state.dailyRefreshNeeded = true;
+  if (changes["practice:settings"]) adoptSettings(changes["practice:settings"].newValue);
 });
 globalThis.addEventListener?.("storage", (event) => {
+  if (event.key === null || event.key.startsWith(PUZZLE_PREFIX)) state.dailyRefreshNeeded = true;
   if (event.key !== "practice:settings") return;
   try {
     adoptSettings(JSON.parse(event.newValue));

@@ -16,7 +16,7 @@ export const PRACTICE_LOCK = "chessbot-practice-data";
 
 const VERSION_KEY = "training:version";
 const GAME_PREFIX = "training:game:";
-const PUZZLE_PREFIX = "training:card:";
+export const PUZZLE_PREFIX = "training:card:";
 const SETTINGS_KEY = "practice:settings";
 
 export const gameStorageKey = (gameKey) => `${GAME_PREFIX}${gameKey}`;
