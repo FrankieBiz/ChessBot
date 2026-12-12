@@ -1,6 +1,6 @@
 # ChessBot privacy policy
 
-Last updated: 10 December 2026. This policy covers the ChessBot browser extension for Chrome and Firefox (store name: ChessBot: Offline Game Review), version 3.10.0 and later.
+Last updated: 12 December 2026. This policy covers the ChessBot browser extension for Chrome and Firefox (store name: ChessBot: Offline Game Review), version 3.10.0 and later.
 
 ChessBot reviews chess games on your computer. Stockfish runs inside the extension. ChessBot has no account, no server, no analytics and no tracking, and it sends nothing to its developers.
 
@@ -8,9 +8,9 @@ ChessBot reviews chess games on your computer. Stockfish runs inside the extensi
 
 ChessBot keeps the following in the browser's extension storage (`storage.local`) on your computer:
 
-- Your settings: board theme, piece set, sound, and the Chess.com username you enter in Settings or when ChessBot asks for it on Chess.com.
+- Your settings: board theme, piece set, sound, daily practice limit, and the Chess.com username you enter in Settings or when ChessBot asks for it on Chess.com.
 - The last 15 Chess.com games you opened with the ChessBot Review button, with the players' names and ratings. If the Chess.com page shows your signed-in username, ChessBot saves it with the game to tell which side you played.
-- The games you reviewed and your practice progress: your mistakes as practice puzzles and when each one is due.
+- The games you reviewed and your practice progress: your mistakes as practice puzzles and when each one is due, and your practice totals (how many puzzles you solved on the first try, on how many days, the date of the last one, how often you found each kind of tactic, your momentum bonus and your practice rating). Each puzzle also keeps a note of its last saved result: a random ID, the date, and the XP, find and rating change it added. The practice totals keep a revision number and the random IDs of up to the last 50 credited results. ChessBot uses these only to tell whether a save that reported an error already counted. If it can't tell, it adds nothing and says so, rather than risk counting a result twice.
 - If you set up AI Coach: the provider, the endpoint address, the model name and the API key you enter.
 
 **Your AI API key is stored in plain text.** It is not encrypted. Other software or people with access to your browser profile could read it. Use a key you can revoke, and clear the API Key field in Settings and save when you stop using AI Coach.

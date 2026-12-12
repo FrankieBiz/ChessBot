@@ -98,6 +98,8 @@ search() {
 
 # Patterns use POSIX classes so ripgrep and grep -E read them the same way.
 P_INLINE_STYLE='(^|[^.[:alnum:]_-])style=(\\?["'"'"'`]|\{)|setAttribute\([[:space:]]*\\?["'"'"']style\\?["'"'"']'
+# Setting a style property from script writes a style attribute on the element, so it counts as inline style.
+P_STYLE_PROPERTY='\.style\.setProperty[[:space:]]*\('
 P_BLACK_WHITE='#(000000|ffffff|000|fff)\b'
 P_BANNED_FONT='font[[:alnum:]_-]*[[:space:]]*[:=].*\b(inter|roboto|arial)\b'
 P_CURSOR_NONE='(^|[^[:alnum:]_-])cursor[[:space:]]*[:=][[:space:]]*\\?["'"'"']?none\b'
@@ -129,6 +131,7 @@ emit() {
 }
 
 search "$P_INLINE_STYLE" ${markup[@]+"${markup[@]}"} | emit inline-style "inline style attribute; use a class and the CSS tokens"
+search "$P_STYLE_PROPERTY" ${markup[@]+"${markup[@]}"} | emit inline-style "style.setProperty writes a style attribute; use a class or data attribute"
 search "$P_BLACK_WHITE" ${files[@]+"${files[@]}"} | emit black-white "raw pure black or white; use a palette token"
 search "$P_BANNED_FONT" ${files[@]+"${files[@]}"} | emit banned-font "Inter, Roboto or Arial in a font stack"
 search "$P_CURSOR_NONE" ${files[@]+"${files[@]}"} | emit cursor-none "cursor: none hides the pointer"

@@ -439,7 +439,7 @@ A 28 px circle on the destination square's corner, filled with the grade colour,
 
 - **Don't** use pure black or white (`#000`, `#000000`, `#fff`, `#ffffff`) in new code. **Gate.**
 - **Don't** name a font family (Inter, Roboto, Arial or any other) in a new declaration; use `var(--font-sans)` or `var(--font-mono)`. **Gate.**
-- **Don't** use inline `style="..."` attributes or `setAttribute("style", ...)`. Use a class. Setting a custom property with `element.style.setProperty("--x", ...)` is allowed. **Gate.**
+- **Don't** use inline `style="..."` attributes, `setAttribute("style", ...)` or `element.style.setProperty(...)`, which also writes a style attribute. Use a class, or a data attribute with the values in CSS. **Gate.**
 - **Don't** use `cursor: none`. **Gate.**
 - **Don't** write `transition: all`, animate layout properties (width, height, top, left, margin, padding) or use linear easing for UI motion.
 - **Don't** add a second accent, gradients, gradient text, glow shadows, purple or neon gradients, or decorative blobs.
@@ -448,7 +448,7 @@ A 28 px circle on the destination square's corner, filled with the grade colour,
 
 ## Known Findings
 
-The gate was added with 11 findings already in the code. They are recorded in `scripts/ui-slop-gate.baseline`, and the gate fails only on new findings. This file does not change app code to clear them. Fix one when you are already working on that code, then run `npm run ui:gate -- --update-baseline` so the list shrinks.
+The gate was added with 11 findings already in the code, and 8 existing `style.setProperty` calls in `review.js` and `content.js` were added when the gate began to check them (19 in all). They are recorded in `scripts/ui-slop-gate.baseline`, and the gate fails only on new findings. This file does not change app code to clear them. Fix one when you are already working on that code, then run `npm run ui:gate -- --update-baseline` so the list shrinks.
 
 **Pure white (8):**
 
