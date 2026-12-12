@@ -687,8 +687,6 @@ html, body {
   }
 }
 
-.cm-chessboard .marker.marker-frame-danger { fill: #ec9a76; opacity: .85; }
-
 /* Transport Controls */
 .nav-controls {
   display: grid;
