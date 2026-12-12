@@ -1,0 +1,348 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { OUTCOMES, addDays, applyResult, localDate } from "../deck.js";
+import { judgeDrillAttempt } from "../drills.js";
+import {
+  PROGRESS_VERSION, TACTIC_KINDS, addSolve, attemptStep, baselineFor, collection, dayMarks, earnsCredit, emptyProgress,
+  evidenceLine, findFor, findsLabel, levelInfo, newAttempt, qualifies, readProgress, recap, todayRing, verifiedFind,
+} from "../progress.js";
+import { replayGame } from "../variation.js";
+import { puzzle } from "./fixtures/training.js";
+
+const TODAY = "2026-12-12";
+
+/** A saved puzzle at the position after `history`, with the given engine lines. */
+function tacticPuzzle({ initialFen, history, best, lines = [], color = "w" }) {
+  const fen = replayGame(initialFen, history).fen();
+  return {
+    id: "g:1", gameKey: "g", ply: history.length, color, fen, initialFen, history,
+    gameMove: { uci: "a1a1", san: "?" },
+    best: { uci: best[0], san: "", pv: best },
+    root: { lines: [{ pv: best }, ...lines.map((pv) => ({ pv }))] },
+    schedule: { step: 0, due: TODAY, mastered: false, attempts: 0, lapses: 0, lastResult: null, lastReviewed: null },
+  };
+}
+
+// The Ne7+ fork from tests/motifs.test.js, reached by a black king move.
+const fork = tacticPuzzle({
+  initialFen: "2q4k/8/8/3N4/8/8/8/6K1 b - - 0 1", history: ["h8g8"], best: ["d5e7", "g8f8", "e7c8"],
+  lines: [["d5c3", "c8c3"]],
+});
+
+/* Levels and days */
+
+test("levels start at 1 and add one every 100 XP", () => {
+  assert.deepEqual(levelInfo(0), { xp: 0, level: 1, next: 2, toNext: 100 });
+  assert.deepEqual(levelInfo(9), { xp: 90, level: 1, next: 2, toNext: 10 });
+  assert.deepEqual(levelInfo(10), { xp: 100, level: 2, next: 3, toNext: 100 });
+  assert.deepEqual(levelInfo(11), { xp: 110, level: 2, next: 3, toNext: 90 });
+  assert.deepEqual(levelInfo(28), { xp: 280, level: 3, next: 4, toNext: 20 });
+});
+
+test("the tenth earning solve reaches level 2 and reports the level-up once", () => {
+  let progress = emptyProgress();
+  const levelUps = [];
+  for (let solve = 1; solve <= 11; solve++) {
+    const added = addSolve(progress, { today: TODAY });
+    progress = added.progress;
+    if (added.award.levelUp) levelUps.push([solve, added.award.level]);
+  }
+  assert.deepEqual(levelUps, [[10, 2]]);
+  assert.equal(progress.solves, 11);
+});
+
+test("five earning days fill a row even with gaps, and the sixth starts the next row", () => {
+  let progress = emptyProgress();
+  const dates = ["2026-12-01", "2026-12-02", "2026-12-09", "2026-12-20", "2027-01-30", "2027-03-01"];
+  const filled = [];
+  for (const today of dates) {
+    progress = addSolve(progress, { today }).progress;
+    filled.push(dayMarks(progress.days).filled);
+  }
+  assert.deepEqual(filled, [1, 2, 3, 4, 5, 1]);
+  assert.equal(progress.days, 6);
+  assert.deepEqual(dayMarks(0), { days: 0, filled: 0 });
+  assert.equal(dayMarks(10).filled, 5);
+});
+
+test("a second solve the same day adds XP but no day, and an earlier date never adds one", () => {
+  let { progress, award } = addSolve(emptyProgress(), { today: TODAY });
+  assert.equal(award.newDay, true);
+  ({ progress, award } = addSolve(progress, { today: TODAY }));
+  assert.equal(award.newDay, false);
+  assert.deepEqual([progress.solves, progress.days, progress.lastDay], [2, 1, TODAY]);
+  // The clock went back a day: keep the last mark.
+  ({ progress, award } = addSolve(progress, { today: "2026-12-11" }));
+  assert.equal(award.newDay, false);
+  assert.deepEqual([progress.solves, progress.days, progress.lastDay], [3, 1, TODAY]);
+});
+
+test("days follow the local calendar across midnight, daylight saving, a leap day and the new year", () => {
+  const zone = process.env.TZ;
+  process.env.TZ = "America/New_York";
+  try {
+    const before = localDate(new Date(2026, 11, 12, 23, 59));
+    const after = localDate(new Date(2026, 11, 13, 0, 1));
+    assert.deepEqual([before, after], ["2026-12-12", "2026-12-13"]);
+    // Clocks go back on 1 November 2026: both 01:30s are the same day.
+    const fallBack = [localDate(new Date(Date.UTC(2026, 10, 1, 5, 30))), localDate(new Date(Date.UTC(2026, 10, 1, 6, 30)))];
+    assert.deepEqual(fallBack, ["2026-11-01", "2026-11-01"]);
+    // Clocks go forward on 14 March 2027: 03:30 is still that day.
+    assert.equal(localDate(new Date(2027, 2, 14, 3, 30)), "2027-03-14");
+
+    let progress = emptyProgress();
+    for (const today of [...fallBack, before, after, "2027-03-14"]) progress = addSolve(progress, { today }).progress;
+    assert.deepEqual([progress.solves, progress.days], [5, 4]);
+  } finally {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  }
+  let progress = emptyProgress();
+  for (const today of ["2028-02-28", "2028-02-29", "2028-03-01", "2028-12-31", "2029-01-01"]) {
+    progress = addSolve(progress, { today }).progress;
+  }
+  assert.deepEqual([progress.days, progress.lastDay], [5, "2029-01-01"]);
+});
+
+/* Stored record */
+
+test("missing progress starts at zero, and a valid record reads back unchanged", () => {
+  assert.deepEqual(readProgress(undefined), { status: "absent", progress: emptyProgress() });
+  const stored = { v: 1, solves: 28, days: 8, lastDay: "2026-12-12", finds: { fork: 3, "back-rank mate": 1 } };
+  assert.deepEqual(readProgress(stored), { status: "ok", progress: stored });
+});
+
+test("malformed or newer progress is reported, not repaired", () => {
+  const good = { v: 1, solves: 3, days: 1, lastDay: TODAY, finds: {} };
+  const bad = [
+    "28", [], { ...good, v: "1" }, { ...good, solves: -1 }, { ...good, solves: 1.5 }, { ...good, days: 4 },
+    { ...good, lastDay: "2026-02-30" }, { ...good, lastDay: null }, { ...good, days: 0 },
+    { ...good, finds: { "made-up": 1 } }, { ...good, finds: { fork: 0 } }, { ...good, finds: { fork: 4 } },
+    { ...good, finds: null }, { ...good, solves: Number.MAX_SAFE_INTEGER + 2 },
+  ];
+  for (const value of bad) assert.equal(readProgress(value).status, "malformed", JSON.stringify(value));
+  assert.equal(readProgress({ ...good, v: PROGRESS_VERSION + 1 }).status, "newer");
+});
+
+/* What earns credit */
+
+test("only the first verified pass records a pass", () => {
+  const run = (...events) => {
+    let attempt = newAttempt();
+    const records = [];
+    for (const event of events) {
+      const step = attemptStep(attempt, event);
+      attempt = step.attempt;
+      if (step.record) records.push(step.record);
+    }
+    return records;
+  };
+  const move = (verdict) => ({ type: "move", verdict });
+  assert.deepEqual(run(move("best")), [OUTCOMES.pass]);
+  assert.deepEqual(run(move("alternative")), [OUTCOMES.pass]);
+  assert.deepEqual(run(move("rejected"), move("best")), [OUTCOMES.fail]);
+  assert.deepEqual(run(move("game-move"), move("alternative")), [OUTCOMES.fail]);
+  assert.deepEqual(run({ type: "hint" }, move("best")), [OUTCOMES.fail]);
+  assert.deepEqual(run({ type: "reveal" }), [OUTCOMES.fail]);
+  assert.deepEqual(run(move("unknown"), move("best")), [OUTCOMES.pass]);
+  assert.deepEqual(run(move("unknown"), { type: "reveal" }), [OUTCOMES.unverified]);
+  assert.deepEqual(run(move("unknown"), move("rejected"), { type: "reveal" }), [OUTCOMES.fail]);
+});
+
+test("credit needs a current, first, verified pass outside a repeat", () => {
+  const pass = { outcome: OUTCOMES.pass, verdict: "best", epoch: 4, currentEpoch: 4 };
+  assert.equal(qualifies(pass), true);
+  assert.equal(qualifies({ ...pass, verdict: "alternative" }), true);
+  assert.equal(qualifies({ ...pass, priorOutcome: OUTCOMES.fail }), false);
+  assert.equal(qualifies({ ...pass, repeat: true }), false);
+  assert.equal(qualifies({ ...pass, currentEpoch: 5 }), false);
+  assert.equal(qualifies({ ...pass, outcome: OUTCOMES.fail, verdict: "rejected" }), false);
+  assert.equal(qualifies({ ...pass, outcome: OUTCOMES.unverified, verdict: "unknown" }), false);
+});
+
+test("a mate longer than the missed one is rejected, so it never earns", () => {
+  const review = { bestMoveUci: "b7b8r", bestSan: "b8=R", winLoss: 50, classification: { label: "Blunder" },
+    missedMate: { available: 2, drill: true } };
+  const comparison = { root: { winWhite: 100 }, played: { winWhite: 100, eval: { type: "mate", value: 4 } } };
+  const { verdict } = judgeDrillAttempt({ attemptUci: "f2f3", gameUci: "b7b8q", review, color: "w", comparison });
+  assert.equal(verdict, "rejected");
+  assert.equal(attemptStep(newAttempt(), { type: "move", verdict }).record, OUTCOMES.fail);
+});
+
+test("credit goes only to due cards with room under today's limit", () => {
+  const due = { step: 1, due: TODAY, mastered: false, lastReviewed: null };
+  assert.equal(earnsCredit({ before: due, today: TODAY, reviewedToday: 0, cap: 20 }), true);
+  assert.equal(earnsCredit({ before: due, today: TODAY, reviewedToday: 19, cap: 20 }), true);
+  // Over the limit: extra theme practice.
+  assert.equal(earnsCredit({ before: due, today: TODAY, reviewedToday: 20, cap: 20 }), false);
+  // Early theme practice on a card that isn't due yet.
+  assert.equal(earnsCredit({ before: { ...due, due: addDays(TODAY, 2) }, today: TODAY, reviewedToday: 0, cap: 20 }), false);
+  assert.equal(earnsCredit({ before: { ...due, mastered: true, due: null }, today: TODAY, reviewedToday: 0, cap: 20 }), false);
+  // An early pass keeps the date and doesn't mark a review today.
+  const early = applyResult({ schedule: { ...due, due: addDays(TODAY, 2), attempts: 0, lapses: 0 } }, OUTCOMES.pass, TODAY);
+  assert.equal(early.schedule.lastReviewed, null);
+});
+
+/* Today's ring */
+
+test("the ring counts today's reviews against what the deck offers, and repeats change neither", () => {
+  const cards = Array.from({ length: 24 }, (_, index) => puzzle(`c${String(index).padStart(2, "0")}`, { due: TODAY }));
+  assert.deepEqual(todayRing(cards, { today: TODAY, cap: 20 }),
+    { reviewed: 0, remaining: 20, total: 20, due: 24, waiting: 4, overLimit: false });
+  // Three due reviews: one pass, two fails.
+  const reviewed = cards.map((card, index) => (index < 3
+    ? applyResult({ ...card, schedule: { ...card.schedule } }, index === 0 ? OUTCOMES.pass : OUTCOMES.fail, TODAY) : card));
+  const ring = todayRing(reviewed, { today: TODAY, cap: 20 });
+  assert.deepEqual([ring.reviewed, ring.remaining, ring.total], [3, 17, 20]);
+  // Lowering the limit below today's reviews.
+  const lowered = todayRing(reviewed, { today: TODAY, cap: 2 });
+  assert.deepEqual([lowered.reviewed, lowered.remaining, lowered.overLimit], [3, 0, true]);
+});
+
+test("today's earlier reviews fill the ring without any XP", () => {
+  const legacy = [puzzle("a", { due: "2026-12-15", lastReviewed: TODAY }), puzzle("b", { due: TODAY })];
+  assert.deepEqual([todayRing(legacy, { today: TODAY, cap: 20 }).reviewed, todayRing(legacy, { today: TODAY, cap: 20 }).total], [1, 2]);
+  assert.equal(readProgress(undefined).progress.solves, 0);
+});
+
+/* The collection */
+
+test("the collection lists every tactic in a stable order", () => {
+  const { rows, found, total } = collection({ fork: 3, pin: 1 });
+  assert.deepEqual(rows.map((row) => row.kind), TACTIC_KINDS);
+  assert.equal(total, 9);
+  assert.equal(found, 2);
+  assert.deepEqual(rows.find((row) => row.kind === "fork"), { kind: "fork", label: "Fork", count: 3 });
+  assert.deepEqual([findsLabel(3), findsLabel(1), findsLabel(0)], ["3 finds", "1 find", "Yet to find"]);
+});
+
+test("a first find is celebrated once, then the count grows", () => {
+  let added = addSolve(emptyProgress(), { today: TODAY, kind: "fork" });
+  assert.deepEqual([added.award.kind, added.award.firstFind], ["fork", true]);
+  added = addSolve(added.progress, { today: TODAY, kind: "fork" });
+  assert.deepEqual([added.award.firstFind, added.progress.finds.fork], [false, 2]);
+  assert.equal(addSolve(emptyProgress(), { today: TODAY, kind: "made-up" }).award.kind, null);
+});
+
+/* Evidence for a find */
+
+test("a verified first-move fork is a find", () => {
+  assert.equal(findFor({ puzzle: fork, uci: "d5e7", verdict: "best" }), "fork");
+  assert.equal(verifiedFind(fork, ["d5e7", "g8f8", "e7c8"]).san, "Ne7+");
+});
+
+test("a fork by Black counts the same way", () => {
+  const black = tacticPuzzle({
+    initialFen: "6k1/8/8/8/3n4/8/8/2Q4K w - - 0 1", history: ["h1g1"], best: ["d4e2", "g1h1", "e2c1"], color: "b",
+  });
+  assert.equal(findFor({ puzzle: black, uci: "d4e2", verdict: "best" }), "fork");
+});
+
+test("a quiet alternative to the fork, a reveal or an unaccepted move earn no find", () => {
+  assert.equal(findFor({ puzzle: fork, uci: "d5c3", verdict: "alternative" }), null);
+  assert.equal(findFor({ puzzle: fork, uci: "d5e7", verdict: "rejected" }), null);
+  assert.equal(findFor({ puzzle: fork, uci: "d5e7", verdict: "unknown" }), null);
+});
+
+test("an accepted alternative is proved only by its own line", () => {
+  // The fork is the second stored line; the best move is something else.
+  const alternative = tacticPuzzle({
+    initialFen: "2q4k/8/8/3N4/8/8/8/6K1 b - - 0 1", history: ["h8g8"], best: ["g1g2", "c8c2"],
+    lines: [["d5e7", "g8f8", "e7c8"]],
+  });
+  assert.deepEqual(evidenceLine({ puzzle: alternative, uci: "d5e7", verdict: "alternative" }), ["d5e7", "g8f8", "e7c8"]);
+  assert.equal(findFor({ puzzle: alternative, uci: "d5e7", verdict: "alternative" }), "fork");
+  // Not in the stored lines: Stockfish's comparison line for the same move.
+  const searched = { ...alternative, root: { lines: [{ pv: ["g1g2", "c8c2"] }] } };
+  assert.equal(findFor({ puzzle: searched, uci: "d5e7", verdict: "alternative" }), null);
+  const comparison = { played: { pv: ["d5e7", "g8f8", "e7c8"] } };
+  assert.equal(findFor({ puzzle: searched, uci: "d5e7", verdict: "alternative", comparison }), "fork");
+  // Never the line of a different move.
+  assert.equal(evidenceLine({ puzzle: searched, uci: "d5e7", verdict: "alternative", comparison: { played: { pv: ["g1g2"] } } }), null);
+});
+
+test("promotion must match exactly, including underpromotion", () => {
+  const promotion = tacticPuzzle({
+    initialFen: "8/1q1P2k1/8/8/8/8/8/3K4 b - - 0 1", history: ["g7f7"], best: ["d7d8n", "f7g6", "d8b7"],
+  });
+  assert.equal(findFor({ puzzle: promotion, uci: "d7d8n", verdict: "best" }), "fork");
+  assert.equal(evidenceLine({ puzzle: promotion, uci: "d7d8q", verdict: "alternative" }), null);
+});
+
+test("an opponent's tactic in the line, a later fork and a wrong-side line are not the player's find", () => {
+  // White's quiet king move allows Black's knight fork.
+  const allowed = tacticPuzzle({
+    initialFen: "6k1/8/8/8/3n4/2Q5/8/7K b - - 0 1", history: ["g8h8"], best: ["h1g1", "d4e2", "g1h1", "e2c3"],
+  });
+  assert.equal(findFor({ puzzle: allowed, uci: "h1g1", verdict: "best" }), null);
+  // Bxf7+ Kxf7 Ng5+ forks two plies later: the fork belongs to the line, not the move played.
+  const later = tacticPuzzle({
+    initialFen: "4k3/5p2/7q/8/2B5/5N2/8/6K1 b - - 0 1", history: ["h6h7"],
+    best: ["c4f7", "e8f7", "f3g5", "f7g8", "g5h7", "g8h7"],
+  });
+  assert.equal(findFor({ puzzle: later, uci: "c4f7", verdict: "best" }), null);
+  assert.equal(verifiedFind(fork, ["g8f8", "d5e7"]), null);
+});
+
+test("winning back a piece just lost is a recapture, not a find", () => {
+  const recapture = tacticPuzzle({
+    initialFen: "r1bqkb1r/pppp1ppp/5n2/4p3/3nP3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 0 1", history: ["d4f3"],
+    best: ["g2f3", "d7d6"],
+  });
+  assert.equal(baselineFor(recapture), recapture.initialFen);
+  assert.equal(findFor({ puzzle: recapture, uci: "g2f3", verdict: "best" }), null);
+});
+
+test("a stored line cut off in the middle of an exchange proves nothing", () => {
+  // Ne7+ forks king and queen, but the line ends while the rooks are still trading on d6.
+  const line = ["d5e7", "g8h8", "e7c8", "a8c8", "d2d6", "d8d6", "d1d6", "c7d6"];
+  const cut = tacticPuzzle({ initialFen: "r1qr3k/2p5/3n4/3N4/8/8/3R4/3R2K1 b - - 0 1", history: ["h8g8"], best: line });
+  assert.equal(findFor({ puzzle: cut, uci: "d5e7", verdict: "best" }), null);
+  // The same fork with a line that settles is a find.
+  const settled = tacticPuzzle({
+    initialFen: "r1qr3k/2p5/3n4/3N4/8/8/3R4/3R2K1 b - - 0 1", history: ["h8g8"], best: ["d5e7", "g8h8", "e7c8", "a8c8"],
+  });
+  assert.equal(findFor({ puzzle: settled, uci: "d5e7", verdict: "best" }), "fork");
+});
+
+test("a game that no longer replays to the puzzle earns no find", () => {
+  assert.equal(findFor({ puzzle: { ...fork, history: ["h8h7"] }, uci: "d5e7", verdict: "best" }), null);
+  assert.equal(findFor({ puzzle: { ...fork, best: { ...fork.best, pv: [] }, root: { lines: [] } }, uci: "d5e7", verdict: "best" }), null);
+});
+
+/* Recap */
+
+test("the recap counts confirmed results only, and a recovered card once", () => {
+  const award = (kind = null, extra = {}) => ({ xp: 10, kind, firstFind: Boolean(kind), levelUp: false, level: 1, ...extra });
+  const summary = recap([
+    { id: "a", outcome: OUTCOMES.pass, saved: true, award: award("fork") },
+    { id: "b", outcome: OUTCOMES.pass, saved: true, award: award(null, { levelUp: true, level: 2 }) },
+    { id: "c", outcome: OUTCOMES.fail, saved: true, award: null, recovered: true },
+    { id: "d", outcome: OUTCOMES.fail, saved: true, award: null },
+    { id: "e", outcome: OUTCOMES.pass, saved: false, award: null },
+    { id: "f", outcome: OUTCOMES.unverified, saved: false, award: null },
+  ]);
+  assert.deepEqual(summary, {
+    reviewed: 4, firstTry: 2, recovered: 1, xp: 20, newFinds: ["fork"], levelReached: 2, unsaved: 1, unverified: 1,
+  });
+});
+
+test("three due cards, one best, one alternative and one hint then a correct retry, earn 20 XP and one day", () => {
+  let progress = emptyProgress();
+  const results = [];
+  for (const [id, events] of [["a", ["best"]], ["b", ["alternative"]], ["c", ["hint", "best"]]]) {
+    let attempt = newAttempt();
+    for (const name of events) {
+      const priorOutcome = attempt.outcome;
+      const step = attemptStep(attempt, name === "hint" ? { type: "hint" } : { type: "move", verdict: name });
+      attempt = step.attempt;
+      if (!step.record) continue;
+      const credit = qualifies({ outcome: step.record, verdict: name, priorOutcome, epoch: 1, currentEpoch: 1 });
+      let awarded = null;
+      if (credit) ({ progress, award: awarded } = addSolve(progress, { today: TODAY }));
+      results.push({ id, outcome: step.record, saved: true, award: awarded, recovered: name === "hint" });
+    }
+  }
+  const summary = recap(results);
+  assert.deepEqual([summary.reviewed, summary.firstTry, summary.xp, progress.days], [3, 2, 20, 1]);
+});

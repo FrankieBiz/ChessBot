@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  MAX_GAMES, TRAINING_VERSION, TrainingVersionError, gameKeyFor, loadTraining, pruneGames, savePuzzle, saveReview,
-  saveSettings, webStorageArea,
+  MAX_GAMES, TRAINING_VERSION, TrainingVersionError, gameKeyFor, loadTraining, pruneGames, savePuzzle, saveResult,
+  saveReview, saveSettings, webStorageArea,
 } from "../training-store.js";
+import { OUTCOMES, applyResult } from "../deck.js";
+import { PROGRESS_KEY, emptyProgress } from "../progress.js";
 
 class MemoryArea {
   constructor(initial = {}) {
@@ -295,4 +297,188 @@ test("a save failure that isn't a full quota rejects at once without pruning", a
   const area = new BrokenArea({ "training:game:old": gameRecord("old", 1) });
   await assert.rejects(saveReview(area, { game: gameRecord("g1", 2), puzzles: [] }), /IO error/);
   assert.equal("training:game:old" in area.data, true);
+});
+
+/* Practice results and progress */
+
+const TODAY = "2026-12-12";
+const dueCard = (id, gameKey = "g1", extra = {}) => ({
+  id, gameKey, grade: "mistake",
+  schedule: { step: 1, due: TODAY, mastered: false, attempts: 1, lapses: 0, lastResult: "pass", lastReviewed: "2026-12-09" },
+  ...extra,
+});
+const legacyStore = () => ({
+  "training:version": TRAINING_VERSION,
+  "training:game:g1": gameRecord("g1", 1),
+  "training:card:g1:5": dueCard("g1:5"),
+  "training:card:g1:9": dueCard("g1:9"),
+  "training:card:g1:12": dueCard("g1:12", "g1", { schedule: { ...dueCard("x").schedule, due: "2026-12-15", lastReviewed: TODAY } }),
+  "practice:settings": { dailyCap: 20 },
+  boardTheme: "walnut",
+});
+/** The arguments saveResult takes for one result on a stored card. */
+const resultFor = (card, outcome, credit = outcome === OUTCOMES.pass ? { kind: null } : null) => ({
+  id: card.id, before: card.schedule, after: applyResult(card, outcome, TODAY).schedule, today: TODAY, cap: 20, credit,
+});
+
+test("a legacy store loads with empty progress and today's reviews, and loading twice changes nothing", async () => {
+  const area = new MemoryArea(legacyStore());
+  const before = structuredClone(area.data);
+  const first = await loadTraining(area);
+  const second = await loadTraining(area);
+  assert.deepEqual(first.progress, { status: "absent", progress: emptyProgress() });
+  assert.deepEqual(second.progress, first.progress);
+  assert.deepEqual(area.data, before);
+  assert.equal([...first.puzzles.values()].filter((card) => card.schedule.lastReviewed === TODAY).length, 1);
+});
+
+test("a first-try pass on a due card saves the schedule and the progress in one write", async () => {
+  const area = new MemoryArea(legacyStore());
+  const untouched = structuredClone(area.data);
+  const writes = [];
+  const set = area.set.bind(area);
+  area.set = async (entries) => {
+    writes.push(Object.keys(entries).sort());
+    await set(entries);
+  };
+  const card = area.data["training:card:g1:5"];
+  const saved = await saveResult(area, resultFor(card, OUTCOMES.pass, { kind: "fork" }));
+  assert.equal(saved.status, "saved");
+  assert.deepEqual(saved.award, { xp: 10, newDay: true, kind: "fork", firstFind: true, level: 1, levelUp: false });
+  assert.deepEqual(writes, [[PROGRESS_KEY, "training:card:g1:5"]]);
+  assert.deepEqual(area.data[PROGRESS_KEY], { v: 1, solves: 1, days: 1, lastDay: TODAY, finds: { fork: 1 } });
+  assert.equal(area.data["training:card:g1:5"].schedule.step, 2);
+  assert.equal(area.data["training:card:g1:5"].grade, "mistake");
+  for (const key of ["training:game:g1", "training:card:g1:9", "training:card:g1:12", "practice:settings", "boardTheme", "training:version"]) {
+    assert.deepEqual(area.data[key], untouched[key], key);
+  }
+});
+
+test("a fail saves the schedule and never touches progress", async () => {
+  const area = new MemoryArea({ ...legacyStore(), [PROGRESS_KEY]: { v: 1, solves: 4, days: 2, lastDay: "2026-12-10", finds: {} } });
+  const saved = await saveResult(area, resultFor(area.data["training:card:g1:5"], OUTCOMES.fail));
+  assert.equal(saved.status, "saved");
+  assert.equal(saved.award, null);
+  assert.deepEqual(area.data[PROGRESS_KEY], { v: 1, solves: 4, days: 2, lastDay: "2026-12-10", finds: {} });
+  assert.equal(area.data["training:card:g1:5"].schedule.lapses, 1);
+});
+
+test("a result already saved, or overtaken by another tab, is never applied twice", async () => {
+  const area = new MemoryArea(legacyStore());
+  const card = area.data["training:card:g1:5"];
+  assert.equal((await saveResult(area, resultFor(card, OUTCOMES.pass))).status, "saved");
+  // The same submission again: the card already holds the result.
+  const again = await saveResult(area, resultFor(card, OUTCOMES.pass));
+  assert.deepEqual([again.status, again.award], ["already", null]);
+  // Another tab judged the same card from the old schedule and failed it.
+  const other = await saveResult(area, resultFor(card, OUTCOMES.fail));
+  assert.deepEqual([other.status, other.award], ["stale", null]);
+  assert.equal(area.data["training:card:g1:5"].schedule.step, 2);
+  assert.equal(area.data[PROGRESS_KEY].solves, 1);
+});
+
+test("two tabs saving the same card at once award it once, and different cards both count", async () => {
+  const area = new MemoryArea(legacyStore());
+  const five = area.data["training:card:g1:5"];
+  const nine = area.data["training:card:g1:9"];
+  const results = await Promise.all([
+    saveResult(area, resultFor(five, OUTCOMES.pass)),
+    saveResult(area, resultFor(five, OUTCOMES.pass)),
+    saveResult(area, resultFor(nine, OUTCOMES.pass)),
+  ]);
+  assert.deepEqual(results.map((result) => result.status), ["saved", "already", "saved"]);
+  assert.deepEqual(area.data[PROGRESS_KEY], { v: 1, solves: 2, days: 1, lastDay: TODAY, finds: {} });
+});
+
+test("a removed card saves nothing and earns nothing", async () => {
+  const area = new MemoryArea(legacyStore());
+  const card = dueCard("g1:30");
+  const saved = await saveResult(area, resultFor(card, OUTCOMES.pass));
+  assert.deepEqual([saved.status, saved.award], ["removed", null]);
+  assert.equal("training:card:g1:30" in area.data, false);
+  assert.equal(PROGRESS_KEY in area.data, false);
+});
+
+test("early practice and practice past today's limit save their schedule without credit", async () => {
+  const area = new MemoryArea(legacyStore());
+  const early = { ...area.data["training:card:g1:12"] };
+  const earlySaved = await saveResult(area, { ...resultFor(early, OUTCOMES.pass), credit: { kind: "fork" } });
+  assert.deepEqual([earlySaved.status, earlySaved.award], ["saved", null]);
+  // One review today already; a limit of 1 leaves no room.
+  const capped = await saveResult(area, { ...resultFor(area.data["training:card:g1:5"], OUTCOMES.pass), cap: 1 });
+  assert.deepEqual([capped.status, capped.award], ["saved", null]);
+  assert.equal(PROGRESS_KEY in area.data, false);
+});
+
+test("malformed or newer progress stays untouched while schedules still save", async () => {
+  for (const progress of [{ v: 1, solves: "lots" }, { v: 2, xp: 900 }]) {
+    const area = new MemoryArea({ ...legacyStore(), [PROGRESS_KEY]: progress });
+    const saved = await saveResult(area, resultFor(area.data["training:card:g1:5"], OUTCOMES.pass));
+    assert.equal(saved.status, "saved");
+    assert.equal(saved.award, null);
+    assert.deepEqual(area.data[PROGRESS_KEY], progress);
+    assert.equal(area.data["training:card:g1:5"].schedule.step, 2);
+  }
+});
+
+test("newer training data is read-only for results too", async () => {
+  const area = new MemoryArea({ ...legacyStore(), "training:version": TRAINING_VERSION + 1 });
+  await assert.rejects(saveResult(area, resultFor(area.data["training:card:g1:5"], OUTCOMES.pass)), TrainingVersionError);
+  assert.equal(PROGRESS_KEY in area.data, false);
+});
+
+test("a rejected save applies nothing, and the retry applies it once", async () => {
+  class FlakyArea extends MemoryArea {
+    failures = 1;
+
+    async set(entries) {
+      if (this.failures-- > 0) throw new Error("IO error");
+      await super.set(entries);
+    }
+  }
+  const area = new FlakyArea(legacyStore());
+  const args = resultFor(area.data["training:card:g1:5"], OUTCOMES.pass);
+  await assert.rejects(saveResult(area, args), /IO error/);
+  assert.equal(PROGRESS_KEY in area.data, false);
+  assert.equal(area.data["training:card:g1:5"].schedule.step, 1);
+  const retried = await saveResult(area, args);
+  assert.equal(retried.status, "saved");
+  assert.equal(area.data[PROGRESS_KEY].solves, 1);
+  assert.equal((await saveResult(area, args)).status, "already");
+  assert.equal(area.data[PROGRESS_KEY].solves, 1);
+});
+
+test("a write that lands but reports an error is not applied again on retry", async () => {
+  class LyingArea extends MemoryArea {
+    lie = true;
+
+    async set(entries) {
+      await super.set(entries);
+      if (this.lie) {
+        this.lie = false;
+        throw new Error("IO error");
+      }
+    }
+  }
+  const area = new LyingArea(legacyStore());
+  const args = resultFor(area.data["training:card:g1:5"], OUTCOMES.pass);
+  await assert.rejects(saveResult(area, args), /IO error/);
+  const retried = await saveResult(area, args);
+  assert.deepEqual([retried.status, retried.award], ["already", null]);
+  assert.equal(area.data[PROGRESS_KEY].solves, 1);
+});
+
+test("a re-review keeps the schedule a Practice tab saved meanwhile, and pruning keeps progress", async () => {
+  const area = new MemoryArea(legacyStore());
+  const reviewTab = await loadTraining(area);
+  await saveResult(area, resultFor(area.data["training:card:g1:5"], OUTCOMES.pass));
+  // The review page re-saves the game from the copy it loaded before the result.
+  await saveReview(area, { game: gameRecord("g1", 1), puzzles: [{ ...reviewTab.puzzles.get("g1:5"), grade: "blunder" }], removedIds: ["g1:9"] });
+  assert.equal(area.data["training:card:g1:5"].schedule.step, 2);
+  assert.equal(area.data["training:card:g1:5"].grade, "blunder");
+  const progress = structuredClone(area.data[PROGRESS_KEY]);
+  await pruneGames(area, 0, 0);
+  assert.equal("training:game:g1" in area.data, false);
+  assert.deepEqual(area.data[PROGRESS_KEY], progress);
+  assert.deepEqual(area.data["practice:settings"], { dailyCap: 20 });
 });
