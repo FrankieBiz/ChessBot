@@ -11,12 +11,13 @@ import { drillHint, drillPrompt, drillRejection, drillSuccess, judgeDrillAttempt
 import { TACTIC_LABEL, describeTactic } from "./motifs.js";
 import { moveToUci, parseUciMove, replayGame } from "./variation.js";
 import {
-  DEFAULT_DAILY_CAP, OUTCOMES, addDays, advanceQueue, applyResult, buildSession, currentId, dueCount, isDue, isRepeat,
+  OUTCOMES, addDays, advanceQueue, applyResult, buildSession, currentId, dueCount, isDue, isRepeat,
   localDate, puzzlePosition, puzzleReview, startQueue,
 } from "./deck.js";
 import {
-  PROGRESS_KEY, ROW_DAYS, attemptStep, collection, dayMarks, evidenceLine, findsLabel, levelInfo, newAttempt, qualifies,
-  readProgress, recap, todayRing, verifiedFind,
+  MAX_DAILY_CAP, PROGRESS_KEY, ROW_DAYS, analysisFingerprint, attemptStep, collection, dailyCapFrom, dayMarks, evidenceLine,
+  findsLabel, levelInfo, masteryFor, momentumOn, multiplierFor, newAttempt, puzzleRatingFor, qualifies, readProgress,
+  recap, todayRing, verifiedFind, xpOf,
 } from "./progress.js";
 import { EASY_FIND_CHANCE, PHASES, reportFilter, weaknessReport } from "./weakness.js";
 import { TrainingVersionError, loadTraining, saveResult, saveSettings, webStorageArea } from "./training-store.js";
@@ -25,7 +26,6 @@ import { STOCKFISH_WORKER_PATH } from "./vendor/stockfish/engine-config.js";
 const extension = globalThis.browser ?? globalThis.chrome;
 const area = extension?.storage?.local ?? webStorageArea(globalThis.localStorage);
 const ARROW_BEST = { class: "arrow-best" };
-const MAX_DAILY_CAP = 200;
 const PHASE_LABELS = { opening: "Opening", middlegame: "Middlegame", endgame: "Endgame" };
 const BOARD_THEMES = ["tournament", "emerald", "slate", "walnut"];
 const PIECE_MOTION_MS = 160;
@@ -34,7 +34,9 @@ const NEWER_DATA = "Your saved practice data comes from a newer version of Chess
 // `?today=YYYY-MM-DD` runs a later day's session, for checking the schedule in a browser.
 const requestedToday = new URLSearchParams(location.search).get("today");
 const previewing = /^\d{4}-\d{2}-\d{2}$/.test(requestedToday ?? "") && addDays(requestedToday, 0) === requestedToday;
-const today = previewing ? requestedToday : localDate();
+// The day results are recorded on. It moves forward at a safe boundary when the local date changes.
+let today = previewing ? requestedToday : localDate();
+const dayChanged = () => !previewing && localDate() !== today;
 
 const byId = (id) => document.getElementById(id);
 const dom = {
@@ -48,6 +50,11 @@ const dom = {
   tabs: [byId("tabSessionBtn"), byId("tabReportBtn"), byId("tabCollectionBtn")],
   dueCount: byId("dueCount"),
   panels: { session: byId("panelSession"), report: byId("panelReport"), collection: byId("panelCollection") },
+  boardStatus: byId("boardStatus"),
+  boardStatusCount: byId("boardStatusCount"),
+  sideToMove: byId("sideToMove"),
+  momentumText: byId("momentumText"),
+  ratingText: byId("ratingText"),
   ringRow: byId("ringRow"),
   ringFill: byId("ringFill"),
   ringText: byId("ringText"),
@@ -111,9 +118,12 @@ const state = {
   skipped: 0,
   // This session's first-pass results by card ID, for the recap. Counts come only from confirmed saves.
   results: new Map(),
-  // Saves that failed, by card ID, waiting for Try again.
+  // Saves in flight and saves that failed, each by its result's own token; a failed one waits for Try again.
+  inflight: new Map(),
   failedSaves: new Map(),
   saving: new Set(),
+  // Set when a result was recorded on a new local day: the next boundary rebuilds the queue for that day.
+  needsNewDay: false,
   detailsOpen: true,
   unloadable: new Set(),
   lineTimer: null,
@@ -182,10 +192,13 @@ function setPrompt(text, tone = "") {
 
 const allPuzzles = () => [...state.data.puzzles.values()];
 const playable = () => allPuzzles().filter((p) => !state.unloadable.has(p.id));
-const dailyCap = () => {
-  const stored = state.data.settings.dailyCap;
-  return Number.isInteger(stored) && stored >= 1 && stored <= MAX_DAILY_CAP ? stored : DEFAULT_DAILY_CAP;
+/** Cards whose result is still saving or failed to save: kept out of new sets until that result resolves. */
+const pendingIds = () => new Set([...state.inflight.values(), ...state.failedSaves.values()].map(({ result }) => result.id));
+const offerable = () => {
+  const pending = pendingIds();
+  return playable().filter((p) => !pending.has(p.id));
 };
+const dailyCap = () => dailyCapFrom(state.data.settings);
 const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 const canSave = () => state.data.writable && !previewing;
 const shortDate = (iso) => {
@@ -248,18 +261,30 @@ function renderScoresheet({ award = null } = {}) {
   }
   dom.ringRow.classList.toggle("hidden", !ringText);
   dom.ringText.textContent = ringText;
+  dom.boardStatusCount.textContent = ringText;
   dom.ringFill.setAttribute("stroke-dashoffset", String(100 - Math.round(fraction * 100)));
   dom.ringFill.classList.toggle("is-empty", fraction === 0);
 
   const { status, progress } = state.progress;
   const known = status === "ok" || status === "absent";
-  const info = known ? levelInfo(progress.solves) : null;
+  const info = known ? levelInfo(xpOf(progress)) : null;
   dom.ringLevel.textContent = info && !state.detailsOpen ? ` · Level ${info.level}` : "";
   dom.scoresheet.classList.toggle("hidden", !state.detailsOpen || status === "loading");
   dom.levelText.textContent = info ? `Level ${info.level}` : "Progress";
   dom.levelNext.textContent = info ? `${info.toNext} XP to level ${info.next}` : "";
   dom.ruleText.textContent = atLimit ? "Extra practice · Daily limit reached." : "Solve a due puzzle first try for 10 XP.";
   dom.ruleText.classList.toggle("hidden", !known || !canSave());
+
+  // Momentum and the practice rating: labelled practice features, separate from the five-day scoresheet.
+  dom.momentumText.classList.toggle("hidden", !known);
+  dom.ratingText.classList.toggle("hidden", !known || !progress.rated);
+  if (known) {
+    const momentum = momentumOn(progress, today);
+    dom.momentumText.textContent = momentum
+      ? `Momentum ×${multiplierFor(momentum).toFixed(1)}: +${momentum} XP a solve. A missed day takes off 0.1; earned XP never goes down.`
+      : "Momentum ×1.0. Each practice day after your first adds 0.1, up to ×1.5.";
+    dom.ratingText.textContent = `Practice rating ${progress.rating}. For this extension only, not a chess rating.`;
+  }
 
   const marks = known ? dayMarks(progress.days) : { days: 0, filled: 0 };
   dom.dayMarks.replaceChildren(...Array.from({ length: ROW_DAYS }, (_, index) => {
@@ -351,9 +376,12 @@ function stopLine() {
 
 function startSession({ filter = null, label = "" } = {}) {
   stopLine();
+  // A new local day starts here, before the queue is built for it.
+  if (dayChanged()) today = localDate();
+  state.needsNewDay = false;
   state.mode = filter ? "theme" : "daily";
   state.themeLabel = label;
-  state.queue = startQueue(buildSession(playable(), { today, cap: dailyCap(), filter }));
+  state.queue = startQueue(buildSession(offerable(), { today, cap: dailyCap(), filter }));
   state.skipped = 0;
   state.results = new Map();
   state.detailsOpen = true;
@@ -367,6 +395,11 @@ function isLastPuzzle() {
 }
 
 function loadCurrentPuzzle() {
+  // A fresh attempt never starts on yesterday's queue: rebuild it for the new day instead.
+  if ((dayChanged() || state.needsNewDay) && state.mode === "daily") {
+    startSession();
+    return;
+  }
   stopLine();
   cancelMotion();
   state.epoch++;
@@ -396,6 +429,7 @@ function loadCurrentPuzzle() {
   board.setOrientation(userColor(puzzle), false);
   showCoordinates(puzzle.color === "b" ? "b" : "w");
   board.setPosition(puzzle.fen, false);
+  showSideToMove(game.turn());
   board.removeArrows();
   board.removeMarkers(MARKER_TYPE.circle);
   const last = parseUciMove(puzzle.history.at(-1));
@@ -465,12 +499,28 @@ function commitMove(move) {
 
 /* Keyboard move entry */
 
+const PIECE_FROM_BOARD = { p: "p", n: "n", b: "b", r: "r", q: "q", k: "k" };
+/** The position as drawn on the board, in the shape describeSquare reads. */
+const displayedBoard = {
+  get(square) {
+    const piece = board.getPiece(square);
+    return piece ? { color: piece[0], type: PIECE_FROM_BOARD[piece[1]] } : null;
+  },
+};
+
+/** "White to move", from the position on the board. */
+function showSideToMove(turn) {
+  dom.sideToMove.textContent = turn ? `${turn === "b" ? "Black" : "White"} to move` : "";
+}
+
 const keyboard = attachBoardKeyboard({
   element: dom.board,
   board,
   context: () => (state.puzzle && state.tab === "session"
     ? {
       game: state.game,
+      // Spoken squares follow the board as drawn: after a solve or during a line it no longer matches the puzzle.
+      view: displayedBoard,
       orientation: state.puzzle.color === "b" ? "b" : "w",
       color: state.puzzle.color === "b" ? "b" : "w",
       enabled: !state.finished && !state.checking && dom.promotionPicker.classList.contains("hidden"),
@@ -583,61 +633,91 @@ function markRecovered(id) {
  */
 function recordOutcome(outcome, { credit = null, san = null, uci = null, tactic = null } = {}) {
   if (isRepeat(state.queue)) return;
+  // A result entered after midnight belongs to the new day; the queue is rebuilt at the next boundary.
+  if (dayChanged()) {
+    today = localDate();
+    state.needsNewDay = true;
+  }
   const puzzle = state.puzzle;
   const before = puzzle.schedule;
   const updated = applyResult(puzzle, outcome, today);
   state.puzzle = updated;
   state.data.puzzles.set(updated.id, updated);
   const result = {
-    id: puzzle.id, outcome, saved: false, award: null, recovered: false, dropped: false,
+    id: puzzle.id, token: newToken(), outcome, saved: false, award: null, rating: null, recovered: false, dropped: false,
     san, uci, tactic, before, puzzle: updated,
   };
   state.results.set(puzzle.id, result);
   updateCounts();
   renderScoresheet();
   if (outcome === OUTCOMES.unverified || !canSave()) return;
-  persist(result, { id: puzzle.id, before, after: updated.schedule, today, cap: dailyCap(), credit });
+  persist(result, {
+    id: puzzle.id, before, after: updated.schedule, today, outcome, credit, token: result.token,
+    puzzleRating: puzzleRatingFor(puzzle), fingerprint: analysisFingerprint(puzzle),
+  });
 }
+
+const newToken = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 
 /** Save one result. The reward appears only after the write is confirmed. */
 function persist(result, args) {
   const epoch = state.epoch;
   const showing = () => state.puzzle?.id === result.id && epoch === state.epoch;
   if (args.credit && showing()) setReward("Saving…");
+  state.inflight.set(result.token, { result, args });
   const save = saveResult(area, args).then((saved) => {
-    state.failedSaves.delete(result.id);
+    // Only this result's own entries are cleared; another attempt's pending save is left alone.
+    state.inflight.delete(result.token);
+    state.failedSaves.delete(result.token);
     state.progress = saved.progress;
-    if (saved.status === "saved" || saved.status === "already") {
+    // The saved daily limit wins over this page's copy from now on.
+    if (saved.cap !== dailyCap()) {
+      state.data.settings = { ...state.data.settings, dailyCap: saved.cap };
+      dom.capInput.value = String(saved.cap);
+    }
+    if (saved.status === "saved") {
       result.saved = true;
       result.award = saved.award;
+      result.rating = saved.rating;
     } else {
-      // Another tab recorded this card first, or a re-review removed it: keep what storage holds.
+      // Another tab saved this result first, a re-review changed or removed the puzzle, or its schedule moved on:
+      // keep what storage holds and leave this result out of the recap.
       result.dropped = true;
-      if (saved.schedule) {
-        const current = state.data.puzzles.get(result.id);
-        if (current) state.data.puzzles.set(result.id, { ...current, schedule: saved.schedule });
-      }
+      if (saved.card) state.data.puzzles.set(result.id, { ...saved.card });
+      if (saved.status === "revised") showNotice("A new review changed this puzzle, so that result wasn't counted.");
     }
     if (showing()) showReward(result);
     updateSaveError();
     updateCounts();
     renderScoresheet({ award: result.award });
     if (state.tab === "collection") renderCollection();
+    refreshSummary();
   }, (error) => {
+    state.inflight.delete(result.token);
     if (error instanceof TrainingVersionError) {
       state.data.writable = false;
       showNotice(NEWER_DATA);
       if (showing()) setReward("");
       renderScoresheet();
+      refreshSummary();
       return;
     }
-    state.failedSaves.set(result.id, { result, args });
+    state.failedSaves.set(result.token, { result, args });
     if (showing()) setReward("");
     updateSaveError();
+    refreshSummary();
   });
   state.saving.add(save);
   save.finally(() => state.saving.delete(save));
   return save;
+}
+
+/** Redraw a recap that is already on screen once late saves settle, keeping focus on something visible. */
+function refreshSummary() {
+  if (state.puzzle || dom.done.classList.contains("hidden") || state.saving.size > 1) return;
+  const focused = document.activeElement;
+  renderSummary();
+  if (focused && focused !== document.body && (focused.closest(".hidden") || !focused.isConnected)) dom.doneTitle.focus();
 }
 
 function updateSaveError() {
@@ -652,10 +732,13 @@ function updateSaveError() {
 
 dom.saveRetryBtn.addEventListener("click", () => {
   const failed = [...state.failedSaves.values()];
-  state.failedSaves.clear();
-  updateSaveError();
-  // saveResult re-reads the card first, so a write that did land is never applied twice.
+  // saveResult re-reads the card first, so a write that did land is never applied twice. Each failure stays
+  // listed until its own retry resolves.
   for (const { result, args } of failed) persist(result, args);
+  dom.saveRetryBtn.disabled = true;
+  Promise.allSettled([...state.saving]).then(() => {
+    dom.saveRetryBtn.disabled = false;
+  });
 });
 
 function setReward(text) {
@@ -663,18 +746,22 @@ function setReward(text) {
   dom.rewardLine.classList.toggle("hidden", !text);
 }
 
+const ratingChange = ({ before, after }) => `Practice rating ${after} (${after >= before ? "+" : ""}${after - before})`;
+
 /** "+10 XP", a new find and a new level, after the save. */
 function showReward(result) {
   const { award } = result;
   if (!award) {
-    setReward("");
+    setReward(result.rating ? ratingChange(result.rating) : "");
     return;
   }
-  const parts = [`+${award.xp} XP`];
+  const parts = [award.bonus ? `+${award.xp} XP (×${multiplierFor(award.bonus).toFixed(1)})` : `+${award.xp} XP`];
   if (award.levelUp) parts.push(`Level ${award.level} reached`);
   if (award.kind) parts.push(award.firstFind ? `New find · ${TACTIC_LABEL[award.kind]}` : `${TACTIC_LABEL[award.kind]} · ${findsLabel(state.progress.progress?.finds?.[award.kind] ?? 1)}`);
   const text = parts.join(" · ");
   dom.rewardLine.replaceChildren(element("span", "reward-text", text));
+  // The practice rating is shown on its own, outside the XP arithmetic.
+  if (result.rating) dom.rewardLine.append(element("span", "reward-rating", ratingChange(result.rating)));
   if (award.firstFind) {
     const view = element("button", "btn btn-secondary btn-sm", "See collection");
     view.type = "button";
@@ -682,6 +769,7 @@ function showReward(result) {
     dom.rewardLine.append(view);
   }
   dom.rewardLine.classList.remove("hidden");
+  playMotion(dom.rewardLine, "is-entering");
   announce(text);
 }
 
@@ -760,6 +848,7 @@ async function finishSession() {
   dom.rewardLine.classList.add("hidden");
   dom.puzzleContext.textContent = "";
   dom.sessionCounter.textContent = "";
+  showSideToMove(null);
   dom.sessionBadge.textContent = state.mode === "theme" ? `Practice · ${state.themeLabel}` : "Daily review";
   dom.done.classList.remove("hidden");
   state.detailsOpen = true;
@@ -779,9 +868,8 @@ function renderSummary() {
   const open = playable();
   const due = dueCount(open, today);
   const cap = dailyCap();
-  const ring = todayRing(open, { today, cap });
   const upcoming = puzzles.map((p) => p.schedule.due).filter((date) => date && date > today).sort()[0];
-  const more = state.mode === "daily" && due > 0 ? buildSession(open, { today, cap }).length : 0;
+  const more = state.mode === "daily" && due > 0 ? buildSession(offerable(), { today, cap }).length : 0;
   const summary = recap([...state.results.values()]);
   const attempted = summary.reviewed + summary.unsaved + summary.unverified > 0 || state.results.size > 0;
   const example = attempted ? recapExample() : null;
@@ -805,7 +893,11 @@ function renderSummary() {
   } else if (attempted) {
     title = state.mode === "daily" ? "Done for today" : "Practice complete";
     if (summary.recovered) notes.push(`You found ${summary.recovered} more on retry.`);
+    if (summary.bonus) notes.push(`Includes ${summary.bonus} momentum XP.`);
     if (summary.levelReached) notes.push(`Level ${summary.levelReached} reached.`);
+    // The practice rating sits outside the XP totals.
+    const rated = [...state.results.values()].filter((result) => result.saved && !result.dropped && result.rating);
+    if (rated.length) notes.push(`${ratingChange({ before: rated[0].rating.before, after: rated.at(-1).rating.after })}.`);
     for (const kind of summary.newFinds) notes.push(`New find: ${TACTIC_LABEL[kind]}.`);
     const allTomorrow = summary.reviewed > 0 && summary.firstTry === 0
       && [...state.results.values()].every((result) => result.puzzle.schedule.due === addDays(today, 1));
@@ -820,6 +912,9 @@ function renderSummary() {
   } else if (state.mode === "theme") {
     title = "Nothing to practice";
     text = "Every puzzle of this kind is mastered.";
+  } else if (state.failedSaves.size && more === 0) {
+    title = "Waiting to save";
+    text = "Try again to save your last result. Its puzzle stays out of new sets until it is saved.";
   } else if (due > 0) {
     title = "Daily limit reached";
     text = "Raise the daily limit to keep going.";
@@ -904,7 +999,17 @@ function renderCollection({ focusKind = null } = {}) {
     if (row.count) mark.append(checkIcon(), element("span", "sr-only", "Found: "));
     const name = element("span", "collection-name", row.label);
     const count = element("span", "collection-count", findsLabel(row.count));
-    item.append(mark, name, count);
+    // Mastery marks count finds, never unique positions.
+    const mastery = masteryFor(row.count);
+    const bar = element("span", "mastery-bar");
+    bar.setAttribute("aria-hidden", "true");
+    const fill = element("span", "mastery-fill");
+    fill.style.setProperty("--fill", String(mastery.fraction));
+    bar.append(fill);
+    const marks = element("span", "mastery-text", mastery.next === null
+      ? `All ${mastery.total} marks`
+      : `Mark ${mastery.reached} of ${mastery.total} · next at ${findsLabel(mastery.next)}`);
+    item.append(mark, name, count, bar, marks);
     if (examples.has(row.kind)) item.append(element("span", "collection-example", `This session: ${examples.get(row.kind)}`));
     return item;
   }));
@@ -1016,9 +1121,11 @@ dom.showLineBtn.addEventListener("click", () => {
 });
 
 dom.nextBtn.addEventListener("click", () => {
-  // A new local day starts a fresh session rather than finishing yesterday's queue.
-  if (!previewing && localDate() !== today) {
-    location.reload();
+  // A new local day starts a fresh set rather than finishing yesterday's queue. Nothing reloads, so saves still
+  // in flight finish and failed ones keep their Try again.
+  if ((dayChanged() || state.needsNewDay) && state.mode === "daily") {
+    startSession();
+    dom.board.focus();
     return;
   }
   const wasLast = isLastPuzzle();
@@ -1055,7 +1162,7 @@ const percent = (value) => (Number.isFinite(value) ? `${Math.round(value)}%` : "
 const rate = (value) => (Number.isFinite(value) ? value.toFixed(1) : "—");
 
 function practiceButton(filter, label) {
-  const count = playable().filter((p) => !p.schedule.mastered && filter(p)).length;
+  const count = offerable().filter((p) => !p.schedule.mastered && filter(p)).length;
   const button = element("button", "btn btn-secondary btn-sm", count ? `Practice these (${count})` : "No open puzzles");
   button.type = "button";
   button.disabled = count === 0;
@@ -1179,9 +1286,8 @@ async function init() {
   if (previewing) showNotice(`Previewing ${today}: progress isn't saved.`);
   else {
     document.addEventListener("visibilitychange", () => {
-      // Only between puzzles, so a puzzle in progress is never lost.
-      if (document.visibilityState === "visible" && localDate() !== today
-        && (!state.puzzle || state.finished) && !state.saving.size) location.reload();
+      // Only between puzzles, so a puzzle in progress is never lost; the page is never reloaded.
+      if (document.visibilityState === "visible" && dayChanged() && !state.puzzle && state.mode === "daily") startSession();
     });
   }
   await loadAndStart();

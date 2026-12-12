@@ -385,11 +385,70 @@
   opacity: 0.4;
 }
 
+/* ── Side to move and, on narrow screens, the compact count above the board ──────────────────────── */
+.board-status {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-3);
+  min-height: var(--lh-label);
+  margin-bottom: var(--s-2);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.board-status-count { display: none; }
+.side-to-move { margin-left: auto; color: var(--text); }
+
+/* ── Practice features: momentum, practice rating and mastery marks ───────────────────────────────── */
+.momentum-text,
+.rating-text {
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  color: var(--text-secondary);
+}
+
+.reward-rating {
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.mastery-bar {
+  grid-column: 2 / -1;
+  display: block;
+  height: 4px;
+  margin-top: var(--s-1);
+  overflow: hidden;
+  border-radius: var(--radius-xs);
+  background: var(--border-strong);
+}
+
+/* The fill grows with transform only, from the left edge. */
+.mastery-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--accent);
+  transform: scaleX(var(--fill, 0));
+  transform-origin: left center;
+}
+
+.mastery-text {
+  grid-column: 2 / -1;
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  color: var(--text-muted);
+}
+
 /* ── Small screens ─────────────────────────────────────────────────────────────────────────────────── */
 /* Browsing another tab, or with nothing to play, the board steps aside so the list sits under the tabs. */
 @media (max-width: 980px) {
   body.is-browsing .board-column,
   body.board-idle .board-column { display: none; }
+  .board-status-count { display: inline; color: var(--text); }
 }
 
 @media (max-width: 600px) {
@@ -415,11 +474,13 @@
 }
 
 .drill-prompt.is-entering { animation: practice-enter var(--dur-fast) var(--ease-out); }
+.reward-line.is-entering { animation: practice-enter var(--dur-fast) var(--ease-out); }
 .level-text.is-fading-in { animation: practice-fade-in var(--dur-medium) var(--ease-out); }
 .day-mark.is-inked .check-icon { animation: practice-ink var(--dur-fast) var(--ease-in-out); }
 
 @media (prefers-reduced-motion: reduce) {
   .drill-prompt.is-entering,
+  .reward-line.is-entering,
   .level-text.is-fading-in,
   .day-mark.is-inked .check-icon { animation: none; }
 }

@@ -37,6 +37,7 @@
 
   <main class="studio">
     <section class="board-column">
+      <p id="boardStatus" class="board-status"><span id="boardStatusCount" class="board-status-count"></span><span id="sideToMove" class="side-to-move"></span></p>
       <div class="board-frame">
         <div class="board-stage board-grid no-rail">
           <ol id="rankCoords" class="board-coords coords-ranks" aria-hidden="true"></ol>
@@ -126,6 +127,8 @@
             <p id="ruleText" class="score-rule"></p>
             <ol id="dayMarks" class="day-marks" aria-hidden="true"></ol>
             <p id="daysText" class="days-text"></p>
+            <p id="momentumText" class="momentum-text"></p>
+            <p id="ratingText" class="rating-text hidden"></p>
             <p id="progressNote" class="progress-note hidden"></p>
           </section>
         </div>

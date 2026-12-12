@@ -16,9 +16,9 @@ export function stepSquare(square, key, orientation = "w") {
   return file >= 0 && file < 8 && rank >= 1 && rank <= 8 ? `${FILES[file]}${rank}` : square;
 }
 
-/** What a screen reader hears for a square: "e4, white knight" or "e4, empty". */
-export function describeSquare(game, square) {
-  const piece = game?.get(square);
+/** What a screen reader hears for a square: "e4, white knight" or "e4, empty". `view` is anything with `get(square)`. */
+export function describeSquare(view, square) {
+  const piece = view?.get(square);
   return piece ? `${square}, ${COLOR_NAME[piece.color]} ${PIECE_NAME[piece.type]}` : `${square}, empty`;
 }
 
@@ -28,7 +28,9 @@ const TARGET = { class: "marker-dot", slice: "markerDot", position: "above" };
 
 /**
  * Make `element` (the board mount) a keyboard-operable board.
- * - `context()` returns { game, orientation, color, enabled } for the current puzzle, or null.
+ * - `context()` returns { game, view, orientation, color, enabled } for the current puzzle, or null. `game` decides
+ *   which moves are legal; `view` (anything with `get(square)`, defaulting to `game`) is what the board shows, so
+ *   the squares spoken after a solve or during a line match the drawing.
  * - `move({ from, to })` plays a non-promotion move and returns whether it was accepted.
  * - `promote(from, to)` asks for the promotion piece; the caller then plays the move.
  * - `announce(text)` speaks the cursor's square.
@@ -61,7 +63,7 @@ export function attachBoardKeyboard({ element, board, context, move, promote, an
     const ctx = context();
     if (!ctx) return;
     start(ctx);
-    announce(describeSquare(ctx.game, cursor));
+    announce(describeSquare(ctx.view ?? ctx.game, cursor));
   });
   element.addEventListener("blur", () => board.removeMarkers(CURSOR));
 
@@ -74,7 +76,7 @@ export function attachBoardKeyboard({ element, board, context, move, promote, an
       start(ctx);
       cursor = stepSquare(cursor, event.key, ctx.orientation);
       drawCursor();
-      announce(describeSquare(ctx.game, cursor));
+      announce(describeSquare(ctx.view ?? ctx.game, cursor));
       return;
     }
     if (event.key === "Escape" && source) {
@@ -95,7 +97,7 @@ export function attachBoardKeyboard({ element, board, context, move, promote, an
       const moves = piece?.color === ctx.color ? ctx.game.moves({ square: cursor, verbose: true }) : [];
       clearSource();
       if (!moves.length) {
-        announce(piece ? `${describeSquare(ctx.game, cursor)} has no legal moves.` : "Pick one of your pieces first.");
+        announce(piece ? `${describeSquare(ctx.view ?? ctx.game, cursor)} has no legal moves.` : "Pick one of your pieces first.");
         return;
       }
       source = cursor;
