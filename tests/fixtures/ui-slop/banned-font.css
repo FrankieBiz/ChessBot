@@ -1,0 +1,4 @@
+/* Fixture: must fail the banned-font rule (3 findings). */
+:root { --font-sans: "Inter", system-ui, sans-serif; }
+.a { font-family: Roboto, sans-serif; }
+.b { font: 600 14px/20px Arial, sans-serif; }

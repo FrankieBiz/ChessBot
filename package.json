@@ -16,7 +16,8 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "test": "node --test tests/*.test.js",
-    "pretest": "node scripts/build.mjs --test"
+    "pretest": "node scripts/build.mjs --test",
+    "ui:gate": "bash scripts/ui-slop-gate.sh"
   },
   "dependencies": {
     "chess.js": "1.4.0",
