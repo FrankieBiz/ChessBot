@@ -5,7 +5,7 @@ import {
   saveReview, saveSettings, webStorageArea, UNREADABLE,
 } from "../training-store.js";
 import { OUTCOMES, applyResult } from "../deck.js";
-import { PROGRESS_KEY, analysisFingerprint, emptyProgress } from "../progress.js";
+import { PROGRESS_KEY, analysisFingerprint, attemptStep, emptyProgress, newAttempt, qualifies } from "../progress.js";
 
 class MemoryArea {
   constructor(initial = {}) {
@@ -575,10 +575,10 @@ test("outside the extension, a write that stops after the card is finished by th
 /* A retry after another card was saved in between (re-review blocker 1) */
 
 /** Two due fork cards A and B, with one lost save on A, then B, then A's retry. */
-async function aThenBThenRetryA({ area, storage = null, bRating = false }) {
+async function aThenBThenRetryA({ area, storage = null, bFails = false }) {
   const loaded = await loadTraining(area);
   const a = resultFor(loaded.puzzles.get("g1:5"), OUTCOMES.pass, { kind: "fork" });
-  const b = bRating
+  const b = bFails
     ? { ...resultFor(loaded.puzzles.get("g1:9"), OUTCOMES.fail), puzzleRating: 1200 }
     : resultFor(loaded.puzzles.get("g1:9"), OUTCOMES.pass, { kind: "fork" });
   await assert.rejects(saveResult(area, a));
@@ -614,7 +614,7 @@ test("a split write on A is settled before B is saved, so A's retry adds nothing
   assert.deepEqual([aRetry.replayed, aRetry.award?.kind, progress.rev], [true, "fork", 2]);
 });
 
-test("a rating-only result in between doesn't make A's retry add credit again", async () => {
+test("a fail in between, which adds no credit, doesn't make A's retry add credit again", async () => {
   for (const split of [false, true]) {
     const storage = failingStorage(legacyStore());
     if (split) storage.failures.set(PROGRESS_KEY, 1);
@@ -629,10 +629,9 @@ test("a rating-only result in between doesn't make A's retry add credit again", 
         if (lose-- > 0) throw new Error("IO error");
       } };
     }
-    const { bSaved, aRetry, progress } = await aThenBThenRetryA({ area, storage, bRating: true });
-    assert.equal(bSaved.award, null, String(split));
-    assert.ok(bSaved.rating, String(split));
-    assert.deepEqual([progress.solves, progress.finds.fork, progress.rated], [1, 1, 1], String(split));
+    const { bSaved, aRetry, progress } = await aThenBThenRetryA({ area, storage, bFails: true });
+    assert.deepEqual([bSaved.award, bSaved.rating], [null, null], String(split));
+    assert.deepEqual([progress.solves, progress.finds.fork, progress.rev], [1, 1, 1], String(split));
     assert.equal(aRetry.replayed, true, String(split));
   }
 });
@@ -678,18 +677,62 @@ test("saves from two tabs interleave through slow storage without a double award
   assert.equal(area.data[PROGRESS_KEY].rev, 2);
 });
 
-test("due results move the practice rating both ways, without touching XP", async () => {
+/* The practice rating only rises (owner's decision) */
+
+/** Play one due card through the page's attempt rules and save its first recorded result, as Practice does. */
+async function playAndSave(area, id, events, { repeat = false } = {}) {
+  let attempt = newAttempt();
+  let saved = null;
+  for (const event of events) {
+    const priorOutcome = attempt.outcome;
+    const step = attemptStep(attempt, event);
+    attempt = step.attempt;
+    if (!step.record || repeat || step.record === OUTCOMES.unverified) continue;
+    const credit = qualifies({ outcome: step.record, verdict: event.verdict, priorOutcome, repeat, epoch: 1, currentEpoch: 1 })
+      ? { kind: null } : null;
+    saved = await saveResult(area, { ...resultFor(area.data[`training:card:${id}`], step.record, credit), puzzleRating: 1200 });
+  }
+  return saved;
+}
+const ratingOf = (area) => area.data[PROGRESS_KEY]?.rating ?? 1200;
+const move = (verdict) => ({ type: "move", verdict });
+
+test("a wrong move never lowers the practice rating", async () => {
   const area = new MemoryArea(legacyStore());
-  const failed = await saveResult(area, { ...resultFor(area.data["training:card:g1:5"], OUTCOMES.fail), puzzleRating: 1200 });
-  assert.deepEqual(failed.rating, { before: 1200, after: 1184 });
-  assert.deepEqual([area.data[PROGRESS_KEY].solves, area.data[PROGRESS_KEY].rated], [0, 1]);
-  const passed = await saveResult(area, { ...resultFor(area.data["training:card:g1:9"], OUTCOMES.pass), puzzleRating: 1200 });
-  assert.equal(passed.rating.before, 1184);
-  assert.ok(passed.rating.after > 1184);
-  assert.equal(passed.award.xp, 10);
+  const saved = await playAndSave(area, "g1:5", [move("rejected"), move("best")]);
+  assert.deepEqual([saved.status, saved.rating, ratingOf(area)], ["saved", null, 1200]);
+});
+
+test("a hint never lowers the practice rating", async () => {
+  const area = new MemoryArea({ ...legacyStore(), [PROGRESS_KEY]: { ...solved(), rating: 1250, rated: 3 } });
+  const saved = await playAndSave(area, "g1:5", [{ type: "hint" }, move("best")]);
+  assert.deepEqual([saved.rating, ratingOf(area)], [null, 1250]);
+});
+
+test("a reveal never lowers the practice rating", async () => {
+  const area = new MemoryArea(legacyStore());
+  const saved = await playAndSave(area, "g1:5", [{ type: "reveal" }]);
+  assert.deepEqual([saved.rating, ratingOf(area)], [null, 1200]);
+});
+
+test("a retry after a fail, including the end-of-set repeat, never lowers the practice rating", async () => {
+  const area = new MemoryArea(legacyStore());
+  await playAndSave(area, "g1:5", [move("game-move")]);
+  // The repeat at the end of the set: a correct move saves nothing.
+  assert.equal(await playAndSave(area, "g1:5", [move("best")], { repeat: true }), null);
+  assert.equal(ratingOf(area), 1200);
+  assert.equal(area.data[PROGRESS_KEY], undefined);
+});
+
+test("an eligible first-try pass raises the practice rating, apart from the XP", async () => {
+  const area = new MemoryArea(legacyStore());
+  const saved = await playAndSave(area, "g1:9", [move("best")]);
+  assert.deepEqual(saved.rating, { before: 1200, after: 1216 });
+  assert.equal(saved.award.xp, 10);
   // Early practice never moves the rating.
-  const early = await saveResult(area, { ...resultFor(area.data["training:card:g1:12"], OUTCOMES.fail), puzzleRating: 1200 });
+  const early = await playAndSave(area, "g1:12", [move("best")]);
   assert.equal(early.rating, null);
+  assert.equal(ratingOf(area), 1216);
 });
 
 test("a re-review keeps the schedule and write mark a Practice tab saved meanwhile, and pruning keeps progress", async () => {

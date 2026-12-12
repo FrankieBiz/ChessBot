@@ -205,13 +205,17 @@ export function puzzleRatingFor(puzzle) {
   return Math.round(Math.min(2000, Math.max(600, START_RATING + 10 * (50 - chance))));
 }
 
-/** One Elo-style practice-rating update: `score` 1 for a first-try pass, 0 for a fail. */
-export function applyRating(progress, { puzzleRating, score }) {
+/**
+ * One Elo-style practice-rating gain for a first-try pass, weighted by the puzzle's difficulty. By the owner's
+ * decision the practice rating only rises: a miss, a hint or any other help never lowers it, so a result that
+ * would lower it leaves it where it is.
+ */
+export function applyRating(progress, { puzzleRating, score = 1 }) {
   const rating = progress.rating ?? START_RATING;
   const rated = progress.rated ?? 0;
   const k = rated < 10 ? 32 : 16;
   const expected = 1 / (1 + 10 ** ((puzzleRating - rating) / 400));
-  const next = Math.min(RATING_CEILING, Math.max(RATING_FLOOR, Math.round(rating + k * (score - expected))));
+  const next = Math.min(RATING_CEILING, Math.max(rating, Math.round(rating + k * (score - expected))));
   return { progress: { ...progress, rating: next, rated: rated + 1 }, rating: { before: rating, after: next } };
 }
 

@@ -11,7 +11,7 @@ All notable changes to ChessBot are recorded here. The format follows [Keep a Ch
 - **A recap at the end of a session**, with your totals, the puzzles you found on a retry and one move worth remembering.
 - **Momentum.** Each practice day after your first raises a multiplier by 0.1, up to ×1.5, adding 1 XP per step to each first-try solve. A missed day lowers it by 0.1. It never takes back XP you have earned and never changes your five practice days.
 - **Mastery marks.** Each tactic in the Collection shows a bar toward its next mark at 1, 3, 6 and 10 finds. Finds count solves, including puzzles that come back, not unique positions.
-- **A practice rating.** An Elo-style number for this extension only, not a chess rating. It moves up on a first-try solve and down on a miss for due puzzles, and it is kept apart from XP.
+- **A practice rating.** An Elo-style number for this extension only, not a chess rating. It rises on a first-try solve of a due puzzle, more for harder puzzles, and never falls: a miss, a hint or Show Answer leaves it where it is. It is kept apart from XP.
 - **The side to move** is shown above the board, and on narrow screens the day's count sits there too.
 - **Keyboard move entry on the Practice board.** Tab to the board, use the arrow keys to choose a square, Enter or Space to pick a piece and its square, and Escape to cancel. Promotion, including underpromotion, has its own buttons.
 

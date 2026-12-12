@@ -158,8 +158,8 @@ function settlePending(all, progress) {
  * settled (see settlePending). Nothing is written for this result when the card is gone ("removed"), its analysis
  * changed since judging ("revised"), or its schedule no longer holds `before` ("stale", or "duplicate" when
  * another tab saved the same result). A result earns credit when the card was due and fewer than the saved limit
- * were reviewed today, and when stored progress can be written; due results under the limit also update the
- * practice rating. Malformed or newer progress stays untouched.
+ * were reviewed today, and when stored progress can be written; such a pass also raises the practice rating,
+ * which nothing lowers. Malformed or newer progress stays untouched.
  *
  * The card is written first with this result's credit plan (token, prior progress revision, day and the exact
  * award), then the progress, in one `set`. A retry that finds its own plan on the card never adds credit again:
@@ -203,10 +203,11 @@ export function saveResult(area, { id, before, after, today, outcome, credit = n
     const reviewedToday = Object.entries(all).filter(([name, value]) => name.startsWith(PUZZLE_PREFIX)
       && value?.schedule?.lastReviewed === today).length;
     const eligible = earnsCredit({ before, today, reviewedToday, cap });
-    const rated = eligible && Number.isFinite(puzzleRating) && (outcome === "pass" || outcome === "fail");
+    // The practice rating only rises: only an eligible first-try pass (one that earns credit) moves it.
+    const earns = eligible && Boolean(credit) && outcome === "pass";
     const plan = {
-      token, day: today, earns: eligible && Boolean(credit), kind: credit?.kind ?? null,
-      rate: rated ? { puzzleRating, score: outcome === "pass" ? 1 : 0 } : null,
+      token, day: today, earns, kind: credit?.kind ?? null,
+      rate: earns && Number.isFinite(puzzleRating) ? { puzzleRating, score: 1 } : null,
     };
     plan.writesProgress = (plan.earns || Boolean(plan.rate)) && canWriteProgress(progress);
     let credited = null;

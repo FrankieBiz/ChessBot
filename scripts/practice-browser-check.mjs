@@ -276,6 +276,19 @@ check("minor 5: the recap's practice rating follows the save order, not the atte
   assert.match(text("recapNotes"), /Practice rating 1231 \(\+31 this session\)\./);
 });
 
+check("owner decision: a hint, then the right move, leaves the practice rating where it was", () => {
+  load({ ...base, ...cards(fork), "practice:progress": { ...progress, rating: 1250, rated: 2 } });
+  ab("click", "#hintBtn");
+  wait(300);
+  ab("focus", "#board");
+  keys(FORK_KEYS);
+  wait(1000);
+  const saved = stored("practice:progress");
+  assert.deepEqual([saved.rating, saved.rated, saved.solves], [1250, 2, 3]);
+  assert.equal(stored(`training:card:${fork.id}`).schedule.lastResult, "fail");
+  assert.doesNotMatch(text("rewardLine"), /Practice rating/);
+});
+
 check("re-review minor 6: mastery bars carry no style attribute", () => {
   load({ ...base, ...cards(fork), "practice:progress": { ...progress, solves: 5, finds: { fork: 2 } } });
   keys(FORK_KEYS);

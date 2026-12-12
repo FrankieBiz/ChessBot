@@ -412,17 +412,21 @@ test("mastery marks count finds toward 1, 3, 6 and 10", () => {
   assert.deepEqual(masteryFor(14), { reached: 4, total: 4, next: null, fraction: 1 });
 });
 
-test("the practice rating moves like Elo against the puzzle's own rating, within bounds", () => {
+test("the practice rating rises like Elo against the puzzle's own rating and never falls", () => {
   assert.equal(puzzleRatingFor({ findChance: 50 }), 1200);
   assert.equal(puzzleRatingFor({ findChance: 10 }), 1600);
   assert.equal(puzzleRatingFor({ findChance: null }), 1200);
   const start = emptyProgress();
   assert.deepEqual(applyRating(start, { puzzleRating: 1200, score: 1 }).rating, { before: 1200, after: 1216 });
-  assert.deepEqual(applyRating(start, { puzzleRating: 1200, score: 0 }).rating, { before: 1200, after: 1184 });
+  // Harder puzzles give more.
+  assert.deepEqual(applyRating(start, { puzzleRating: 1600 }).rating, { before: 1200, after: 1229 });
   const settled = { ...start, rated: 10 };
   assert.equal(applyRating(settled, { puzzleRating: 1200, score: 1 }).rating.after, 1208);
-  // A miss against a lower-rated puzzle would take 410 to 394: the floor holds it at 400.
-  assert.equal(applyRating({ ...start, rating: 410 }, { puzzleRating: 400, score: 0 }).rating.after, 400);
+  // A miss never lowers it, even against a much easier puzzle.
+  assert.deepEqual(applyRating(start, { puzzleRating: 1200, score: 0 }).rating, { before: 1200, after: 1200 });
+  assert.equal(applyRating({ ...start, rating: 1800 }, { puzzleRating: 600, score: 0 }).rating.after, 1800);
+  // And a pass far above the puzzle still never goes down.
+  assert.equal(applyRating({ ...start, rating: 2900 }, { puzzleRating: 600 }).rating.after, 2900);
 });
 
 test("the analysis fingerprint changes with the judged analysis only", () => {
