@@ -4,20 +4,28 @@ All notable changes to ChessBot are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+## [3.11.0] - 2026-12-12
+
+This release turns your review puzzles into a practice game. You can see how much of today's set you have reviewed, earn practice levels, and build a collection of tactics you played.
+
 ### Added
 
-- **Practice keeps score.** A first-try solve on a due puzzle earns 10 XP, and every 100 XP is a new practice level. The first solve of a day marks one of five practice days, and the days can be apart. A ring shows how many of today's puzzles you have reviewed. Nothing is ever taken away: a wrong move, a hint or Show Answer simply earns nothing, and the puzzle comes back as before.
-- **A tactic collection.** When the move you play is a verified fork, pin, skewer or other tactic in Stockfish's own line for that move, it joins the new Collection tab, with a count of your finds.
-- **A recap at the end of a session**, with your totals, the puzzles you found on a retry and one move worth remembering.
-- **Momentum.** Each practice day after your first raises a multiplier by 0.1, up to ×1.5, adding 1 XP per step to each first-try solve. A missed day lowers it by 0.1. It never takes back XP you have earned and never changes your five practice days.
-- **Mastery marks.** Each tactic in the Collection shows a bar toward its next mark at 1, 3, 6 and 10 finds. Finds count solves, including puzzles that come back, not unique positions.
-- **A practice rating.** An Elo-style number for this extension only, not a chess rating. It rises on a first-try solve of a due puzzle, more for harder puzzles, and never falls: a miss, a hint or Show Answer leaves it where it is. It is kept apart from XP.
-- **The side to move** is shown above the board, and on narrow screens the day's count sits there too.
-- **Keyboard move entry on the Practice board.** Tab to the board, use the arrow keys to choose a square, Enter or Space to pick a piece and its square, and Escape to cancel. Promotion, including underpromotion, has its own buttons.
+- **A daily ring and a five-day scoresheet.** The ring shows how many of today's puzzles you have reviewed. A first-try solve on a due puzzle earns 10 XP before bonuses, and every 100 XP earns a level. The first qualifying solve each day marks the scoresheet. The five days can be apart. Wrong moves, hints and Show Answer earn no XP, and the puzzle comes back on its review schedule.
+- **Momentum and a practice rating.** Each consecutive practice day after the first adds 0.1 to the XP multiplier, up to ×1.5. Each missed day lowers it by 0.1. Earned XP and practice days stay on the scoresheet. The extension's separate Elo-style practice rating only rises, with larger gains for harder due puzzles solved on the first try.
+- **A tactic collection and session recap.** Verified tactics such as forks, pins and skewers join the Collection when supported by Stockfish's line for the move you played. Mastery marks track 1, 3, 6 and 10 finds, including solves of returning puzzles. The recap shows your totals, puzzles solved on a retry, and one move worth remembering.
+- **Keyboard moves and promotion.** Tab to the board and use the arrows to move the cursor. Use Enter or Space to select a piece and its destination, or Escape to cancel. Promotion buttons let you choose any promotion piece. The board shows whose turn it is, and narrow screens show the day's count above the board.
 
 ### Changed
 
-- **Practice saves are checked.** A result is shown as saved only after the browser confirms the write, and a failed save says so with a Try again button. Results from two Practice tabs, or a Practice tab and a re-review, no longer overwrite each other.
+- **Practice progress is stored locally under `practice:progress`.** Existing decks and schedules carry forward. Upgrades without the key start with zero XP and a practice rating of 1200. Older progress records keep their totals and receive defaults for newer fields as they are read.
+- **Practice confirms saves before showing credit.** Failed saves offer Try again. Results from multiple Practice tabs and game re-reviews are coordinated so a retry can recover a confirmed award without counting it twice.
+- **Practice respects reduced motion.** With reduced motion enabled, the board and reward feedback settle without the usual movement.
+
+### Fixed
+
+- **Weaknesses refreshes before offering practice rewards.** It picks up reviews and daily limit changes from other tabs, leaves mastered cards out of theme practice, and treats theme repeats as extra practice. Cards with a pending save stay out of new sets until the save is resolved.
+
+**Known issues.** In rare cross-tab timing, Today can briefly show a stale 10 XP offer. The credit itself is correct. A fix is planned for 3.11.1.
 
 ## [3.10.1] - 2026-12-11
 
@@ -240,7 +248,8 @@ Versions 3.5.0, 3.6.0, and 3.7.0 were never released on their own. This release 
 
 This is the first version in this repository. Earlier releases (3.1 and 3.2) were developed before version control. It includes local Stockfish 19 review, move grades, Lichess-style accuracy, Decision Quality, the built-in coach with optional AI explanations, the Mistakes trainer, clock-aware practical impact, and the cohort difficulty model.
 
-[Unreleased]: https://github.com/FrankieBiz/ChessBot/compare/v3.10.1...HEAD
+[Unreleased]: https://github.com/FrankieBiz/ChessBot/compare/v3.11.0...HEAD
+[3.11.0]: https://github.com/FrankieBiz/ChessBot/compare/v3.10.1...v3.11.0
 [3.10.1]: https://github.com/FrankieBiz/ChessBot/compare/v3.10.0...v3.10.1
 [3.10.0]: https://github.com/FrankieBiz/ChessBot/compare/v3.9.0...v3.10.0
 [3.9.0]: https://github.com/FrankieBiz/ChessBot/compare/v3.8.5...v3.9.0
