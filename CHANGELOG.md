@@ -4,6 +4,31 @@ All notable changes to ChessBot are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+## [3.12.0] - 2026-12-12
+
+This release draws clearer arrows on the board and puts the board options first in settings. It also fixes the Today screen and tightens touch targets, reduced motion and page colours.
+
+### Added
+
+- **A shared arrow component with its own tokens.** Each arrow has a casing so it reads on any square colour. A dot marks the origin of a reply. A threat is a dashed arrow, and a minor threat is shown by a thinner width. A legend in the Threat pill explains each style.
+- **A Board section at the top of the settings drawer.** You can set the arrow width, choose the arrow colours, including a colour-blind-friendly preset, and show or hide the board coordinates.
+- **Board settings are saved on your device.** They stay in sync across your open ChessBot pages.
+
+### Changed
+
+- **Variation arrows and Practice arrows use the shared shape layer.** They now look and behave like the arrows on the review board.
+- **The grade badge scales with the square.** It stays in proportion when the board changes size.
+- **The settings drawer shows the Board options first.** The other settings follow below them.
+
+### Fixed
+
+- **Today no longer offers XP for a card another tab already credited.** This fixes the known issue from 3.11.0.
+- **Touch targets are 44 px at narrow widths and with coarse pointers.**
+- **The shape layer respects reduced motion.**
+- **The page sets color-scheme and the theme colour.**
+
+**Not in this release.** Piece size is not included.
+
 ## [3.11.0] - 2026-12-12
 
 This release turns your review puzzles into a practice game. You can see how much of today's set you have reviewed, earn practice levels, and build a collection of tactics you played.
@@ -248,7 +273,8 @@ Versions 3.5.0, 3.6.0, and 3.7.0 were never released on their own. This release 
 
 This is the first version in this repository. Earlier releases (3.1 and 3.2) were developed before version control. It includes local Stockfish 19 review, move grades, Lichess-style accuracy, Decision Quality, the built-in coach with optional AI explanations, the Mistakes trainer, clock-aware practical impact, and the cohort difficulty model.
 
-[Unreleased]: https://github.com/FrankieBiz/ChessBot/compare/v3.11.0...HEAD
+[Unreleased]: https://github.com/FrankieBiz/ChessBot/compare/v3.12.0...HEAD
+[3.12.0]: https://github.com/FrankieBiz/ChessBot/compare/v3.11.0...v3.12.0
 [3.11.0]: https://github.com/FrankieBiz/ChessBot/compare/v3.10.1...v3.11.0
 [3.10.1]: https://github.com/FrankieBiz/ChessBot/compare/v3.10.0...v3.10.1
 [3.10.0]: https://github.com/FrankieBiz/ChessBot/compare/v3.9.0...v3.10.0
