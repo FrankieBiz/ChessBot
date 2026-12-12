@@ -4,7 +4,12 @@
 import { COLOR, FEN, INPUT_EVENT_TYPE } from "./vendor/cm-chessboard/src/Chessboard.js";
 import { MARKER_TYPE } from "./vendor/cm-chessboard/src/extensions/markers/Markers.js";
 import { arrowParts, buildSvg } from "./board-shapes.js";
-import { clearPlayedMove, createBoard, markPlayedMove, renderCoordinates, requestPromotion, setPieceSet } from "./board-setup.js";
+import {
+  BOARD_PREF_DEFAULTS, BOARD_PREF_KEYS, BOARD_THEMES, applyBoardPrefsToRoot, boardPrefChanges, normalizeBoardPrefs,
+} from "./board-prefs.js";
+import {
+  PIECE_SETS, clearPlayedMove, createBoard, markPlayedMove, renderCoordinates, requestPromotion, setPieceSet,
+} from "./board-setup.js";
 import { attachBoardKeyboard } from "./board-keyboard.js";
 import { compareRootMoves } from "./analysis.js";
 import { StockfishEngine } from "./engine.js";
@@ -27,7 +32,6 @@ import { STOCKFISH_WORKER_PATH } from "./vendor/stockfish/engine-config.js";
 const extension = globalThis.browser ?? globalThis.chrome;
 const area = extension?.storage?.local ?? webStorageArea(globalThis.localStorage);
 const PHASE_LABELS = { opening: "Opening", middlegame: "Middlegame", endgame: "Endgame" };
-const BOARD_THEMES = ["tournament", "emerald", "slate", "walnut"];
 const PIECE_MOTION_MS = 160;
 const NEWER_DATA = "Your saved practice data comes from a newer version of ChessBot. You can practice, but progress won't be saved.";
 
@@ -132,12 +136,15 @@ const state = {
   reducedMotion: false,
 };
 
-// The saved piece set has to be known before the board is drawn.
+// The saved board settings, the same keys Review writes. The piece set has to be known before the board is drawn.
+let boardPrefs = { ...BOARD_PREF_DEFAULTS };
 try {
-  setPieceSet((await area.get("pieceSet")).pieceSet);
+  boardPrefs = normalizeBoardPrefs(await area.get(BOARD_PREF_KEYS));
 } catch {
-  // Keep the default set.
+  // Keep the default board.
 }
+setPieceSet(boardPrefs.pieceSet);
+applyBoardPrefsToRoot(document.documentElement, boardPrefs);
 // Empty until a puzzle loads: a starting position would read as a task to solve.
 const board = createBoard(dom.board, { position: FEN.empty });
 const showCoordinates = (orientation) => renderCoordinates(byId("rankCoords"), byId("fileCoords"), orientation);
@@ -145,10 +152,12 @@ showCoordinates("w");
 const userColor = (puzzle) => (puzzle.color === "b" ? COLOR.black : COLOR.white);
 
 /** The best move after a puzzle ends, drawn with the review's arrow component in the shape layer. */
+let bestArrowMove = null;
 function showBestArrow(move) {
+  bestArrowMove = move ? { from: move.from, to: move.to } : null;
   const layer = byId("shapeLayer");
   if (!layer) return;
-  const arrow = move ? arrowParts({ from: move.from, to: move.to, kind: "best" }, board.getOrientation(), "standard") : null;
+  const arrow = move ? arrowParts({ ...bestArrowMove, kind: "best" }, board.getOrientation(), boardPrefs.arrowWidth) : null;
   layer.replaceChildren(...(arrow ? [buildSvg(arrow)] : []));
 }
 let engine = null;
@@ -1401,17 +1410,32 @@ async function renderReport() {
 }
 
 
-async function applySavedBoardTheme() {
-  try {
-    const { boardTheme } = await area.get("boardTheme");
-    if (BOARD_THEMES.includes(boardTheme)) {
-      dom.themeWrap.classList.remove(...BOARD_THEMES.map((name) => `theme-${name}`));
-      dom.themeWrap.classList.add(`theme-${boardTheme}`);
-    }
-  } catch {
-    // Keep the default theme.
-  }
+function applyBoardTheme(name) {
+  dom.themeWrap.classList.remove(...BOARD_THEMES.map((theme) => `theme-${theme}`));
+  dom.themeWrap.classList.add(`theme-${name}`);
 }
+
+/** A board setting changed on Review (or another Practice tab) shows here at once, mid-puzzle included. */
+function adoptBoardPrefs(changes) {
+  const before = boardPrefs;
+  boardPrefs = normalizeBoardPrefs({ ...boardPrefs, ...changes });
+  if (boardPrefs.boardTheme !== before.boardTheme) applyBoardTheme(boardPrefs.boardTheme);
+  if (boardPrefs.pieceSet !== before.pieceSet) {
+    // The sprite isn't cached, so redrawing the pieces picks up the new set without rebuilding the board.
+    board.props.style.pieces.file = PIECE_SETS[setPieceSet(boardPrefs.pieceSet)];
+    board.view.redrawPieces();
+  }
+  applyBoardPrefsToRoot(document.documentElement, boardPrefs);
+  showBestArrow(bestArrowMove);
+}
+function followBoardPrefs(change) {
+  const changes = boardPrefChanges(change);
+  if (changes) adoptBoardPrefs(changes);
+}
+extension?.storage?.onChanged?.addListener((changes, areaName) => {
+  if (areaName === "local") followBoardPrefs(changes);
+});
+globalThis.addEventListener?.("storage", (event) => followBoardPrefs(event));
 
 /** A daily limit saved in another tab applies here from the next puzzle on. */
 function adoptSettings(settings) {
@@ -1454,7 +1478,7 @@ async function loadAndStart() {
 }
 
 async function init() {
-  await applySavedBoardTheme();
+  applyBoardTheme(boardPrefs.boardTheme);
   if (previewing) showNotice(`Previewing ${today}: progress isn't saved.`);
   else {
     document.addEventListener("visibilitychange", () => {

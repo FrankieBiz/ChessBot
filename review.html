@@ -513,75 +513,109 @@
     </div>
 
     <div class="drawer-body">
-      <div class="privacy-pill">
-        <span class="privacy-dot" aria-hidden="true"></span>
-        <span>100% Local Stockfish MultiPV • Zero Data Collection</span>
-      </div>
+      <section id="boardGroup" class="drawer-group" aria-labelledby="boardGroupTitle">
+        <h3 id="boardGroupTitle" class="drawer-group-title">Board</h3>
 
-      <div class="field">
-        <span>Board Theme</span>
-        <div class="theme-picker" role="group" aria-label="Board theme">
-          <button type="button" class="theme-chip active" data-theme="tournament">
-            <span class="theme-swatch swatch-tournament"></span>Tournament
-          </button>
-          <button type="button" class="theme-chip" data-theme="emerald">
-            <span class="theme-swatch swatch-emerald"></span>Emerald
-          </button>
-          <button type="button" class="theme-chip" data-theme="slate">
-            <span class="theme-swatch swatch-slate"></span>Slate
-          </button>
-          <button type="button" class="theme-chip" data-theme="walnut">
-            <span class="theme-swatch swatch-walnut"></span>Walnut
-          </button>
+        <div class="field">
+          <span id="themeLabel">Theme</span>
+          <div class="theme-picker" role="group" aria-labelledby="themeLabel">
+            <button type="button" class="theme-chip active" data-theme="tournament" aria-pressed="true">
+              <span class="theme-swatch swatch-tournament"></span>Tournament
+            </button>
+            <button type="button" class="theme-chip" data-theme="emerald" aria-pressed="false">
+              <span class="theme-swatch swatch-emerald"></span>Emerald
+            </button>
+            <button type="button" class="theme-chip" data-theme="slate" aria-pressed="false">
+              <span class="theme-swatch swatch-slate"></span>Slate
+            </button>
+            <button type="button" class="theme-chip" data-theme="walnut" aria-pressed="false">
+              <span class="theme-swatch swatch-walnut"></span>Walnut
+            </button>
+          </div>
         </div>
-      </div>
 
-      <div class="field">
-        <span>Pieces</span>
-        <div class="theme-picker" role="group" aria-label="Piece set">
-          <button type="button" class="piece-chip active" data-pieces="staunton" aria-pressed="true">Staunton</button>
-          <button type="button" class="piece-chip" data-pieces="staunty" aria-pressed="false">Staunty</button>
+        <div class="field">
+          <span id="piecesLabel">Pieces</span>
+          <div class="theme-picker" role="group" aria-labelledby="piecesLabel">
+            <button type="button" class="piece-chip active" data-pieces="staunton" aria-pressed="true">Staunton</button>
+            <button type="button" class="piece-chip" data-pieces="staunty" aria-pressed="false">Staunty</button>
+          </div>
         </div>
-      </div>
 
-      <p class="drawer-note">
-        Stockfish grades moves and provides coaching locally. AI Explain sends the selected position and engine lines to the provider you choose.
-      </p>
+        <div class="field">
+          <span id="arrowWidthLabel">Arrow width</span>
+          <div class="theme-picker" role="group" aria-labelledby="arrowWidthLabel">
+            <button type="button" class="piece-chip pref-chip active" data-pref="arrowWidth" data-value="standard" aria-pressed="true">Standard</button>
+            <button type="button" class="piece-chip pref-chip" data-pref="arrowWidth" data-value="bold" aria-pressed="false">Bold</button>
+          </div>
+        </div>
 
-      <label class="field">
-        <span>AI Provider Preset</span>
-        <select id="aiPresetSelect">
-          <option value="openai">OpenAI (gpt-6.2-sol)</option>
-          <option value="deepseek">DeepSeek (deepseek-flash)</option>
-          <option value="gemini">Google Gemini (gemini-4-hydrogen)</option>
-          <option value="custom">Custom OpenAI-Compatible Endpoint</option>
-        </select>
-      </label>
+        <div class="field">
+          <span id="arrowColorsLabel">Arrow colours</span>
+          <div class="theme-picker" role="group" aria-labelledby="arrowColorsLabel">
+            <button type="button" class="piece-chip pref-chip active" data-pref="arrowColors" data-value="standard" aria-pressed="true">Standard</button>
+            <button type="button" class="piece-chip pref-chip" data-pref="arrowColors" data-value="colorblind" aria-pressed="false">Colour-blind friendly</button>
+          </div>
+        </div>
 
-      <label class="field">
-        <span>API Endpoint URL</span>
-        <input id="aiEndpointInput" type="url" placeholder="https://api.openai.com/v1/chat/completions" />
-      </label>
+        <div class="field">
+          <span id="coordinatesLabel">Coordinates</span>
+          <div class="theme-picker" role="group" aria-labelledby="coordinatesLabel">
+            <button type="button" class="piece-chip pref-chip active" data-pref="showCoordinates" data-value="true" aria-pressed="true">Shown</button>
+            <button type="button" class="piece-chip pref-chip" data-pref="showCoordinates" data-value="false" aria-pressed="false">Hidden</button>
+          </div>
+        </div>
 
-      <label class="field">
-        <span>Model</span>
-        <input id="aiModelInput" type="text" placeholder="gpt-6.2-sol" />
-      </label>
+        <p id="boardSavedMsg" class="board-saved-msg" role="status"></p>
+      </section>
 
-      <label class="field">
-        <span>API Key</span>
-        <input id="aiApiKeyInput" type="password" placeholder="sk-..." autocomplete="off" />
-      </label>
+      <section class="drawer-group" aria-labelledby="coachGroupTitle">
+        <h3 id="coachGroupTitle" class="drawer-group-title">AI Coach</h3>
 
-      <label class="field">
-        <span>Chess.com Username (optional fallback)</span>
-        <input id="fallbackUsernameInput" type="text" placeholder="your_chesscom_username" />
-      </label>
+        <div class="privacy-pill">
+          <span class="privacy-dot" aria-hidden="true"></span>
+          <span>100% Local Stockfish MultiPV • Zero Data Collection</span>
+        </div>
 
-      <div class="drawer-footer">
-        <button id="saveSettingsBtn" class="btn btn-primary" type="button">Save Settings</button>
-        <span id="settingsSavedMsg" class="saved-msg"></span>
-      </div>
+        <p class="drawer-note">
+          Stockfish grades moves and provides coaching locally. AI Explain sends the selected position and engine lines to the provider you choose.
+        </p>
+
+        <label class="field">
+          <span>AI Provider Preset</span>
+          <select id="aiPresetSelect">
+            <option value="openai">OpenAI (gpt-6.2-sol)</option>
+            <option value="deepseek">DeepSeek (deepseek-flash)</option>
+            <option value="gemini">Google Gemini (gemini-4-hydrogen)</option>
+            <option value="custom">Custom OpenAI-Compatible Endpoint</option>
+          </select>
+        </label>
+
+        <label class="field">
+          <span>API Endpoint URL</span>
+          <input id="aiEndpointInput" type="url" placeholder="https://api.openai.com/v1/chat/completions" />
+        </label>
+
+        <label class="field">
+          <span>Model</span>
+          <input id="aiModelInput" type="text" placeholder="gpt-6.2-sol" />
+        </label>
+
+        <label class="field">
+          <span>API Key</span>
+          <input id="aiApiKeyInput" type="password" placeholder="sk-..." autocomplete="off" />
+        </label>
+
+        <label class="field">
+          <span>Chess.com Username (optional fallback)</span>
+          <input id="fallbackUsernameInput" type="text" placeholder="your_chesscom_username" />
+        </label>
+
+        <div class="drawer-footer">
+          <button id="saveSettingsBtn" class="btn btn-primary" type="button">Save Settings</button>
+          <span id="settingsSavedMsg" class="saved-msg"></span>
+        </div>
+      </section>
 
       <div class="field report-field">
         <span>Something not working?</span>

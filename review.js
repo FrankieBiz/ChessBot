@@ -32,6 +32,10 @@ import { coachEvidence } from "./coach-evidence.js";
 import { findTactic, reviewTactics } from "./motifs.js";
 import { captureGain, describeThreat, lineSteps, threatFen } from "./lines.js";
 import {
+  BOARD_PREF_DEFAULTS, BOARD_PREF_KEYS, BOARD_THEMES, applyBoardPrefsToRoot, boardPrefChanges, normalizeBoardPref,
+  normalizeBoardPrefs,
+} from "./board-prefs.js";
+import {
   arrowLine, arrowParts, buildSvg, legendParts, makeShape, shapeColor, squareAt, squareCenter, toggleShape,
 } from "./board-shapes.js";
 import { annotatedPgn, GRADE_NAG, mistakeComment, pgnFileName, swingText } from "./annotated-pgn.js";
@@ -182,6 +186,8 @@ const state = {
   chartPoints: null,
   boardTheme: "tournament",
   pieceSet: "staunton",
+  // Arrow width, arrow colours and coordinates (board-prefs.js); theme and piece set keep their own fields.
+  boardPrefs: { ...BOARD_PREF_DEFAULTS },
   isAnalyzing: false,
   analysisRunId: 0,
   soundEnabled: true,
@@ -470,7 +476,9 @@ const dom = {
   retryAnalysisBtn: document.getElementById("retryAnalysisBtn"),
   closeSettingsBtn: document.getElementById("closeSettingsBtn"),
   themeChips: Array.from(document.querySelectorAll(".theme-chip")),
-  pieceChips: Array.from(document.querySelectorAll(".piece-chip")),
+  pieceChips: Array.from(document.querySelectorAll(".piece-chip[data-pieces]")),
+  prefChips: Array.from(document.querySelectorAll(".pref-chip")),
+  boardSavedMsg: document.getElementById("boardSavedMsg"),
   aiPresetSelect: document.getElementById("aiPresetSelect"),
   aiEndpointInput: document.getElementById("aiEndpointInput"),
   aiModelInput: document.getElementById("aiModelInput"),
@@ -491,56 +499,98 @@ const dom = {
   recentGamesList: document.getElementById("recentGamesList"),
 };
 
-const BOARD_THEMES = ["tournament", "emerald", "slate", "walnut"];
-const DEFAULT_BOARD_THEME = "tournament";
-
 function applyBoardTheme(themeName) {
-  const valid = BOARD_THEMES.includes(themeName) ? themeName : DEFAULT_BOARD_THEME;
+  const valid = normalizeBoardPref("boardTheme", themeName);
   state.boardTheme = valid;
   for (const element of [dom.boardThemeWrap, dom.linePreview]) {
     element.classList.remove(...BOARD_THEMES.map((name) => `theme-${name}`));
     element.classList.add(`theme-${valid}`);
   }
   dom.themeChips.forEach((chip) => {
-    chip.classList.toggle("active", chip.dataset.theme === valid);
+    const on = chip.dataset.theme === valid;
+    chip.classList.toggle("active", on);
+    chip.setAttribute("aria-pressed", String(on));
   });
 }
 
-dom.themeChips.forEach((chip) => {
-  chip.addEventListener("click", async () => {
-    applyBoardTheme(chip.dataset.theme);
-    try {
-      await extension.storage.local.set({ boardTheme: state.boardTheme });
-    } catch {
-      // Ignore outside extension
-    }
-  });
-});
-
 /** Switch the piece set. The board is rebuilt in place, so the current position and arrows are kept. */
 function applyPieceSet(name) {
-  state.pieceSet = setPieceSet(name);
+  const next = normalizePieceSet(name);
+  const changed = next !== state.pieceSet;
+  state.pieceSet = setPieceSet(next);
   dom.pieceChips.forEach((chip) => {
     const on = chip.dataset.pieces === state.pieceSet;
     chip.classList.toggle("active", on);
     chip.setAttribute("aria-pressed", String(on));
   });
-  if (!board) return;
+  if (!board || !changed) return;
   initBoard(state.orientation);
   if (state.positions.length) goToPly(state.currentPly, false);
   else showPosition(state.shownFen || DEFAULT_POSITION, false);
 }
 
-dom.pieceChips.forEach((chip) => {
-  chip.addEventListener("click", async () => {
-    applyPieceSet(chip.dataset.pieces);
-    try {
-      await extension.storage.local.set({ pieceSet: state.pieceSet });
-    } catch {
-      // Ignore outside extension
-    }
+/** Arrow width, arrow colours and coordinates: attributes on the root, read by the board, its arrows and legends. */
+function applyBoardPrefs(changes) {
+  state.boardPrefs = normalizeBoardPrefs({ ...state.boardPrefs, ...changes });
+  applyBoardPrefsToRoot(document.documentElement, state.boardPrefs);
+  dom.prefChips.forEach((chip) => {
+    const on = chip.dataset.value === String(state.boardPrefs[chip.dataset.pref]);
+    chip.classList.toggle("active", on);
+    chip.setAttribute("aria-pressed", String(on));
+  });
+  renderShapeLayer();
+}
+
+/** Apply any board settings, from storage, a chip or another tab. Unchanged values do nothing. */
+function adoptBoardPrefs(changes) {
+  if (Object.hasOwn(changes, "boardTheme") && changes.boardTheme !== state.boardTheme) applyBoardTheme(changes.boardTheme);
+  if (Object.hasOwn(changes, "pieceSet")) applyPieceSet(changes.pieceSet);
+  const rest = Object.fromEntries(Object.entries(changes).filter(([key]) => key !== "boardTheme" && key !== "pieceSet"));
+  if (Object.keys(rest).length) applyBoardPrefs(rest);
+}
+
+/** Board choices save at once, each to its own key. The status line says where, and appears without a fade. */
+async function saveBoardPref(key, value) {
+  try {
+    await trainingArea.set({ [key]: value });
+    dom.boardSavedMsg.textContent = "Saved on this computer.";
+  } catch {
+    dom.boardSavedMsg.textContent = "Couldn't save. This change lasts until you close the page.";
+  }
+}
+
+dom.themeChips.forEach((chip) => {
+  chip.addEventListener("click", () => {
+    applyBoardTheme(chip.dataset.theme);
+    saveBoardPref("boardTheme", state.boardTheme);
   });
 });
+
+dom.pieceChips.forEach((chip) => {
+  chip.addEventListener("click", () => {
+    applyPieceSet(chip.dataset.pieces);
+    saveBoardPref("pieceSet", state.pieceSet);
+  });
+});
+
+dom.prefChips.forEach((chip) => {
+  chip.addEventListener("click", () => {
+    const key = chip.dataset.pref;
+    const value = key === "showCoordinates" ? chip.dataset.value === "true" : chip.dataset.value;
+    applyBoardPrefs({ [key]: value });
+    saveBoardPref(key, state.boardPrefs[key]);
+  });
+});
+
+/** A board setting changed in another tab (Review or Practice) shows here too. */
+function followBoardPrefs(change) {
+  const changes = boardPrefChanges(change);
+  if (changes) adoptBoardPrefs(changes);
+}
+extension?.storage?.onChanged?.addListener((changes, areaName) => {
+  if (areaName === "local") followBoardPrefs(changes);
+});
+globalThis.addEventListener?.("storage", (event) => followBoardPrefs(event));
 
 function updateSoundIcon() {
   dom.soundOnIcon.classList.toggle("hidden", !state.soundEnabled);
@@ -3732,6 +3782,7 @@ function openSettingsDrawer() {
   dom.reportProblemLink.href = reportUrl();
   dom.settingsDrawer.classList.remove("hidden");
   dom.settingsSavedMsg.textContent = "";
+  dom.boardSavedMsg.textContent = "";
   dom.closeSettingsBtn.focus({ preventScroll: true });
 }
 
@@ -3789,8 +3840,6 @@ dom.saveSettingsBtn.addEventListener("click", async () => {
     await extension.storage.local.set({
       aiSettings: state.aiSettings,
       fallbackUsername,
-      boardTheme: state.boardTheme,
-      pieceSet: state.pieceSet,
     });
     dom.settingsSavedMsg.textContent = "Saved locally.";
   } catch {
@@ -3799,13 +3848,17 @@ dom.saveSettingsBtn.addEventListener("click", async () => {
 });
 
 async function loadSavedSettings() {
+  // Board settings come from storage.local, or Web Storage outside the extension, the same keys Practice reads.
+  try {
+    adoptBoardPrefs(normalizeBoardPrefs(await trainingArea.get(BOARD_PREF_KEYS)));
+  } catch {
+    // Keep the default board.
+  }
   try {
     const stored = await extension.storage.local.get([
       "aiSettings",
       "fallbackUsername",
       "soundEnabled",
-      "boardTheme",
-      "pieceSet",
     ]);
     if (stored.aiSettings) {
       state.aiSettings = migrateCoachSettings({ ...state.aiSettings, ...stored.aiSettings });
@@ -3813,10 +3866,6 @@ async function loadSavedSettings() {
     if (typeof stored.soundEnabled === "boolean") {
       state.soundEnabled = stored.soundEnabled;
     }
-    if (stored.boardTheme) {
-      applyBoardTheme(stored.boardTheme);
-    }
-    applyPieceSet(normalizePieceSet(stored.pieceSet));
     updateSoundIcon();
     dom.aiPresetSelect.value = state.aiSettings.preset || "openai";
     dom.aiEndpointInput.value = state.aiSettings.endpoint;
@@ -4197,7 +4246,7 @@ function setLineArrow(arrow) {
   renderShapeLayer();
 }
 
-const arrowWidth = () => "standard";
+const arrowWidth = () => state.boardPrefs.arrowWidth;
 
 /** The variation label's key: the glyph of the arrow on the board, beside the words that name it. */
 function renderVariationLegend(kind) {

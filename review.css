@@ -1511,7 +1511,7 @@ html, body {
 .piece-chip.active {
   border-color: var(--accent);
   background: rgba(129, 182, 76, 0.14);
-  color: #ffffff;
+  color: var(--text);
 }
 
 .theme-swatch {
@@ -1685,6 +1685,46 @@ html, body {
   color: var(--accent-bright);
   margin-right: auto;
 }
+
+/* The drawer's groups: Board first (its choices save at once), then AI Coach (saved with Save Settings). */
+.drawer-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+}
+
+.drawer-group + .drawer-group {
+  padding-top: var(--s-4);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.drawer-group-title {
+  font-size: var(--fs-title);
+  line-height: var(--lh-title);
+  font-weight: 700;
+  color: var(--text);
+}
+
+/* Frequent feedback: the status line appears at once, with no fade. It holds its line so nothing below moves. */
+.board-saved-msg {
+  min-height: var(--lh-caption);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  color: var(--text-muted);
+}
+
+/* While the pointer or focus is in the Board group, the backdrop lightens so the board's change shows behind it. */
+body:has(#boardGroup:focus-within) #settingsBackdrop {
+  background: rgba(17, 16, 14, 0.24);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  body:has(#boardGroup:hover) #settingsBackdrop { background: rgba(17, 16, 14, 0.24); }
+}
+
+/* Coordinates hidden: the gutters and their grid tracks collapse, and the board takes the room. */
+[data-coords="hidden"] .board-grid { --coord-w: 0px; }
+[data-coords="hidden"] .board-coords { display: none; }
 
 .modal {
   width: 520px;
