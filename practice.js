@@ -300,7 +300,8 @@ function renderScoresheet({ award = null } = {}) {
   }
   dom.ruleText.textContent = atLimit ? "Extra practice · Daily limit reached."
     : early ? "Extra practice · This puzzle isn't due." : "Solve a due puzzle first try for 10 XP.";
-  dom.ruleText.classList.toggle("hidden", !known || !canSave());
+  // An offer computed from cards another tab has since changed could be stale: say nothing until the refresh lands.
+  dom.ruleText.classList.toggle("hidden", !known || !canSave() || state.dailyRefreshNeeded);
 
   // Momentum and the practice rating: labelled practice features, separate from the five-day scoresheet.
   dom.momentumText.classList.toggle("hidden", !known || extra);
@@ -423,6 +424,22 @@ async function refreshDaily() {
     showNotice("Couldn't check the daily limit. Try again.");
     return false;
   }
+}
+
+/**
+ * Another tab (or a save) changed the cards or the limit: check today's limit again soon. A burst of card writes
+ * merges into one refresh. The active attempt keeps its original puzzle; refreshDaily leaves state.puzzle alone.
+ */
+const DAILY_REFRESH_MS = 150;
+let dailyRefreshTimer = null;
+function needDailyRefresh() {
+  state.dailyRefreshNeeded = true;
+  if (dailyRefreshTimer !== null || state.loadFailed) return;
+  dailyRefreshTimer = setTimeout(async () => {
+    dailyRefreshTimer = null;
+    if (!state.dailyRefreshNeeded || state.loadFailed) return;
+    if (await refreshDaily()) renderScoresheet();
+  }, DAILY_REFRESH_MS);
 }
 
 function updateDay() {
@@ -1259,7 +1276,7 @@ dom.capInput.addEventListener("change", () => {
   dom.capInput.value = String(cap);
   state.data.settings = { ...state.data.settings, dailyCap: cap };
   if (canSave()) {
-    state.dailyRefreshNeeded = true;
+    needDailyRefresh();
     saveSettings(area, state.data.settings).catch(() => showNotice("Couldn't save the daily limit."));
   }
   if (state.mode === "daily" && !state.puzzle) startSession();
@@ -1392,18 +1409,18 @@ async function applySavedBoardTheme() {
 function adoptSettings(settings) {
   const cap = dailyCapFrom(settings);
   if (cap === dailyCap()) return;
-  state.dailyRefreshNeeded = true;
+  needDailyRefresh();
   state.data.settings = { ...state.data.settings, dailyCap: cap };
   dom.capInput.value = String(cap);
   renderScoresheet();
 }
 extension?.storage?.onChanged?.addListener((changes, areaName) => {
   if (areaName !== "local") return;
-  if (Object.keys(changes).some((key) => key.startsWith(PUZZLE_PREFIX))) state.dailyRefreshNeeded = true;
+  if (Object.keys(changes).some((key) => key.startsWith(PUZZLE_PREFIX))) needDailyRefresh();
   if (changes["practice:settings"]) adoptSettings(changes["practice:settings"].newValue);
 });
 globalThis.addEventListener?.("storage", (event) => {
-  if (event.key === null || event.key.startsWith(PUZZLE_PREFIX)) state.dailyRefreshNeeded = true;
+  if (event.key === null || event.key.startsWith(PUZZLE_PREFIX)) needDailyRefresh();
   if (event.key !== "practice:settings") return;
   try {
     adoptSettings(JSON.parse(event.newValue));
@@ -1433,6 +1450,8 @@ async function init() {
   if (previewing) showNotice(`Previewing ${today}: progress isn't saved.`);
   else {
     document.addEventListener("visibilitychange", () => {
+      // Back on this tab: a change made elsewhere while it was hidden is checked now.
+      if (document.visibilityState === "visible" && state.dailyRefreshNeeded) needDailyRefresh();
       // Only between puzzles, so a puzzle in progress is never lost; the page is never reloaded.
       if (document.visibilityState !== "visible" || !dayChanged() || state.puzzle || state.mode !== "daily") return;
       // A recap on screen stays, redrawn for the new day; an empty home starts the new day's set.
