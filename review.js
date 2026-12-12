@@ -36,7 +36,7 @@ import {
   normalizeBoardPrefs,
 } from "./board-prefs.js";
 import {
-  arrowLine, arrowParts, buildSvg, legendParts, makeShape, shapeColor, squareAt, squareCenter, toggleShape,
+  arrowLine, arrowParts, buildSvg, legendParts, lineArrowKind, makeShape, shapeColor, squareAt, squareCenter, toggleShape,
 } from "./board-shapes.js";
 import { annotatedPgn, GRADE_NAG, mistakeComment, pgnFileName, swingText } from "./annotated-pgn.js";
 import { explainError } from "./coach-reasons.js";
@@ -1205,6 +1205,8 @@ function playVariationOnBoard(basePly, pvMoves, arrow, prefix = []) {
   stopBestLineAnimation();
 
   const sim = replayVariation(base, prefix);
+  // In a reply line, the side to move here is the one replying; only its moves get the reply's origin dot.
+  const replier = sim.turn();
   state.boardEpoch++;
   state.variationEvalRunId++;
   state.coachReplyPly = null;
@@ -1235,7 +1237,7 @@ function playVariationOnBoard(basePly, pvMoves, arrow, prefix = []) {
       state.variationUci.push(moveToUci(m));
       state.variationMoves.push(m.san);
       showPosition(sim.fen(), true);
-      setLineArrow({ fen: sim.fen(), from: m.from, to: m.to, kind: arrow });
+      setLineArrow({ fen: sim.fen(), from: m.from, to: m.to, kind: lineArrowKind(arrow, m.color, replier) });
       updateCapturedPieces(sim.fen());
       playSound(m.san.includes("+") ? "check" : m.captured ? "capture" : "move");
       renderVariationBanner();

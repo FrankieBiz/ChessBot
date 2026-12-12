@@ -47,7 +47,8 @@ test("an arrow's shaft stops short of the target so its head points at the cente
 // ── The engine arrow component ───────────────────────────────────────────────────────────────────────
 import { readFileSync } from "node:fs";
 import {
-  ARROW_SIZES, ARROW_TIP_OFFSET, MINOR_STEP, ORIGIN_DOT, arrowGeometry, arrowParts, legendParts, normalizeArrowWidth,
+  ARROW_SIZES, ARROW_TIP_OFFSET, MINOR_STEP, ORIGIN_DOT, arrowGeometry, arrowParts, legendParts, lineArrowKind,
+  normalizeArrowWidth,
 } from "../board-shapes.js";
 
 const css = readFileSync(new URL("../review.css", import.meta.url), "utf8");
@@ -189,4 +190,14 @@ test("every arrow core, standard and colour-blind, stands out from the casing by
       assert.ok(ratio >= 3, `${preset} ${kind}: ${ratio.toFixed(2)}:1 against the casing`);
     }
   }
+});
+
+test("in a reply line only the replying side's moves get the reply's origin dot", () => {
+  // Black replies to White's move; the line then alternates Black, White, Black.
+  const kinds = ["b", "w", "b", "w"].map((mover) => lineArrowKind("reply", mover, "b"));
+  assert.deepEqual(kinds, ["reply", "best", "reply", "best"]);
+  const dots = kinds.map((kind) => arrowParts({ from: "e7", to: "e5", kind }).children.some((child) => child.tag === "circle"));
+  assert.deepEqual(dots, [true, false, true, false]);
+  // A best line keeps one kind for both sides.
+  assert.deepEqual(["w", "b"].map((mover) => lineArrowKind("best", mover, "w")), ["best", "best"]);
 });

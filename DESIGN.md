@@ -267,7 +267,7 @@ Board markers and arrows carry meaning:
 | :- | :- |
 | Played move: wash on the origin square, corner marks on the destination | amber `#e0a43a` (28% and 95% opacity) |
 | Best line, Stockfish's move in a variation, **Show better move**, Practice's answer | `--arrow-best`, accent green `#81b64c` |
-| Opponent's reply (**Show reply**, **Play reply line**) | `--arrow-reply`, orange `#e8823c` |
+| Opponent's reply (**Show reply**, and the replying side's moves in **Play reply line**; the other side's moves there draw as best-line arrows) | `--arrow-reply`, orange `#e8823c` |
 | Threat (X) | `--arrow-threat`, danger red `#e0524f` |
 | Drawn arrows and circles (`review.js`, `SHAPE_STROKE`) | green `#15781b`, red `#882020`, blue `#003088`, yellow `#e68f00` |
 

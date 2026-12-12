@@ -84,6 +84,14 @@ export const ARROW_TIP_OFFSET = 0.18;
 /** The reply's origin dot, "they move from here": a core-coloured disc inside a casing ring. */
 export const ORIGIN_DOT = { r: 0.14, ring: 0.05 };
 
+/**
+ * The arrow kind for one move of a line on the board. In a reply line only the replying side's moves are replies,
+ * with the origin dot ("they move from here"); the other side's moves are drawn as best-line moves.
+ */
+export function lineArrowKind(kind, mover, replier) {
+  return kind === "reply" && mover !== replier ? "best" : kind;
+}
+
 /** A saved or unknown width falls back to "standard". */
 export function normalizeArrowWidth(name) {
   return Object.hasOwn(ARROW_SIZES, name) ? name : DEFAULT_ARROW_WIDTH;
