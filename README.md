@@ -14,6 +14,12 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue" alt="License: GPL-3.0-or-later"></a>
 </p>
 
+## See it in action
+
+[![Watch the ChessBot 3.12 film](docs/media/chessbot-3.12-poster.png)](docs/media/chessbot-3.12-film.mp4)
+
+Select the poster to watch 52 seconds of game review and practice in ChessBot 3.12.
+
 <p align="center">
   <a href="#features">Features</a> ·
   <a href="#install">Install</a> ·
