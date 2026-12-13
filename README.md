@@ -16,9 +16,9 @@
 
 ## See it in action
 
-[![Watch the ChessBot 3.12 film](docs/media/chessbot-3.12-poster.png)](docs/media/chessbot-3.12-film.mp4)
+[![Download the ChessBot 3.12 film](docs/media/chessbot-3.12-poster.png)](docs/media/chessbot-3.12-film.mp4?raw=true)
 
-Select the poster to watch 52 seconds of game review and practice in ChessBot 3.12.
+Select the poster to download a 52-second film about game review and practice in ChessBot 3.12.
 
 <p align="center">
   <a href="#features">Features</a> ·
