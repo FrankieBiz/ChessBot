@@ -166,7 +166,7 @@ async function fetchGameWithRetry(candidateUsernames, gameId) {
   let reached = false;
 
   for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
-    const delay = RETRY_DELAYS_MS[attempt] || 3000;
+    const delay = RETRY_DELAYS_MS[attempt] ?? 3000;
     if (Date.now() + delay >= deadline) break;
     if (delay > 0) {
       await sleep(delay);

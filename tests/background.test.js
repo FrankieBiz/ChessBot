@@ -145,3 +145,13 @@ for (const variant of ["chrome", "firefox"]) {
     assert.ok(bg.elapsed() < EVENT_PAGE_LIMIT_MS, `lookup took ${bg.elapsed()} ms`);
   });
 }
+
+for (const variant of ["chrome", "firefox"]) {
+  test(`${variant}: the first lookup request goes out without the 3 s fallback delay`, async () => {
+    const bg = loadBackground(variant, async () => json(200, { games: [game] }));
+    const response = await bg.open();
+    assert.equal(response.ok, true);
+    assert.equal(bg.calls[0].at, 0, `waited ${bg.calls[0].at} ms before the first request`);
+    assert.equal(bg.elapsed(), 0);
+  });
+}
