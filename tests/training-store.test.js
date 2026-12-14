@@ -861,3 +861,41 @@ test("a re-review whose save fails partway leaves the saved game and its puzzles
   await assert.rejects(saveReview(webStorageArea(storage), review), /quota/);
   assert.deepEqual(new Map([...values].sort()), new Map([...before].sort()));
 });
+
+/** Web Storage with a character budget, like a nearly full localStorage. */
+function quotaStorage(capacity, initial = {}) {
+  const values = new Map(Object.entries(initial));
+  const used = () => [...values].reduce((sum, [key, value]) => sum + key.length + value.length, 0);
+  return {
+    values,
+    get length() { return values.size; },
+    key: (index) => [...values.keys()][index] ?? null,
+    getItem: (key) => values.get(key) ?? null,
+    setItem(key, value) {
+      const growth = key.length + value.length - (values.has(key) ? key.length + values.get(key).length : 0);
+      if (used() + growth > capacity) throw Object.assign(new Error("The quota has been exceeded."), { name: "QuotaExceededError" });
+      values.set(key, value);
+    },
+    removeItem: (key) => values.delete(key),
+  };
+}
+
+test("a quota retry that fails partway leaves the five original games byte-for-byte intact", async () => {
+  // Final review B1: pruning made room by removing game a, the retry wrote the new game and then failed on its
+  // puzzle, and restoring a failed because the new game still held the space, so a was lost for good.
+  const initial = { "training:version": "1" };
+  for (const [index, key] of ["a", "b", "c", "d", "e"].entries()) {
+    initial[`training:game:${key}`] = JSON.stringify({ gameKey: key, reviewedAt: index, pgn: "x".repeat(300) });
+  }
+  const filler = (room) => Object.entries(initial).reduce((sum, [key, value]) => sum + key.length + value.length, 0) + room;
+  const capacity = filler(0) + 2000;
+  initial.unrelated = "u".repeat(capacity - filler(100) - "unrelated".length);
+  const storage = quotaStorage(capacity, initial);
+  const before = new Map(storage.values);
+  const review = {
+    game: { gameKey: "new", reviewedAt: 100, pgn: "n".repeat(200) },
+    puzzles: [{ id: "new:1", gameKey: "new", note: "p".repeat(1500), schedule: { step: 0, due: "2026-12-14", mastered: false } }],
+  };
+  await assert.rejects(saveReview(webStorageArea(storage), review), /quota/i);
+  assert.deepEqual(new Map([...storage.values].sort()), new Map([...before].sort()));
+});

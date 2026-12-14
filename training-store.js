@@ -105,39 +105,25 @@ async function saveReviewLocked(area, { game, puzzles, removedIds = [] }) {
   }
   // A game that can't fit the budget by itself would make pruning evict every saved game and then itself.
   if (storedBytes(entries) > MAX_TRAINING_BYTES) throw new TrainingTooLargeError();
-  // What these keys held before, so a failed save can put them back: Web Storage writes key by key, so a quota
-  // error can land after the game record was already replaced.
+  // What these keys held before any change, so a failed save can put them back: Web Storage writes key by key, so
+  // a quota error can land after the game record was already replaced.
   const previous = await area.get(Object.keys(entries));
-  const undoEntries = async () => {
-    const created = Object.keys(entries).filter((key) => !(key in previous));
-    try {
-      if (created.length) await area.remove(created);
-      if (Object.keys(previous).length) await area.set(previous);
-    } catch (undoError) {
-      console.warn("ChessBot: could not undo a failed practice save", undoError);
-    }
-  };
+  // The records the quota prune removes, with their values as they were stored.
+  const pruned = {};
   try {
     await area.set(entries);
   } catch (error) {
-    if (!isQuotaError(error)) {
-      await undoEntries();
-      throw error;
-    }
-    // The quota is full: make room, then retry once. If the retry fails too, put back what was pruned.
-    const before = await area.get(null);
-    const { games } = await loadTraining(area);
-    await pruneGamesLocked(area, Math.max(1, Math.floor(games.size * 0.8)), Math.floor(MAX_ORPHAN_PUZZLES / 2));
     try {
+      if (!isQuotaError(error)) throw error;
+      // The quota is full: make room, then retry once.
+      const { games } = await loadTraining(area);
+      await pruneGamesLocked(area, Math.max(1, Math.floor(games.size * 0.8)), Math.floor(MAX_ORPHAN_PUZZLES / 2), MAX_TRAINING_BYTES, pruned);
       await area.set(entries);
-    } catch (retryError) {
-      const after = await area.get(null);
-      const pruned = Object.fromEntries(Object.entries(before).filter(([key]) => !(key in after)));
-      if (Object.keys(pruned).length) {
-        await area.set(pruned).catch((restoreError) => console.warn("ChessBot: could not restore pruned practice data", restoreError));
-      }
-      await undoEntries();
-      throw retryError;
+    } catch (failure) {
+      // Undo in this order: first free the room the attempted entries hold, then put the pruned records back.
+      // Restoring first would fail for want of that room, and the pruned game would be lost for good.
+      await undoFailedSave(area, entries, previous, pruned);
+      throw failure;
     }
   }
   if (removedIds.length) await area.remove(removedIds.map(puzzleStorageKey));
@@ -145,6 +131,24 @@ async function saveReviewLocked(area, { game, puzzles, removedIds = [] }) {
     await pruneGamesLocked(area);
   } catch {
     // Pruning is best-effort; the review itself is saved.
+  }
+}
+
+async function undoFailedSave(area, entries, previous, pruned) {
+  try {
+    const created = Object.keys(entries).filter((key) => !(key in previous));
+    if (created.length) await area.remove(created);
+    if (Object.keys(previous).length) await area.set(previous);
+  } catch (undoError) {
+    console.warn("ChessBot: could not undo a failed practice save", undoError);
+  }
+  // Only the keys this prune removed, and never one of the save's own keys (put back above).
+  const restore = Object.fromEntries(Object.entries(pruned).filter(([key]) => !(key in entries)));
+  if (!Object.keys(restore).length) return;
+  try {
+    await area.set(restore);
+  } catch (restoreError) {
+    console.warn("ChessBot: could not restore pruned practice data", restoreError);
   }
 }
 
@@ -290,7 +294,8 @@ export function pruneGames(area, limit = MAX_GAMES, orphanLimit = MAX_ORPHAN_PUZ
 }
 
 // Progress (`practice:progress`) is never pruned: earned totals outlive the games they came from.
-async function pruneGamesLocked(area, limit = MAX_GAMES, orphanLimit = MAX_ORPHAN_PUZZLES, byteLimit = MAX_TRAINING_BYTES) {
+// `removed`, when given, receives each key about to be removed with its stored value, so a caller can put them back.
+async function pruneGamesLocked(area, limit = MAX_GAMES, orphanLimit = MAX_ORPHAN_PUZZLES, byteLimit = MAX_TRAINING_BYTES, removed = null) {
   const { games, puzzles } = await loadTraining(area);
   const sorted = [...games.values()].sort((a, b) => (a.reviewedAt ?? 0) - (b.reviewedAt ?? 0));
   const dropped = sorted.slice(0, Math.max(0, games.size - limit)).map((game) => game.gameKey);
@@ -331,6 +336,12 @@ async function pruneGamesLocked(area, limit = MAX_GAMES, orphanLimit = MAX_ORPHA
         total -= size(puzzleStorageKey(puzzle.id), puzzle);
         keys.push(puzzleStorageKey(puzzle.id));
       }
+    }
+  }
+  if (removed) {
+    for (const key of keys) {
+      const record = key.startsWith(GAME_PREFIX) ? games.get(key.slice(GAME_PREFIX.length)) : puzzles.get(key.slice(PUZZLE_PREFIX.length));
+      if (record !== undefined) removed[key] = record;
     }
   }
   if (keys.length) await area.remove(keys);
