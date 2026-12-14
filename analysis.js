@@ -56,19 +56,27 @@ export function terminalPosition(game, last = false, result) {
   };
 }
 
+// chess.js 1.4 cannot read an escaped quote inside a tag value and keeps escapes in the values it returns,
+// so escaped quotes travel through it as this private-use character and every value is unescaped afterwards.
+const TAG_QUOTE = "\uE000";
+const readTagValue = (value) => typeof value === "string"
+  ? value.replace(/\\(\\|\uE000)/g, "$1").replaceAll(TAG_QUOTE, '"')
+  : value;
+
 export function parseReviewGame(pgn, archiveTimeControl) {
   const parser = new Chess();
   // chess.js expects one comment per move. Keep braces in line comments as text.
   // The closing quote is optional so an unterminated quote is one linear match, not a rescan from every quote.
   const withBraceComments = pgn.replace(/"(?:\\.|[^"\\])*"?|\{[^{}]*\}|;[^\r\n]*|^%[^\r\n]*/gm, (token) => {
     if (token.startsWith(";")) return `{${token.slice(1).replace(/[{}]/g, " ")}}`;
+    if (token.startsWith('"')) return token.replace(/\\(.)/g, (pair, char) => (char === '"' ? `\\${TAG_QUOTE}` : pair));
     return token.startsWith("%") ? "" : token;
   });
   // Lichess can emit adjacent draw-offer and clock comments for a single move.
   const combined = withBraceComments.replace(/"(?:\\.|[^"\\])*"?|\{[^{}]*\}(?:\s*\{[^{}]*\})+/g,
     (block) => block.startsWith("{") ? block.replace(/\}\s*\{/g, " ") : block);
   parser.loadPgn(combined);
-  const headers = parser.getHeaders();
+  const headers = Object.fromEntries(Object.entries(parser.getHeaders()).map(([key, value]) => [key, readTagValue(value)]));
   const history = parser.history({ verbose: true });
   if (!history.length) throw new Error("No legal chess moves found in this PGN.");
   if (history.length > MAX_REVIEW_PLIES) {
