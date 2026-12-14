@@ -56,12 +56,13 @@ export function terminalPosition(game, last = false, result) {
 export function parseReviewGame(pgn, archiveTimeControl) {
   const parser = new Chess();
   // chess.js expects one comment per move. Keep braces in line comments as text.
-  const withBraceComments = pgn.replace(/"(?:\\.|[^"\\])*"|\{[^{}]*\}|;[^\r\n]*|^%[^\r\n]*/gm, (token) => {
+  // The closing quote is optional so an unterminated quote is one linear match, not a rescan from every quote.
+  const withBraceComments = pgn.replace(/"(?:\\.|[^"\\])*"?|\{[^{}]*\}|;[^\r\n]*|^%[^\r\n]*/gm, (token) => {
     if (token.startsWith(";")) return `{${token.slice(1).replace(/[{}]/g, " ")}}`;
     return token.startsWith("%") ? "" : token;
   });
   // Lichess can emit adjacent draw-offer and clock comments for a single move.
-  const combined = withBraceComments.replace(/"(?:\\.|[^"\\])*"|\{[^{}]*\}(?:\s*\{[^{}]*\})+/g,
+  const combined = withBraceComments.replace(/"(?:\\.|[^"\\])*"?|\{[^{}]*\}(?:\s*\{[^{}]*\})+/g,
     (block) => block.startsWith("{") ? block.replace(/\}\s*\{/g, " ") : block);
   parser.loadPgn(combined);
   const headers = parser.getHeaders();

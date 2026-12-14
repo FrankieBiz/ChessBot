@@ -344,3 +344,18 @@ test('Deep Check corroborates praise from two distinct deeper depths', async () 
   assert.equal(comparison.searchConfidence, 'stable');
   assert.equal(scoreDecision(before, after, comparison, 0).classification.key, 'great');
 });
+
+test('an unterminated quoted tag with escaped quotes is rejected in linear time', () => {
+  const pgn = '1. e4 e5 ' + '"\\'.repeat(128000);
+  const start = performance.now();
+  assert.throws(() => parseReviewGame(pgn), (err) => err.name === 'SyntaxError' && /^Expected .* but "\\"" found\.$/.test(err.message));
+  const ms = performance.now() - start;
+  assert.ok(ms < 2000, `parsing took ${Math.round(ms)} ms`);
+});
+
+test('quoted tag values still keep braces and semicolons inside them as text', () => {
+  const pgn = '[Event "A {brace} ; semi"]\n[White "W"]\n[Black "B"]\n\n1. e4 {ok} e5 *';
+  const { headers, positions } = parseReviewGame(pgn);
+  assert.equal(positions.length, 3);
+  assert.match(headers.Event, /\{brace\} ; semi/);
+});
