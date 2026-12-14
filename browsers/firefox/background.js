@@ -116,7 +116,7 @@ async function fetchMonthlyGames(username, year, month, deadline) {
     return { status: 404, games: [] };
   }
   if (!res.ok) {
-    throw new Error(`Chess.com PubAPI returned HTTP ${res.status}`);
+    throw new Error(`Chess.com returned HTTP ${res.status}. Click again in a moment.`);
   }
 
   return { status: res.status, games: Array.isArray(data?.games) ? data.games : [] };
@@ -131,7 +131,9 @@ async function fetchPlayerArchives(username, deadline) {
 
   const { res, data } = await getChessCom(url, deadline);
 
-  if (!res.ok) return [];
+  if (res.status === 404) return [];
+  // An error answer is not a clean "no archives": it must not turn the result into "not found yet".
+  if (!res.ok) throw new Error(`Chess.com returned HTTP ${res.status}. Click again in a moment.`);
   return Array.isArray(data?.archives) ? data.archives : [];
 }
 

@@ -204,3 +204,12 @@ for (const variant of ["chrome", "firefox"]) {
     assert.equal(response.ok, true, response.error);
   });
 }
+
+for (const variant of ["chrome", "firefox"]) {
+  test(`${variant}: HTTP 500 on every request reports the server error, not "not found yet"`, async () => {
+    const bg = loadBackground(variant, async () => json(500, null));
+    const response = await bg.open();
+    assert.equal(response.ok, false);
+    assert.equal(response.error, "Chess.com returned HTTP 500. Click again in a moment.");
+  });
+}
