@@ -475,3 +475,22 @@ test('a long run of blank lines is read in linear time by the parser and the sid
   assert.ok(picker < 250, `side picker took ${Math.round(picker)} ms`);
   assert.ok(parser < 250, `parser took ${Math.round(parser)} ms`);
 });
+
+test('tags are read as complete pairs, wherever the line breaks fall', async () => {
+  // Final review M1: line-based checks missed a second White tag on the same line and split one tag into two games.
+  const { pgnSideFor } = await import('../weakness.js');
+  const { readTags } = await import('../analysis.js');
+  const sameLine = '[White "Alice"] [White "Carol"] [Black "Bob"]\n\n1. f3 e5 2. g4 Qh4# 0-1';
+  assert.throws(() => parseReviewGame(sameLine), /two different White players \("Alice" and "Carol"\)/);
+  assert.equal(pgnSideFor(sameLine, ['Alice']), null);
+
+  const split = '[White\n"Alice"]\n[Black "Bob"]\n\n1. e4 *';
+  assert.equal(parseReviewGame(split).headers.White, 'Alice');
+  assert.equal(pgnSideFor(split, ['alice']), 'w');
+
+  assert.equal(pgnSideFor('[White "Carol"] [Black "Alice"]\n\n1. e4 *', ['alice']), 'b');
+  assert.deepEqual(readTags('[Event "A {1"] ; note\n[White "Al\\"ice"]\n1. e4 {[White "X"]} *'), {
+    tags: [{ name: 'Event', value: 'A {1' }, { name: 'White', value: 'Al"ice' }], severalGames: false,
+  });
+  assert.equal(readTags('[White "A"]\n1. e4 *\n\n[White "B"]\n1. d4 *').severalGames, true);
+});

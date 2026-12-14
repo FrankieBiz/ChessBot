@@ -64,29 +64,73 @@ const readTagValue = (value) => typeof value === "string"
   : value;
 
 /**
- * The PGN text with its comments blanked out. Quoted tag values are matched first, so a brace or semicolon inside
- * one is not mistaken for a comment, and tag-like text inside a comment is not mistaken for a tag.
+ * The PGN's tag pairs, read in one pass: { tags: [{ name, value }], severalGames }. Comments ({...}, ; to end of
+ * line, % lines) are skipped, quoted values are read with their escapes, and whitespace between tokens may include
+ * line breaks. A tag pair after movetext means a second game in the same paste. Every character is visited once.
  */
-export function withoutComments(pgn) {
-  return String(pgn).replace(/"(?:\\.|[^"\\])*"?|\{[^}]*\}?|;[^\r\n]*|^%[^\r\n]*/gm,
-    (token) => (token.startsWith('"') ? token : " "));
-}
-
-/**
- * True when tag pairs follow movetext: a second game in the same paste. Comments are skipped, so a clock such as
- * `{[%clk 0:03:00]}` or a bracket inside a comment does not count.
- */
-export function hasSeveralGames(pgn) {
-  const text = withoutComments(pgn);
+export function readTags(pgn) {
+  const text = String(pgn ?? "");
+  const tags = [];
   let movetext = false;
-  for (const line of text.split(/\r?\n/)) {
-    if (/^\s*\[[A-Za-z0-9_]+\s+"/.test(line)) {
-      if (movetext) return true;
-    } else if (line.trim()) {
+  let severalGames = false;
+  let i = 0;
+  const isSpace = (c) => c === " " || c === "\t" || c === "\n" || c === "\r" || c === "\f" || c === "\v";
+  const skipSpace = (at) => {
+    while (at < text.length && isSpace(text[at])) at++;
+    return at;
+  };
+  // A quoted string from the opening quote: [end index, unescaped value]. An unterminated one runs to the end.
+  const quoted = (at) => {
+    let value = "";
+    for (at++; at < text.length && text[at] !== '"'; at++) {
+      if (text[at] === "\\" && at + 1 < text.length) at++;
+      value += text[at];
+    }
+    return [at + 1, value];
+  };
+  while (i < text.length) {
+    i = skipSpace(i);
+    if (i >= text.length) break;
+    const c = text[i];
+    if (c === "{") {
+      const close = text.indexOf("}", i + 1);
+      i = close < 0 ? text.length : close + 1;
+    } else if (c === ";" || (c === "%" && (i === 0 || text[i - 1] === "\n"))) {
+      const eol = text.indexOf("\n", i);
+      i = eol < 0 ? text.length : eol + 1;
+    } else if (c === "[") {
+      // A complete tag pair: [ Name "value" ]. Anything else is treated as movetext.
+      let at = skipSpace(i + 1);
+      const nameStart = at;
+      while (at < text.length && /[A-Za-z0-9_]/.test(text[at])) at++;
+      const name = text.slice(nameStart, at);
+      at = skipSpace(at);
+      if (name && text[at] === '"') {
+        const [afterValue, value] = quoted(at);
+        const close = skipSpace(afterValue);
+        if (text[close] === "]") {
+          if (movetext) severalGames = true;
+          tags.push({ name, value });
+          i = close + 1;
+          continue;
+        }
+      }
       movetext = true;
+      i++;
+    } else if (c === '"') {
+      movetext = true;
+      [i] = quoted(i);
+    } else {
+      movetext = true;
+      while (i < text.length && !isSpace(text[i]) && !"{;[\"".includes(text[i])) i++;
     }
   }
-  return false;
+  return { tags, severalGames };
+}
+
+/** True when tag pairs follow movetext: a second game in the same paste. */
+export function hasSeveralGames(pgn) {
+  return readTags(pgn).severalGames;
 }
 
 /**
@@ -100,10 +144,11 @@ export function displayTagText(value, fallback = "") {
 }
 
 export function parseReviewGame(pgn, archiveTimeControl) {
-  if (hasSeveralGames(pgn)) throw new Error("This PGN has several games. Paste one game at a time.");
+  const { tags, severalGames } = readTags(pgn);
+  if (severalGames) throw new Error("This PGN has several games. Paste one game at a time.");
   // chess.js keeps the last of two player tags while other readers take the first, so the two would disagree on sides.
   for (const side of ["White", "Black"]) {
-    const names = new Set([...withoutComments(pgn).matchAll(new RegExp(`^[ \\t]*\\[${side}\\s+"((?:\\\\.|[^"\\\\])*)"`, "gm"))].map((m) => m[1].trim()));
+    const names = new Set(tags.filter((tag) => tag.name === side).map((tag) => tag.value.trim()));
     if (names.size > 1) {
       const [first, second] = names;
       throw new Error(`This PGN names two different ${side} players ("${first}" and "${second}"). ` +
