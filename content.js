@@ -238,10 +238,14 @@
   }
 
   async function handleReviewClick(btn, iconSlot, labelSpan, statusEl) {
+    // Disable before the first await, so a quick second click can't start a second lookup.
+    if (btn.disabled) return;
+    btn.disabled = true;
     const parsed = parseGameUrl(window.location.href);
     if (!parsed) {
       statusEl.textContent = "Could not detect game ID from URL.";
       statusEl.className = "clgr-status-text clgr-error";
+      btn.disabled = false;
       return;
     }
 
@@ -269,6 +273,7 @@
       if (!entered || !isValidUsername(entered)) {
         statusEl.textContent = "Please enter a valid Chess.com username.";
         statusEl.className = "clgr-status-text clgr-error";
+        btn.disabled = false;
         return;
       }
       username = entered.trim();
@@ -280,7 +285,6 @@
       }
     }
 
-    btn.disabled = true;
     iconSlot.replaceChildren(createSpinner());
     labelSpan.textContent = "Fetching Game...";
     statusEl.className = "clgr-status-text";

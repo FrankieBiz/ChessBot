@@ -74,10 +74,11 @@ function loadBackground(variant, fetchImpl) {
   const listeners = {};
   const calls = [];
   const warnings = [];
+  const tabs = [];
   const api = {
     runtime: { onMessage: { addListener: (fn) => { listeners.message = fn; } }, getURL: (p) => p },
     storage: { local: { get: async () => ({}), set: async () => {} } },
-    tabs: { create: async () => {} },
+    tabs: { create: async (options) => { tabs.push(options); } },
     action: { onClicked: { addListener() {} } },
   };
   const context = vm.createContext({
@@ -107,7 +108,7 @@ function loadBackground(variant, fetchImpl) {
     const out = listeners.message({ type: "OPEN_GAME_REVIEW", gameId: GAME_ID, username: users[0], candidateUsernames: users }, {}, resolve);
     if (out && typeof out.then === "function") out.then(resolve);
   });
-  return { open, calls, warnings, elapsed: clock.elapsed };
+  return { open, calls, warnings, tabs, elapsed: clock.elapsed };
 }
 
 for (const variant of ["chrome", "firefox"]) {
@@ -211,5 +212,15 @@ for (const variant of ["chrome", "firefox"]) {
     const response = await bg.open();
     assert.equal(response.ok, false);
     assert.equal(response.error, "Chess.com returned HTTP 500. Click again in a moment.");
+  });
+}
+
+for (const variant of ["chrome", "firefox"]) {
+  test(`${variant}: lookups for the same game at the same time share one set of requests and open one tab`, async () => {
+    const bg = loadBackground(variant, (_url, _opts, _n, wait) => wait(500).then(() => json(200, { games: [game] })));
+    const responses = await Promise.all([bg.open(), bg.open(), bg.open()]);
+    assert.deepEqual(responses.map((r) => r.ok), [true, true, true]);
+    assert.equal(bg.calls.length, 1);
+    assert.equal(bg.tabs.length, 1);
   });
 }

@@ -286,6 +286,58 @@ async function saveGameToStorage(payload) {
   await chrome.storage.local.set(updates);
 }
 
+// One lookup per game at a time: a second click or a second tab joins the lookup already running.
+const lookupsInFlight = new Map();
+
+function openGameReviewOnce(message) {
+  const key = String(message.gameId ?? "");
+  if (key && lookupsInFlight.has(key)) return lookupsInFlight.get(key);
+  const run = openGameReview(message).finally(() => lookupsInFlight.delete(key));
+  if (key) lookupsInFlight.set(key, run);
+  return run;
+}
+
+async function openGameReview(message) {
+  try {
+    const { gameId, username, candidateUsernames } = message;
+    const accountUsername = isValidUsername(message.accountUsername) ? message.accountUsername.trim() : null;
+    if (!gameId) {
+      return { ok: false, error: "Missing game ID." };
+    }
+
+    const candidates = [];
+    if (isValidUsername(username)) candidates.push(username.trim());
+    if (Array.isArray(candidateUsernames)) {
+      for (const c of candidateUsernames) {
+        if (isValidUsername(c) && !candidates.some((u) => u.toLowerCase() === c.trim().toLowerCase())) {
+          candidates.push(c.trim());
+        }
+      }
+    }
+
+    if (candidates.length === 0) {
+      return { ok: false, error: "Could not detect a valid Chess.com username on this page." };
+    }
+
+    const { game, matchedUser } = await fetchGameWithRetry(candidates, gameId);
+    const primaryUser = accountUsername || matchedUser || candidates[0];
+    const payload = buildGamePayload(game, gameId, primaryUser, accountUsername);
+    await saveGameToStorage(payload);
+
+    await chrome.tabs.create({
+      url: chrome.runtime.getURL("review.html"),
+    });
+
+    return { ok: true };
+  } catch (err) {
+    console.warn("ChessBot: review lookup failed", err);
+    return {
+      ok: false,
+      error: err && err.message ? err.message : String(err),
+    };
+  }
+}
+
 /**
  * Chrome MV3 async message listener (MUST return true and invoke sendResponse).
  */
@@ -293,50 +345,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (!message || message.type !== "OPEN_GAME_REVIEW") {
     return false;
   }
-
-  (async () => {
-    try {
-      const { gameId, username, candidateUsernames } = message;
-      const accountUsername = isValidUsername(message.accountUsername) ? message.accountUsername.trim() : null;
-      if (!gameId) {
-        sendResponse({ ok: false, error: "Missing game ID." });
-        return;
-      }
-
-      const candidates = [];
-      if (isValidUsername(username)) candidates.push(username.trim());
-      if (Array.isArray(candidateUsernames)) {
-        for (const c of candidateUsernames) {
-          if (isValidUsername(c) && !candidates.some((u) => u.toLowerCase() === c.trim().toLowerCase())) {
-            candidates.push(c.trim());
-          }
-        }
-      }
-
-      if (candidates.length === 0) {
-        sendResponse({ ok: false, error: "Could not detect a valid Chess.com username on this page." });
-        return;
-      }
-
-      const { game, matchedUser } = await fetchGameWithRetry(candidates, gameId);
-      const primaryUser = accountUsername || matchedUser || candidates[0];
-      const payload = buildGamePayload(game, gameId, primaryUser, accountUsername);
-      await saveGameToStorage(payload);
-
-      await chrome.tabs.create({
-        url: chrome.runtime.getURL("review.html"),
-      });
-
-      sendResponse({ ok: true });
-    } catch (err) {
-      console.warn("ChessBot: review lookup failed", err);
-      sendResponse({
-        ok: false,
-        error: err && err.message ? err.message : String(err),
-      });
-    }
-  })();
-
+  openGameReviewOnce(message).then(sendResponse);
   return true;
 });
 
