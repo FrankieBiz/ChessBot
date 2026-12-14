@@ -4,6 +4,30 @@ All notable changes to ChessBot are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+## [3.13.0] - 2026-12-14
+
+This release fixes Chess.com lookups in Firefox, hardens network timeouts and retries, and keeps PGN parsing, Stockfish workers, Practice storage, AI Coach requests, and long game reviews reliable under heavy or malformed input.
+
+### Fixed
+
+- **Chess.com lookups in Firefox.** Removed the custom `User-Agent` header on Firefox requests that triggered rejected CORS preflight checks and `"NetworkError when attempting to fetch resource."` failures.
+- **Bounded Chess.com timeouts, retries, and error reporting.** Lookups now run one at a time per game with an immediate first request (fixing an unintended 3 s initial pause), 8 s per-request timeouts within a 25 s overall budget (and 15 s timeouts in Player games), `Retry-After` rate-limit handling on HTTP 429, strict `api.chess.com` archive URL validation, stack-safe reading of large monthly archives, and readable error messages instead of masking failed requests as "not found yet."
+- **Stockfish WASM worker recovery.** Worker startup failures now fail fast (20 s silent-init timeout) and requeue waiting work on healthy engines while preserving queue order, rather than stalling for 60 s or failing every queued task on a broken primary worker. Engine root-move validation and legal-line grading guards also reject malformed engine moves.
+- **PGN parsing and draw-rule safety.** Fixed catastrophic regex backtracking on unterminated quoted tags, capped games at 1,200 plies to prevent quadratic memory growth, unescaped quoted and backslash-escaped tags cleanly on export round-trips, rejected conflicting duplicate player tags and multi-game pastes with clear errors, enforced automatic draw rules (checkmate, stalemate, fivefold repetition, 75-move rule, and insufficient material) against contradictory `Result` tags or moves played past a draw, and neutralized markup-like tag text.
+- **Practice storage quota and rollback protection.** Practice saves now account for size in UTF-8 bytes, refuse single games that exceed the storage budget before touching existing data, and roll back partial changes if a retry save fails so previously saved games and cards are preserved. Read errors are surfaced clearly instead of silently returning empty state.
+- **AI Coach per-request isolation.** AI Coach explanations, loading indicators, and errors are bound to the active review run and move, preventing stale or overlapping replies from overwriting another move's card, and non-text or failed responses show ChessBot wording.
+- **Practice deep-link and startup error handling.** Opening a broken or invalid Practice deep link now displays a clear error instead of silently falling back to an unrelated `activeGame`, and unexpected startup or rating-lookup errors are caught and surfaced cleanly.
+
+### Changed
+
+- **Faster UI updates during long reviews.** Long games (such as 500-move reviews) patch only the newly graded moves in place and skip off-screen row layout work instead of rebuilding the entire move list on every progress tick.
+
+**Known issues.** Four edge cases remain deferred past 3.13.0:
+- Cross-tab `activeGame` startup cleanup race (`N6`).
+- Raw PGN input size cap ahead of `chess.js` (`M3`).
+- Pre-existing older-month HTTP 500 fallback loop.
+- `analysis.js:203` spread `RangeError` when a PGN contains 130,000+ duplicate player tag names.
+
 ## [3.12.0] - 2026-12-12
 
 This release draws clearer arrows on the board and puts the board options first in settings. It also fixes the Today screen and tightens touch targets, reduced motion and page colours.
@@ -273,7 +297,8 @@ Versions 3.5.0, 3.6.0, and 3.7.0 were never released on their own. This release 
 
 This is the first version in this repository. Earlier releases (3.1 and 3.2) were developed before version control. It includes local Stockfish 19 review, move grades, Lichess-style accuracy, Decision Quality, the built-in coach with optional AI explanations, the Mistakes trainer, clock-aware practical impact, and the cohort difficulty model.
 
-[Unreleased]: https://github.com/FrankieBiz/ChessBot/compare/v3.12.0...HEAD
+[Unreleased]: https://github.com/FrankieBiz/ChessBot/compare/v3.13.0...HEAD
+[3.13.0]: https://github.com/FrankieBiz/ChessBot/compare/v3.12.0...v3.13.0
 [3.12.0]: https://github.com/FrankieBiz/ChessBot/compare/v3.11.0...v3.12.0
 [3.11.0]: https://github.com/FrankieBiz/ChessBot/compare/v3.10.1...v3.11.0
 [3.10.1]: https://github.com/FrankieBiz/ChessBot/compare/v3.10.0...v3.10.1
