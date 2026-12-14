@@ -60,6 +60,7 @@ import {
 } from "./human-move-model.js";
 import { HUMAN_MOVE_MODEL } from "./human-move-data.js";
 import { STOCKFISH_WORKER_PATH } from "./vendor/stockfish/engine-config.js";
+import { MoveListSync } from "./move-list-sync.js";
 import {
   ChessComError, TIME_CLASSES, createChessComClient, flaggedMoveText, initialsFor, normalizeUsername, pruneReviewIndex,
   reviewSummary, tally,
@@ -161,6 +162,9 @@ function playSound(kind = "move") {
     // Ignore audio context restrictions
   }
 }
+
+// The move list is rebuilt for a new game or a finished review, and patched move by move while results arrive.
+const moveListSync = new MoveListSync({ rebuild: () => rebuildMoveList(), patch: (ply) => patchMoveCell(ply) });
 
 const state = {
   // The message when Stockfish stopped mid-review, shown with a way to try again.
@@ -2102,9 +2106,11 @@ async function runFullAnalysis() {
       if (state.isAnalyzing) showProgress();
       updateScoreboard();
       renderEvalGraph();
-      renderMoveList();
+      moveListSync.update(state.positions, touched);
       renderKeyMoments();
       const current = state.currentPly;
+      // The open explanation shows this move's grade and the line from the position before it.
+      if (touched.has(current) || touched.has(current - 1)) renderMoveExpansion(current);
       if (touched.has(current) || touched.has(current + 1)) {
         // A variation on the board keeps its own evaluation and arrows.
         if (!state.exploring) {
@@ -3113,6 +3119,26 @@ dom.allGradesBtn.addEventListener("click", () => {
 });
 
 function renderMoveList() {
+  moveListSync.full(state.positions);
+}
+
+/** Redraw one move's cell in place, keeping its selection and focus. False when the cell isn't in the list. */
+function patchMoveCell(ply) {
+  const old = dom.moveList.querySelector(`.move-cell[data-ply="${ply}"]`);
+  if (!old) return false;
+  const cell = createMoveCell(ply);
+  if (ply === state.currentPly) {
+    cell.classList.add("active");
+    cell.setAttribute("aria-current", "true");
+  }
+  if (previewButton && old.contains(previewButton)) hideLinePreview();
+  const hadFocus = document.activeElement === old;
+  old.replaceWith(cell);
+  if (hadFocus) cell.focus({ preventScroll: true });
+  return true;
+}
+
+function rebuildMoveList() {
   const frag = document.createDocumentFragment();
   const totalPlies = state.positions.length - 1;
   const filler = () => {
