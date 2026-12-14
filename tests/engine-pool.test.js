@@ -171,3 +171,25 @@ test("a task moved off an engine that failed to start stays behind waiting prior
   await Promise.all(queued);
   assert.deepEqual(order, ["player 1", "player 2", "review 1"]);
 });
+
+test("two failed engine starts keep the original enqueue order among waiting peers", async () => {
+  // Final review N3: each failed job went to the front of its class, reversing jobs 1 and 2.
+  const order = [];
+  let releaseFirst;
+  const primary = fakeEngine("primary");
+  await primary.init();
+  let made = 0;
+  const pool = new EnginePool(() => {
+    const delay = ++made === 1 ? 5 : 15;
+    return { ...fakeEngine(`extra-${made}`), async init() { await new Promise((r) => setTimeout(r, delay)); throw new Error("oom"); } };
+  }, 3, primary);
+  const holding = pool.run(() => new Promise((resolve) => { releaseFirst = resolve; }));
+  const job1 = pool.run(async () => order.push(1));
+  const job2 = pool.run(async () => order.push(2));
+  const job3 = pool.run(async () => order.push(3));
+  const job4 = pool.run(async () => order.push(4), { priority: true });
+  await new Promise((r) => setTimeout(r, 30));
+  releaseFirst();
+  await Promise.all([holding, job1, job2, job3, job4]);
+  assert.deepEqual(order, [4, 1, 2, 3]);
+});

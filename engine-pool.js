@@ -23,6 +23,7 @@ export class EnginePool {
     for (let index = 1; index < size; index++) this.engines.push(createEngine());
     this.idle = [...this.engines];
     this.queue = [];
+    this.nextSeq = 0;
     this.closed = false;
     // Set when the last engine could not start; every later task fails with it at once.
     this.startError = null;
@@ -40,13 +41,7 @@ export class EnginePool {
     if (this.closed) return Promise.reject(new Error("Analysis cancelled"));
     if (this.startError) return Promise.reject(this.startError);
     return new Promise((resolve, reject) => {
-      const job = { task, resolve, reject, priority };
-      if (priority) {
-        const firstOrdinary = this.queue.findIndex((queued) => !queued.priority);
-        this.queue.splice(firstOrdinary < 0 ? this.queue.length : firstOrdinary, 0, job);
-      } else {
-        this.queue.push(job);
-      }
+      this.enqueue({ task, resolve, reject, priority, seq: this.nextSeq++ });
       this.pump();
     });
   }
@@ -86,10 +81,17 @@ export class EnginePool {
     }
   }
 
-  /** Put back a task whose engine failed to start: ahead of its own kind, still behind waiting priority tasks. */
-  requeue(job) {
-    const index = job.priority ? 0 : this.queue.findIndex((queued) => !queued.priority);
+  /** Insert a job by priority first, then original enqueue sequence. */
+  enqueue(job) {
+    const index = this.queue.findIndex((queued) =>
+      (job.priority && !queued.priority) || (job.priority === queued.priority && job.seq < queued.seq)
+    );
     this.queue.splice(index < 0 ? this.queue.length : index, 0, job);
+  }
+
+  /** Put back a task whose engine failed to start in its original priority and sequence order. */
+  requeue(job) {
+    this.enqueue(job);
   }
 
   release(engine) {
