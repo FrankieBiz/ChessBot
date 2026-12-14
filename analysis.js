@@ -58,10 +58,17 @@ export function terminalPosition(game, last = false, result, automaticDraw = fal
 }
 
 // chess.js 1.4 cannot read an escaped quote inside a tag value and keeps escapes in the values it returns,
-// so escaped quotes travel through it as this private-use character and every value is unescaped afterwards.
-const TAG_QUOTE = "\uE000";
-const readTagValue = (value) => typeof value === "string"
-  ? value.replace(/\\(\\|\uE000)/g, "$1").replaceAll(TAG_QUOTE, '"')
+// so escaped quotes travel through it as an unused private-use sentinel picked per input and every value is unescaped afterwards.
+function absentSentinel(text) {
+  for (let code = 0xE000; code <= 0xF8FF; code++) {
+    const ch = String.fromCharCode(code);
+    if (!text.includes(ch)) return ch;
+  }
+  return "\uE000";
+}
+
+const readTagValue = (value, sentinel) => typeof value === "string"
+  ? value.replace(new RegExp(`\\\\(\\\\|${sentinel})`, "g"), "$1").replaceAll(sentinel, '"')
   : value;
 
 /**
@@ -156,12 +163,13 @@ export function parseReviewGame(pgn, archiveTimeControl) {
         `Keep one ${side} tag and try again.`);
     }
   }
+  const tagQuote = absentSentinel(pgn);
   const parser = new Chess();
   // chess.js expects one comment per move. Keep braces in line comments as text.
   // The closing quote is optional so an unterminated quote is one linear match, not a rescan from every quote.
   const withBraceComments = pgn.replace(/"(?:\\.|[^"\\])*"?|\{[^{}]*\}|;[^\r\n]*|^%[^\r\n]*/gm, (token) => {
     if (token.startsWith(";")) return `{${token.slice(1).replace(/[{}]/g, " ")}}`;
-    if (token.startsWith('"')) return token.replace(/\\(.)/g, (pair, char) => (char === '"' ? `\\${TAG_QUOTE}` : pair));
+    if (token.startsWith('"')) return token.replace(/\\(.)/g, (pair, char) => (char === '"' ? `\\${tagQuote}` : pair));
     return token.startsWith("%") ? "" : token;
   });
   // Lichess can emit adjacent draw-offer and clock comments for a single move.
@@ -169,7 +177,7 @@ export function parseReviewGame(pgn, archiveTimeControl) {
   const combined = withBraceComments.replace(/"(?:\\.|[^"\\])*"?|\{[^{}]*\}(?:\s*\{[^{}]*\})*/g,
     (block) => block.startsWith("{") ? block.replace(/\}\s*\{/g, " ") : block);
   parser.loadPgn(combined);
-  const headers = Object.fromEntries(Object.entries(parser.getHeaders()).map(([key, value]) => [key, readTagValue(value)]));
+  const headers = Object.fromEntries(Object.entries(parser.getHeaders()).map(([key, value]) => [key, readTagValue(value, tagQuote)]));
   const history = parser.history({ verbose: true });
   if (!history.length) throw new Error("No legal chess moves found in this PGN.");
   if (history.length > MAX_REVIEW_PLIES) {

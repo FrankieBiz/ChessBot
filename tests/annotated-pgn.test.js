@@ -99,3 +99,13 @@ test("a tag with an escaped quote can be read, exported and read again", async (
     pgn = out.pgn;
   }
 });
+
+test("a tag with a literal U+E000 survives export and re-import unchanged", async () => {
+  // Final review N2.
+  const { parseReviewGame } = await import("../analysis.js");
+  const pgn = '[White "A\uE000B \\"C\\""]\n[Black "Bob"]\n\n1. e4 e5 *';
+  const out = reexport(pgn, parseReviewGame);
+  assert.equal(out.headers.White, 'A\uE000B "C"');
+  const second = reexport(out.pgn, parseReviewGame);
+  assert.equal(second.headers.White, 'A\uE000B "C"');
+});
