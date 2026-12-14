@@ -255,6 +255,26 @@ export class ChessComError extends Error {
 const monthOf = (url) => /\/games\/(\d{4})\/(\d{2})\/?$/.exec(String(url ?? ""));
 
 /**
+ * The PubAPI URL for one of `user`'s monthly archives, rebuilt from API_ROOT, or null unless `entry` is exactly
+ * such a URL (HTTPS, api.chess.com, this player, no query). The archive list never chooses where requests go.
+ */
+export function canonicalMonthUrl(entry, user) {
+  let parsed;
+  let owner;
+  try {
+    parsed = new URL(String(entry ?? ""));
+    owner = decodeURIComponent(/^\/pub\/player\/([^/]+)\//.exec(parsed.pathname)?.[1] ?? "");
+  } catch {
+    return null;
+  }
+  const root = new URL(API_ROOT);
+  if (parsed.protocol !== root.protocol || parsed.host !== root.host || parsed.search || parsed.hash) return null;
+  const match = /^\/pub\/player\/[^/]+\/games\/(\d{4})\/(\d{2})\/?$/.exec(parsed.pathname);
+  if (!match || normalizeUsername(owner) !== user) return null;
+  return `${API_ROOT}${encodeURIComponent(user)}/games/${match[1]}/${match[2]}`;
+}
+
+/**
  * A PubAPI client: sequential JSON requests, a short-lived cache (past months are kept for the session, since a
  * finished month no longer changes), and backoff on HTTP 429 that honours Retry-After.
  */
@@ -321,8 +341,9 @@ export function createChessComClient({ fetch = globalThis.fetch, sleep = (ms) =>
     if (!user) return { status: "unavailable", games: [] };
     const archives = await getJson(`${API_ROOT}${encodeURIComponent(user)}/games/archives`);
     if (!archives.data) return { status: "unavailable", games: [] };
-    const months = (Array.isArray(archives.data.archives) ? archives.data.archives : [])
-      .filter((url) => monthOf(url))
+    const months = [...new Set((Array.isArray(archives.data.archives) ? archives.data.archives : [])
+      .map((entry) => canonicalMonthUrl(entry, user))
+      .filter(Boolean))]
       .sort((a, b) => {
         const [, ya, ma] = monthOf(a);
         const [, yb, mb] = monthOf(b);

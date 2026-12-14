@@ -209,3 +209,21 @@ test("a month with 150,000 rows is read without overflowing the stack and its va
   assert.equal(result.status, "ok");
   assert.deepEqual(result.games.map((row) => row.id), ["4242"]);
 });
+
+test("an archive entry on another host or for another player never reaches fetch, while a canonical month still loads", async () => {
+  const valid = game({ id: 5151, end: DEC_1 + DAY });
+  const { fetch, calls } = fakeApi({
+    [`${API_ROOT}alice/games/archives`]: { archives: [
+      "https://example.invalid/pub/player/alice/games/2026/11",
+      "http://api.chess.com/pub/player/alice/games/2026/10",
+      `${API_ROOT}mallory/games/2026/09`,
+      `${API_ROOT}alice/games/2026/08?x=/games/2026/08`,
+      "https://API.chess.com/pub/player/Alice/games/2026/12/",
+    ] },
+    [month("alice", 2026, 12)]: { games: [valid] },
+  });
+  const client = createChessComClient({ fetch, sleep: async () => {}, now: () => Date.UTC(2026, 11, 10) });
+  const result = await client.recentGames("alice");
+  assert.deepEqual(calls, [`${API_ROOT}alice/games/archives`, month("alice", 2026, 12)]);
+  assert.deepEqual(result.games.map((row) => row.id), ["5151"]);
+});
