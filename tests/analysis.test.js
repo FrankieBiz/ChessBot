@@ -461,3 +461,17 @@ test('a game that plays on after the 75-move rule is refused, and one that ends 
   // A pawn move or capture resets the count.
   assert.equal(parseReviewGame('[SetUp "1"]\n[FEN "4k3/p7/8/8/8/8/8/R3K3 b - - 148 80"]\n\n80... a6 81. Ra2 Kd7 82. Ra3 *').positions.length, 5);
 });
+
+test('a long run of blank lines is read in linear time by the parser and the side picker', async () => {
+  // Final review M3: a multiline ^\s* rescanned every remaining blank line at each line start.
+  const { pgnSideFor } = await import('../weakness.js');
+  const pgn = '[White "A"]\n[Black "B"]' + '\n'.repeat(64000) + '1. e4 *';
+  let start = performance.now();
+  assert.equal(pgnSideFor(pgn, ['a']), 'w');
+  const picker = performance.now() - start;
+  start = performance.now();
+  assert.equal(parseReviewGame(pgn).positions.length, 2);
+  const parser = performance.now() - start;
+  assert.ok(picker < 250, `side picker took ${Math.round(picker)} ms`);
+  assert.ok(parser < 250, `parser took ${Math.round(parser)} ms`);
+});

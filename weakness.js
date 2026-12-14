@@ -273,7 +273,7 @@ export function confirmedSide({ colorConfirmed, playedColor, accountUsername, wh
 export function pgnSideFor(pgnText, names) {
   // Tags only, not tag-like text in comments; escaped quotes in a value are read as quotes.
   const text = withoutComments(pgnText ?? "");
-  const tag = (name) => new Set([...text.matchAll(new RegExp(`^\\s*\\[${name}\\s+"((?:\\\\.|[^"\\\\])*)"\\s*\\]`, "gim"))]
+  const tag = (name) => new Set([...text.matchAll(new RegExp(`^[ \\t]*\\[${name}\\s+"((?:\\\\.|[^"\\\\])*)"\\s*\\]`, "gim"))]
     .map((match) => match[1].replace(/\\(.)/g, "$1").trim().toLowerCase()));
   const whites = tag("White");
   const blacks = tag("Black");
