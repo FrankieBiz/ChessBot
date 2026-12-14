@@ -178,9 +178,20 @@ async function fetchGameWithRetry(candidateUsernames, gameId) {
 
   const recentMonths = getRecentYearMonths();
   const deadline = Date.now() + LOOKUP_BUDGET_MS;
-  let lastError = null;
-  // A clean answer outranks an earlier transient failure: the game is then simply not indexed yet.
-  let reached = false;
+  // Each request that could hold the game, by key, while its latest answer is an error. A later clean answer to the
+  // same request clears it, so "not found yet" is only said when every month that was asked answered cleanly.
+  const failures = new Map();
+  const ask = async (key, request) => {
+    try {
+      const value = await request();
+      failures.delete(key);
+      return value;
+    } catch (err) {
+      failures.delete(key);
+      failures.set(key, err);
+      throw err;
+    }
+  };
   // The previous month is read once per player, on the first attempt that gets that far.
   const previousMonthRead = new Set();
 
@@ -195,8 +206,7 @@ async function fetchGameWithRetry(candidateUsernames, gameId) {
       if (Date.now() >= deadline) break;
       try {
         const cur = recentMonths[0];
-        const curRes = await fetchMonthlyGames(user, cur.year, cur.month, deadline);
-        reached = true;
+        const curRes = await ask(`${user} current`, () => fetchMonthlyGames(user, cur.year, cur.month, deadline));
         const matchCur = findGameById(curRes.games, gameId);
         if (hasPgn(matchCur)) {
           return { game: matchCur, matchedUser: user };
@@ -204,15 +214,15 @@ async function fetchGameWithRetry(candidateUsernames, gameId) {
 
         if (!previousMonthRead.has(user)) {
           const prev = recentMonths[1];
-          const prevRes = await fetchMonthlyGames(user, prev.year, prev.month, deadline);
+          const prevRes = await ask(`${user} previous`, () => fetchMonthlyGames(user, prev.year, prev.month, deadline));
           previousMonthRead.add(user);
           const matchPrev = findGameById(prevRes.games, gameId);
           if (hasPgn(matchPrev)) {
             return { game: matchPrev, matchedUser: user };
           }
         }
-      } catch (err) {
-        lastError = err;
+      } catch {
+        // Recorded in failures; the next attempt asks again.
       }
     }
   }
@@ -220,8 +230,7 @@ async function fetchGameWithRetry(candidateUsernames, gameId) {
   if (Date.now() < deadline) {
     try {
       const primaryUser = users[0];
-      const archives = await fetchPlayerArchives(primaryUser, deadline);
-      reached = true;
+      const archives = await ask("archives", () => fetchPlayerArchives(primaryUser, deadline));
       const checked = new Set(recentMonths.map((m) => `${m.year}/${m.month}`));
       const olderArchives = archives
         .slice()
@@ -236,19 +245,19 @@ async function fetchGameWithRetry(candidateUsernames, gameId) {
         if (Date.now() >= deadline) break;
         const m = archiveUrl.match(/\/(\d{4})\/(\d{2})$/);
         if (!m) continue;
-        const res = await fetchMonthlyGames(primaryUser, m[1], m[2], deadline);
+        const res = await ask(archiveUrl, () => fetchMonthlyGames(primaryUser, m[1], m[2], deadline));
         const match = findGameById(res.games, gameId);
         if (hasPgn(match)) {
           return { game: match, matchedUser: primaryUser };
         }
       }
-    } catch (err) {
-      lastError = err;
+    } catch {
+      // Recorded in failures.
     }
   }
 
-  if (lastError && !reached) {
-    throw lastError;
+  if (failures.size) {
+    throw [...failures.values()].at(-1);
   }
   throw new Error(
     `Game #${gameId} was not found yet for ${users.join(" / ")}. Wait a few seconds and click again.`

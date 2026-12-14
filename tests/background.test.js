@@ -302,3 +302,29 @@ for (const variant of ["chrome", "firefox"]) {
     assert.deepEqual(bg.stored.recentGames, recentGames, "an unparsed game must not evict a recent one");
   });
 }
+
+// Review finding: a clean answer for one month used to hide a server error on another month that could hold the game.
+for (const variant of ["chrome", "firefox"]) {
+  const prevPath = "/games/2026/11";
+  for (const [status, expected] of [[500, /^Chess\.com returned HTTP 500/], [429, /^Chess\.com is busy/]]) {
+    test(`${variant}: an HTTP ${status} on the previous month is reported even though the current month answered`, async () => {
+      const bg = loadBackground(variant, async (url) => {
+        if (url.endsWith(prevPath) || url.endsWith("/archives")) return { ok: false, status, json: async () => null, headers: new Map() };
+        return json(200, { games: [] });
+      });
+      const response = await bg.open();
+      assert.equal(response.ok, false);
+      assert.match(response.error, expected);
+    });
+  }
+
+  test(`${variant}: a stale username that 404s does not hide an HTTP 500 for the real player`, async () => {
+    const bg = loadBackground(variant, async (url) => {
+      if (url.includes("/oldname/")) return { ok: false, status: 404, json: async () => null, headers: new Map() };
+      return { ok: false, status: 500, json: async () => null, headers: new Map() };
+    });
+    const response = await bg.open(["OldName", "AliceTest"]);
+    assert.equal(response.ok, false);
+    assert.match(response.error, /^Chess\.com returned HTTP 500/);
+  });
+}
