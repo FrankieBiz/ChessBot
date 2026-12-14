@@ -67,8 +67,22 @@ function absentSentinel(text) {
   return "\uE000";
 }
 
+const unescapeTag = (value, quote = '"') => {
+  let out = "";
+  for (let i = 0; i < value.length; i++) {
+    if (value[i] === "\\" && (value[i + 1] === "\\" || (quote && value.startsWith(quote, i + 1)))) {
+      const token = value[i + 1] === "\\" ? "\\" : quote;
+      out += token;
+      i += token.length;
+    } else {
+      out += value[i];
+    }
+  }
+  return out;
+};
+
 const readTagValue = (value, sentinel) => typeof value === "string"
-  ? value.replace(new RegExp(`\\\\(\\\\|${sentinel})`, "g"), "$1").replaceAll(sentinel, '"')
+  ? unescapeTag(value, sentinel).replaceAll(sentinel, '"')
   : value;
 
 /**
@@ -89,12 +103,11 @@ export function readTags(pgn) {
   };
   // A quoted string from the opening quote: [end index, unescaped value]. An unterminated one runs to the end.
   const quoted = (at) => {
-    let value = "";
+    const start = at + 1;
     for (at++; at < text.length && text[at] !== '"'; at++) {
       if (text[at] === "\\" && at + 1 < text.length) at++;
-      value += text[at];
     }
-    return [at + 1, value];
+    return [at + 1, unescapeTag(text.slice(start, at))];
   };
   while (i < text.length) {
     i = skipSpace(i);
@@ -103,9 +116,8 @@ export function readTags(pgn) {
     if (c === "{") {
       const close = text.indexOf("}", i + 1);
       i = close < 0 ? text.length : close + 1;
-    } else if (c === ";" || (c === "%" && (i === 0 || text[i - 1] === "\n"))) {
-      const eol = text.indexOf("\n", i);
-      i = eol < 0 ? text.length : eol + 1;
+    } else if (c === ";" || (c === "%" && (i === 0 || text[i - 1] === "\n" || text[i - 1] === "\r"))) {
+      while (i < text.length && text[i] !== "\n" && text[i] !== "\r") i++;
     } else if (c === "[") {
       // A complete tag pair: [ Name "value" ]. Anything else is treated as movetext.
       let at = skipSpace(i + 1);

@@ -520,3 +520,23 @@ test('checkmate on the 150th half-move without a capture or pawn move still wins
   assert.equal(headers.Result, '1-0');
   assert.equal(positions.at(-1).terminal.winWhite, 100);
 });
+
+test('tag reading shares escape and comment line-ending rules with the parser', async () => {
+  const { readTags } = await import('../analysis.js');
+  const backslashConflict = '[White "Alice"] [White "A\\lice"] [Black "Bob"]\n\n1. f3 e5 2. g4 Qh4# 0-1';
+  assert.throws(() => parseReviewGame(backslashConflict), /two different White players/);
+  assert.throws(() => parseReviewGame('[White "Alice"]\n[White "A\\lice"]\n[Black "Bob"]\n\n1. e4 *'), /two different White players/);
+
+  const singleUnknownEscape = '[White "A\\lice"] [Black "Bob"]\n\n1. e4 *';
+  assert.equal(readTags(singleUnknownEscape).tags[0].value, 'A\\lice');
+  assert.equal(parseReviewGame(singleUnknownEscape).headers.White, 'A\\lice');
+
+  for (const comment of ['% ignored', '; ignored']) {
+    const crSplit = `[White "Alice"]\n${comment}\r[White "Carol"]\n\n1. e4 *`;
+    assert.deepEqual(readTags(crSplit).tags.map((tag) => tag.value), ['Alice', 'Carol']);
+    assert.throws(() => parseReviewGame(crSplit), /two different White players/);
+  }
+  const afterCr = '[White "Alice"]\r% ignored\r[White "Carol"]\n\n1. e4 *';
+  assert.deepEqual(readTags(afterCr).tags.map((tag) => tag.value), ['Alice', 'Carol']);
+  assert.throws(() => parseReviewGame(afterCr), /two different White players/);
+});

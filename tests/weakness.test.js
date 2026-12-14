@@ -376,3 +376,10 @@ test("pgnSideFor ignores tag text inside comments and reads escaped quotes", () 
   assert.equal(pgnSideFor('[White "Alice"]\n[Black "Bob"]\n\n1. e4 {\n[White "Carol"]\n} *', ["alice"]), "w");
   assert.equal(pgnSideFor('[White "Al\\"ice"]\n[Black "Bob"]\n\n1. e4 *', ['Al"ice']), "w");
 });
+
+test("pgnSideFor matches the parser on unknown escapes and CR-terminated comments", () => {
+  assert.equal(pgnSideFor('[White "Alice"] [White "A\\lice"] [Black "Bob"]\n\n1. f3 e5 2. g4 Qh4# 0-1', ["Alice"]), null);
+  assert.equal(pgnSideFor('[White "A\\lice"] [Black "Bob"]\n\n1. e4 *', ["Alice"]), null);
+  assert.equal(pgnSideFor('[White "A\\lice"] [Black "Bob"]\n\n1. e4 *', ["A\\lice"]), "w");
+  assert.equal(pgnSideFor('[White "Alice"]\n% ignored\r[White "Carol"]\n\n1. e4 *', ["Alice"]), null);
+});
