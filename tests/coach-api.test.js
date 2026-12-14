@@ -38,3 +38,14 @@ test('a provider reply whose content is not text is an incomplete explanation, n
     assert.throws(() => coachReplyText(data), (error) => error instanceof CoachError && error.message === 'The provider returned an incomplete explanation.');
   }
 });
+
+test('AI Coach failures read as ChessBot messages, never the browser or parser text', async () => {
+  const { coachErrorMessage, CoachError } = await import('../coach-api.js');
+  assert.match(coachErrorMessage(new TypeError('NetworkError when attempting to fetch resource.')), /^Couldn't reach the AI provider\. .*redirect/);
+  assert.match(coachErrorMessage(new TypeError('Failed to fetch')), /^Couldn't reach the AI provider/);
+  assert.equal(coachErrorMessage(new DOMException('signal timed out', 'TimeoutError')), 'The AI provider took too long to answer.');
+  assert.equal(coachErrorMessage(new SyntaxError('Unexpected token < in JSON at position 0')), "The AI provider sent a response ChessBot couldn't read.");
+  assert.equal(coachErrorMessage(new CoachError('Permission was declined for this provider.')), 'Permission was declined for this provider.');
+  assert.equal(coachErrorMessage(new Error('data?.choices?.[0]?.message?.content?.trim is not a function')), 'Something went wrong while asking the AI provider.');
+  assert.throws(() => coachEndpoint('nope'), CoachError);
+});

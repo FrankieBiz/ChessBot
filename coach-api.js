@@ -24,6 +24,22 @@ export function coachReplyText(data) {
   return content.trim();
 }
 
+/**
+ * What the player reads when asking the AI Coach fails. The browser's own text ("Failed to fetch", JSON parser
+ * wording, a property error) says nothing useful, so it goes to the console instead.
+ */
+export function coachErrorMessage(error) {
+  if (error instanceof CoachError) return error.message;
+  if (error?.name === "TimeoutError" || error?.name === "AbortError") return "The AI provider took too long to answer.";
+  if (error instanceof SyntaxError) return "The AI provider sent a response ChessBot couldn't read.";
+  // fetch rejects with a TypeError for a network failure and, with redirect: "error", for any redirect.
+  if (error instanceof TypeError) {
+    return "Couldn't reach the AI provider. Check your connection and the endpoint URL; " +
+      "ChessBot doesn't follow redirects, so use the provider's exact API address.";
+  }
+  return "Something went wrong while asking the AI provider.";
+}
+
 export function migrateCoachSettings(settings) {
   const preset = AI_PRESETS[settings.preset];
   const previousDefaults = { openai: "gpt-4o-mini", deepseek: "deepseek-chat", gemini: "gemini-2.5-flash" };

@@ -27,7 +27,7 @@ import {
 } from "./analysis.js";
 import { EnginePool, enginePoolSize } from "./engine-pool.js";
 import { runReview } from "./review-run.js";
-import { AI_PRESETS, CoachError, coachEndpoint, coachReplyText, coachRequestBody, migrateCoachSettings } from "./coach-api.js";
+import { AI_PRESETS, CoachError, coachEndpoint, coachErrorMessage, coachReplyText, coachRequestBody, migrateCoachSettings } from "./coach-api.js";
 import { coachEvidence } from "./coach-evidence.js";
 import { findTactic, reviewTactics } from "./motifs.js";
 import { captureGain, describeThreat, lineSteps, threatFen } from "./lines.js";
@@ -3793,7 +3793,8 @@ async function explainCurrentMoveWithAi() {
     }
     if (stillCurrent()) dom.aiCoachText.textContent = content;
   } catch (err) {
-    if (stillCurrent()) dom.aiCoachText.textContent = `AI Coach unavailable. ${err.message} See the local review above.`;
+    console.warn("ChessBot: AI Coach request failed", err);
+    if (stillCurrent()) dom.aiCoachText.textContent = `AI Coach unavailable. ${coachErrorMessage(err)} See the local review above.`;
   } finally {
     dom.explainMistakeBtn.disabled = false;
     if (stillCurrent()) dom.explainMistakeBtn.textContent = "AI Explain";
