@@ -83,6 +83,14 @@ export function parseReviewGame(pgn, archiveTimeControl) {
     throw new Error(`This game is too long to review (${Math.ceil(history.length / 2)} moves). ` +
       `ChessBot reviews games of up to ${MAX_REVIEW_PLIES / 2} moves.`);
   }
+  // Checkmate decides the game, so a Result tag that disagrees would credit the wrong side everywhere it is read.
+  if (parser.isCheckmate() && ["1-0", "0-1", "1/2-1/2"].includes(headers.Result)) {
+    const actual = parser.turn() === "w" ? "0-1" : "1-0";
+    if (headers.Result !== actual) {
+      throw new Error(`This PGN says ${headers.Result}, but the game ends in checkmate, so the result is ${actual}. ` +
+        "Fix the Result and try again.");
+    }
+  }
 
   const initialFen = history[0].before;
   const game = new Chess(initialFen);

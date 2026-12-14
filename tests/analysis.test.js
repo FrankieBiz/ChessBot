@@ -375,3 +375,16 @@ test('a 538-ply game, the longest recorded serious game, still parses', () => {
   assert.equal(positions.length, 539);
   assert.equal(positions.at(-1).searchOptions.history.length, 538);
 });
+
+test('a decisive or drawn Result that contradicts a checkmate on the board is refused', () => {
+  assert.throws(() => parseReviewGame('1. f3 e5 2. g4 Qh4# 1-0'), /says 1-0, but the game ends in checkmate.*0-1/);
+  assert.throws(() => parseReviewGame('1. f3 e5 2. g4 Qh4# 1/2-1/2'), /says 1\/2-1\/2, but the game ends in checkmate.*0-1/);
+});
+
+test('a checkmate with the matching result, and resignations and timeouts on open boards, still parse', () => {
+  assert.equal(parseReviewGame('1. f3 e5 2. g4 Qh4# 0-1').headers.Result, '0-1');
+  assert.equal(parseReviewGame('1. f3 e5 2. g4 Qh4# *').positions.length, 5);
+  assert.equal(parseReviewGame('1. e4 e5 2. Nf3 1-0').headers.Result, '1-0');
+  assert.equal(parseReviewGame('1. e4 e5 2. Nf3 0-1').headers.Result, '0-1');
+  assert.equal(parseReviewGame('1. e4 e5 2. Nf3 1/2-1/2').headers.Result, '1/2-1/2');
+});
