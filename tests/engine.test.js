@@ -340,3 +340,28 @@ test('the root-move check tries only the moves Stockfish reports, without listin
     globalThis.Worker = originalWorker;
   }
 });
+
+test('a root move with a promotion letter on a move that is not a promotion is illegal', async () => {
+  const originalWorker = globalThis.Worker;
+  class OddWorker {
+    postMessage(command) {
+      const emit = (data) => this.onmessage?.({ data });
+      if (command === 'uci') queueMicrotask(() => emit('uciok'));
+      if (command === 'isready') queueMicrotask(() => emit('readyok'));
+      if (command.startsWith('go ')) queueMicrotask(() => {
+        emit('info depth 14 multipv 1 score cp 30 pv e2e4q');
+        emit('bestmove e2e4q');
+      });
+    }
+    terminate() {}
+  }
+  globalThis.Worker = OddWorker;
+  const engine = new StockfishEngine('stockfish.js');
+  try {
+    const fen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    await assert.rejects(engine.analyzePosition(fen, 14, { multiPv: 1 }), IncompleteStockfishSearch);
+  } finally {
+    engine.terminate();
+    globalThis.Worker = originalWorker;
+  }
+});

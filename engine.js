@@ -431,8 +431,10 @@ export class StockfishEngine {
         if (ok) {
           board ??= new Chess(fen);
           try {
-            board.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), ...(uci[4] ? { promotion: uci[4] } : {}) });
+            const moved = board.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), ...(uci[4] ? { promotion: uci[4] } : {}) });
             board.undo();
+            // chess.js ignores a promotion letter on an ordinary move, so compare the move it actually made.
+            ok = moved.lan === uci;
           } catch {
             ok = false;
           }
