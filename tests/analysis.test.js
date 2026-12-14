@@ -359,3 +359,19 @@ test('quoted tag values still keep braces and semicolons inside them as text', (
   assert.equal(positions.length, 3);
   assert.match(headers.Event, /\{brace\} ; semi/);
 });
+
+const knightShuffle = (plies) => {
+  const cycle = ['Nf3', 'Nf6', 'Ng1', 'Ng8'];
+  const sans = Array.from({ length: plies }, (_, i) => cycle[i % 4]);
+  return sans.map((san, i) => (i % 2 ? san : `${i / 2 + 1}. ${san}`)).join(' ') + ' *';
+};
+
+test('a game longer than 1,200 plies is refused with a readable length message', () => {
+  assert.throws(() => parseReviewGame(knightShuffle(1300)), /too long to review \(650 moves\).*up to 600 moves/);
+});
+
+test('a 538-ply game, the longest recorded serious game, still parses', () => {
+  const { positions } = parseReviewGame(knightShuffle(538));
+  assert.equal(positions.length, 539);
+  assert.equal(positions.at(-1).searchOptions.history.length, 538);
+});

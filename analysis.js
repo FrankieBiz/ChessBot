@@ -37,6 +37,9 @@ const PASS_AGREEMENT_LOSS = 2.5;
 const SEVERITY_LIMITS = [GRADE_LOSS_LIMITS.inaccuracy, GRADE_LOSS_LIMITS.blunder];
 const DEEP_CHECK_PASSES = [1_500_000, 3_000_000];
 const DEEP_CHECK_MAX_DEPTH = 26;
+// Each position keeps its own copy of the move list, so memory grows with the square of the length.
+// The longest recorded serious game is 538 plies; 1,200 leaves room and keeps a tab far from its memory limit.
+export const MAX_REVIEW_PLIES = 1200;
 
 export function terminalPosition(game, last = false, result) {
   const mate = game.isCheckmate();
@@ -68,6 +71,10 @@ export function parseReviewGame(pgn, archiveTimeControl) {
   const headers = parser.getHeaders();
   const history = parser.history({ verbose: true });
   if (!history.length) throw new Error("No legal chess moves found in this PGN.");
+  if (history.length > MAX_REVIEW_PLIES) {
+    throw new Error(`This game is too long to review (${Math.ceil(history.length / 2)} moves). ` +
+      `ChessBot reviews games of up to ${MAX_REVIEW_PLIES / 2} moves.`);
+  }
 
   const initialFen = history[0].before;
   const game = new Chess(initialFen);
