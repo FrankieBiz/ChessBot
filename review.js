@@ -53,7 +53,7 @@ import { computeDecisionQuality } from "./decision-quality.js";
 import { drillHint, drillPrompt, drillRejection, drillSuccess, judgeDrillAttempt } from "./drills.js";
 import { dueCount, localDate, puzzlesFromDecisions } from "./deck.js";
 import { confirmedSide, gameAccuracy, gameDate, pgnSideFor, summarizeGame, userDecisions, userResult } from "./weakness.js";
-import { gameKeyFor, loadTraining, saveReview, webStorageArea } from "./training-store.js";
+import { TrainingTooLargeError, gameKeyFor, loadTraining, saveReview, webStorageArea } from "./training-store.js";
 import { describeVariation, moveToUci, parseUciMove, replayVariation } from "./variation.js";
 import {
   HUMAN_MOVE_SEARCH_DEPTH, candidateCpScores, candidateScores, forecastHumanMoves, humanContext, moveFeatureRows,
@@ -2020,8 +2020,10 @@ async function recordReviewedGame(runId, depth) {
     });
     await saveReview(trainingArea, { game, puzzles, removedIds });
     if (runId === state.analysisRunId) await refreshPracticeBadge();
-  } catch {
-    if (runId === state.analysisRunId) showTrainingNotice("Couldn't save practice puzzles from this game.");
+  } catch (error) {
+    console.warn("ChessBot: practice save failed", error);
+    if (runId !== state.analysisRunId) return;
+    showTrainingNotice(error instanceof TrainingTooLargeError ? error.message : "Couldn't save practice puzzles from this game.");
   }
 }
 

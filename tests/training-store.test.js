@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import {
-  MAX_GAMES, TRAINING_VERSION, TrainingVersionError, gameKeyFor, loadTraining, pruneGames, savePuzzle, saveResult,
+  MAX_GAMES, TRAINING_VERSION, TrainingTooLargeError, TrainingVersionError, gameKeyFor, loadTraining, pruneGames, savePuzzle, saveResult,
   saveReview, saveSettings, webStorageArea, UNREADABLE,
 } from "../training-store.js";
 import { OUTCOMES, applyResult } from "../deck.js";
@@ -782,4 +782,50 @@ test("a re-review keeps the schedule and write mark a Practice tab saved meanwhi
   assert.equal("training:game:g1" in area.data, false);
   assert.deepEqual(area.data[PROGRESS_KEY], progress);
   assert.deepEqual(area.data["practice:settings"], { dailyCap: 20 });
+});
+
+test("an oversized game is refused before any write and leaves saved practice unchanged", async () => {
+  const area = new MemoryArea();
+  for (let index = 1; index <= 5; index += 1) {
+    await saveReview(area, { game: gameRecord(`g${index}`, index), puzzles: [savedPuzzle(`g${index}:1`, `g${index}`)] });
+  }
+  const before = structuredClone(area.data);
+  const big = { gameKey: "big", reviewedAt: 6, pgn: `1. e4 {${"x".repeat(6_100_000)}} e5 *` };
+  await assert.rejects(saveReview(area, { game: big, puzzles: [savedPuzzle("big:1", "big")] }),
+    (error) => error instanceof TrainingTooLargeError && /too large to save for practice/.test(error.message));
+  assert.deepEqual(area.data, before);
+});
+
+test("the size check counts UTF-8 bytes, so a multibyte comment over the limit is refused too", async () => {
+  const area = new MemoryArea({ "training:game:old": gameRecord("old", 1) });
+  const before = structuredClone(area.data);
+  // 2.1 million three-byte characters: under the limit in string units, over it in bytes.
+  const big = { gameKey: "big", reviewedAt: 2, pgn: `1. e4 {${"€".repeat(2_100_000)}} e5 *` };
+  await assert.rejects(saveReview(area, { game: big, puzzles: [] }), TrainingTooLargeError);
+  assert.deepEqual(area.data, before);
+});
+
+test("when the retry after making room still fails, the pruned games and puzzles come back", async () => {
+  const bytes = (data) => Object.entries(data).reduce((sum, [key, value]) => sum + key.length + JSON.stringify(value).length, 0);
+  class QuotaArea extends MemoryArea {
+    constructor(initial, quota) {
+      super(initial);
+      this.quota = quota;
+    }
+
+    async set(entries) {
+      if (bytes({ ...this.data, ...entries }) > this.quota) throw new Error("QUOTA_BYTES quota exceeded");
+      await super.set(entries);
+    }
+  }
+  const initial = { "training:version": TRAINING_VERSION };
+  for (let index = 1; index <= 5; index += 1) {
+    initial[`training:game:old${index}`] = gameRecord(`old${index}`, index);
+    initial[`training:card:old${index}:1`] = savedPuzzle(`old${index}:1`, `old${index}`, index === 1);
+  }
+  // Far bigger than the room pruning frees, but well inside the practice byte budget.
+  const fresh = { gameKey: "fresh", reviewedAt: 100, pgn: `1. e4 {${"x".repeat(5000)}} *` };
+  const area = new QuotaArea(initial, bytes(initial) + 100);
+  await assert.rejects(saveReview(area, { game: fresh, puzzles: [] }), /quota/);
+  assert.deepEqual(area.data, initial);
 });

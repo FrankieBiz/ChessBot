@@ -29,6 +29,13 @@ export class TrainingVersionError extends Error {
   }
 }
 
+export class TrainingTooLargeError extends Error {
+  constructor() {
+    super("This game is too large to save for practice. Your saved practice is unchanged.");
+    this.name = "TrainingTooLargeError";
+  }
+}
+
 // True when the stored version is absent or a number this build understands.
 const isWritableVersion = (stored) => stored === undefined || stored === null
   || (typeof stored === "number" && Number.isFinite(stored) && stored <= TRAINING_VERSION);
@@ -71,6 +78,11 @@ async function assertWritable(area) {
   if (!isWritableVersion(stored)) throw new TrainingVersionError();
 }
 
+const utf8 = new TextEncoder();
+// Bytes as storage.local counts them: UTF-8 key plus UTF-8 JSON value.
+const storedBytes = (entries) => Object.entries(entries)
+  .reduce((sum, [key, value]) => sum + utf8.encode(key).length + utf8.encode(JSON.stringify(value)).length, 0);
+
 const isQuotaError = (error) => error?.name === "QuotaExceededError" || /quota/i.test(String(error?.message ?? error));
 
 /** Save one reviewed game and its puzzles, delete puzzles that no longer qualify, then prune old games. */
@@ -91,14 +103,26 @@ async function saveReviewLocked(area, { game, puzzles, removedIds = [] }) {
       ? { ...puzzle, schedule, ...(kept.practiceWrite ? { practiceWrite: kept.practiceWrite } : {}) }
       : puzzle;
   }
+  // A game that can't fit the budget by itself would make pruning evict every saved game and then itself.
+  if (storedBytes(entries) > MAX_TRAINING_BYTES) throw new TrainingTooLargeError();
   try {
     await area.set(entries);
   } catch (error) {
     if (!isQuotaError(error)) throw error;
-    // The quota is full: make room, then retry once (a second failure propagates).
+    // The quota is full: make room, then retry once. If the retry fails too, put back what was pruned.
+    const before = await area.get(null);
     const { games } = await loadTraining(area);
     await pruneGamesLocked(area, Math.max(1, Math.floor(games.size * 0.8)), Math.floor(MAX_ORPHAN_PUZZLES / 2));
-    await area.set(entries);
+    try {
+      await area.set(entries);
+    } catch (retryError) {
+      const after = await area.get(null);
+      const pruned = Object.fromEntries(Object.entries(before).filter(([key]) => !(key in after)));
+      if (Object.keys(pruned).length) {
+        await area.set(pruned).catch((restoreError) => console.warn("ChessBot: could not restore pruned practice data", restoreError));
+      }
+      throw retryError;
+    }
   }
   if (removedIds.length) await area.remove(removedIds.map(puzzleStorageKey));
   try {
