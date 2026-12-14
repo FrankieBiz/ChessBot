@@ -570,3 +570,25 @@ test('sentinel selection falls back outside the BMP private-use block when all B
   assert.equal(headers.White, 'A\uE000B');
   assert.equal(headers.Black, 'Al"ice');
 });
+
+test('column-one percent lines inside the final duplicate tag are still read and rejected', async () => {
+  const { readTags } = await import('../analysis.js');
+  const m1 = '[White "Alice"] [Black "Bob"]\n[White\n% ignored\n"Carol"]\n\n1. f3 e5 2. g4 Qh4# 0-1';
+  assert.deepEqual(readTags(m1).tags, [
+    { name: 'White', value: 'Alice' },
+    { name: 'Black', value: 'Bob' },
+    { name: 'White', value: 'Carol' },
+  ]);
+  assert.throws(() => parseReviewGame(m1), /two different White players \("Alice" and "Carol"\)/);
+
+  const variants = [
+    '[White "Alice"] [Black "Bob"]\n[\n% ignored\nWhite "Carol"]\n\n1. e4 *',
+    '[White "Alice"] [Black "Bob"]\n[White "Carol"\n% ignored\n]\n\n1. e4 *',
+    '[White "Alice"] [Black "Bob"]\n[White\r% first\r% second\r"Carol"]\n\n1. e4 *',
+    '[White "Alice"] [Black "Bob"]\n[Black\n% ignored\n"Carol"]\n\n1. e4 *',
+  ];
+  for (const pgn of variants) {
+    assert.equal(readTags(pgn).tags.length, 3, pgn);
+    assert.throws(() => parseReviewGame(pgn), /two different (White|Black) players/);
+  }
+});

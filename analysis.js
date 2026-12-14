@@ -105,8 +105,19 @@ export function readTags(pgn) {
   let severalGames = false;
   let i = 0;
   const isSpace = (c) => c === " " || c === "\t" || c === "\n" || c === "\r" || c === "\f" || c === "\v";
-  const skipSpace = (at) => {
-    while (at < text.length && isSpace(text[at])) at++;
+  // Match ^%[^\r\n]* in parseReviewGame: % in column 1 ignores the rest of the line anywhere between tokens, including inside a tag pair.
+  const isPercentLine = (at) => text[at] === "%" &&
+    (at === 0 || text[at - 1] === "\n" || text[at - 1] === "\r" || text[at - 1] === "\u2028" || text[at - 1] === "\u2029");
+  const skipToLineEnd = (at) => {
+    while (at < text.length && text[at] !== "\n" && text[at] !== "\r") at++;
+    return at;
+  };
+  const skipGap = (at) => {
+    while (at < text.length) {
+      if (isSpace(text[at])) at++;
+      else if (isPercentLine(at)) at = skipToLineEnd(at);
+      else break;
+    }
     return at;
   };
   // A quoted string from the opening quote: [end index, unescaped value]. An unterminated one runs to the end.
@@ -118,24 +129,24 @@ export function readTags(pgn) {
     return [at + 1, unescapeTag(text.slice(start, at))];
   };
   while (i < text.length) {
-    i = skipSpace(i);
+    i = skipGap(i);
     if (i >= text.length) break;
     const c = text[i];
     if (c === "{") {
       const close = text.indexOf("}", i + 1);
       i = close < 0 ? text.length : close + 1;
-    } else if (c === ";" || (c === "%" && (i === 0 || text[i - 1] === "\n" || text[i - 1] === "\r"))) {
-      while (i < text.length && text[i] !== "\n" && text[i] !== "\r") i++;
+    } else if (c === ";") {
+      i = skipToLineEnd(i);
     } else if (c === "[") {
       // A complete tag pair: [ Name "value" ]. Anything else is treated as movetext.
-      let at = skipSpace(i + 1);
+      let at = skipGap(i + 1);
       const nameStart = at;
       while (at < text.length && /[A-Za-z0-9_]/.test(text[at])) at++;
       const name = text.slice(nameStart, at);
-      at = skipSpace(at);
+      at = skipGap(at);
       if (name && text[at] === '"') {
         const [afterValue, value] = quoted(at);
-        const close = skipSpace(afterValue);
+        const close = skipGap(afterValue);
         if (text[close] === "]") {
           if (movetext) severalGames = true;
           tags.push({ name, value });
@@ -184,14 +195,12 @@ export function effectiveGameResult(headers = {}, positions = []) {
 export function parseReviewGame(pgn, archiveTimeControl) {
   const { tags, severalGames } = readTags(pgn);
   if (severalGames) throw new Error("This PGN has several games. Paste one game at a time.");
+  const conflictError = (side, first, second) => new Error(
+    `This PGN names two different ${side} players ("${first}" and "${second}"). Keep one ${side} tag and try again.`);
   // chess.js keeps the last of two player tags while other readers take the first, so the two would disagree on sides.
   for (const side of ["White", "Black"]) {
     const names = new Set(tags.filter((tag) => tag.name === side).map((tag) => tag.value.trim()));
-    if (names.size > 1) {
-      const [first, second] = names;
-      throw new Error(`This PGN names two different ${side} players ("${first}" and "${second}"). ` +
-        `Keep one ${side} tag and try again.`);
-    }
+    if (names.size > 1) throw conflictError(side, ...names);
   }
   const tagQuote = absentSentinel(pgn);
   const parser = new Chess();
@@ -208,6 +217,13 @@ export function parseReviewGame(pgn, archiveTimeControl) {
     (block) => block.startsWith("{") ? block.replace(/\}\s*\{/g, " ") : block);
   parser.loadPgn(combined);
   const headers = Object.fromEntries(Object.entries(parser.getHeaders()).map(([key, value]) => [key, readTagValue(value, tagQuote)]));
+  for (const side of ["White", "Black"]) {
+    const seen = tags.find((tag) => tag.name === side)?.value.trim();
+    const parsed = headers[side]?.trim();
+    if ((seen === undefined && parsed && parsed !== "?") || (seen !== undefined && parsed !== seen)) {
+      throw conflictError(side, seen ?? "?", parsed);
+    }
+  }
   const history = parser.history({ verbose: true });
   if (!history.length) throw new Error("No legal chess moves found in this PGN.");
   if (history.length > MAX_REVIEW_PLIES) {
