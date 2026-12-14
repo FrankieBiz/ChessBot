@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { classifyMove, computeGameAccuracy, computeProGameAccuracy, formatEval, gameMoveScore, parseUciInfoLine, StockfishEngine } from '../engine.js';
+import { IncompleteStockfishSearch, classifyMove, computeGameAccuracy, computeProGameAccuracy, formatEval, gameMoveScore, parseUciInfoLine, StockfishEngine } from '../engine.js';
 import { CHESSCOM_ACCURACY_FIXTURES } from './fixtures/chesscom-accuracy.js';
 
 const move = {
@@ -248,6 +248,59 @@ test('an engine whose worker never finishes loading fails within 20 s with a rea
     await new Promise((resolve) => setImmediate(resolve));
     assert.ok(outcome instanceof Error, 'init still pending after 20 s');
     assert.match(outcome.message, /^Stockfish could not be loaded\. Reload the page/);
+  } finally {
+    engine.terminate();
+    globalThis.Worker = originalWorker;
+  }
+});
+
+test('a search whose lines start with an illegal move is incomplete, so no grade is issued from it', async () => {
+  const originalWorker = globalThis.Worker;
+  class LyingWorker {
+    postMessage(command) {
+      const emit = (data) => this.onmessage?.({ data });
+      if (command === 'uci') queueMicrotask(() => emit('uciok'));
+      if (command === 'isready') queueMicrotask(() => emit('readyok'));
+      if (command.startsWith('go ')) queueMicrotask(() => {
+        emit('info depth 14 multipv 1 score cp 900 pv e2e5');
+        emit('info depth 14 multipv 2 score cp 0 pv e2e4');
+        emit('bestmove e2e5');
+      });
+    }
+    terminate() {}
+  }
+  globalThis.Worker = LyingWorker;
+  const engine = new StockfishEngine('stockfish.js');
+  try {
+    const fen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    await assert.rejects(engine.analyzePosition(fen, 14), IncompleteStockfishSearch);
+  } finally {
+    engine.terminate();
+    globalThis.Worker = originalWorker;
+  }
+});
+
+test('a line outside the requested searchmoves is incomplete too', async () => {
+  const originalWorker = globalThis.Worker;
+  class StrayWorker {
+    postMessage(command) {
+      const emit = (data) => this.onmessage?.({ data });
+      if (command === 'uci') queueMicrotask(() => emit('uciok'));
+      if (command === 'isready') queueMicrotask(() => emit('readyok'));
+      if (command.startsWith('go ')) queueMicrotask(() => {
+        emit('info depth 14 multipv 1 score cp 40 pv d2d4');
+        emit('bestmove d2d4');
+      });
+    }
+    terminate() {}
+  }
+  globalThis.Worker = StrayWorker;
+  const engine = new StockfishEngine('stockfish.js');
+  try {
+    const fen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    await assert.rejects(engine.analyzePosition(fen, 14, { multiPv: 1, searchMoves: ['e2e4'] }), IncompleteStockfishSearch);
+    const ok = await engine.analyzePosition(fen, 14, { multiPv: 1, searchMoves: ['d2d4'] });
+    assert.equal(ok.bestMove, 'd2d4');
   } finally {
     engine.terminate();
     globalThis.Worker = originalWorker;

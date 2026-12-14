@@ -1,5 +1,7 @@
 // Move scoring and the Stockfish UCI worker transport.
 
+import { Chess } from "./vendor/chess.js/chess.js";
+
 export const CLASSIFICATIONS = {
   brilliant:  { key: "brilliant",  label: "Brilliant",  symbol: "!!", color: "#26c6da" },
   great:      { key: "great",      label: "Great",      symbol: "!",  color: "#5c8bb0" },
@@ -419,11 +421,19 @@ export class StockfishEngine {
       throw new RangeError(`Stockfish node budget must be an integer from 1 to ${MAX_SEARCH_NODES}`);
     }
     const turn = fen.split(" ")[1];
+    // Every line must start with a move that is legal here and inside searchmoves; anything else is not graded.
+    const allowed = new Set(new Chess(fen).moves({ verbose: true }).map((m) => `${m.from}${m.to}${m.promotion ?? ""}`));
+    if (searchMoves.length) for (const uci of [...allowed]) if (!searchMoves.includes(uci)) allowed.delete(uci);
     const exactLeaders = new Map();
     let iteration = [];
     let complete;
     const response = this.waitForOutput(45000, "Stockfish search timed out", (finish, fail) => (line) => {
       const parsed = parseUciInfoLine(line, turn);
+      if (parsed && !allowed.has(parsed.pv[0])) {
+        // A batch with a move that can't be played here is never complete.
+        iteration = [];
+        return;
+      }
       if (parsed) {
         // A stopped search can emit a new batch with some ranks from the previous depth.
         if (parsed.multipv === 1) {
