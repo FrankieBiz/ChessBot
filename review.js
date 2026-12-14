@@ -2226,8 +2226,8 @@ async function runFullAnalysis() {
     } else {
       goToPly(state.currentPly, false);
     }
-    recordReviewedGame(runId, depth);
-    recordReviewIndex(runId, depth);
+    // One after the other: the practice save may prune to make room, and the index write must not take that room.
+    recordReviewedGame(runId, depth).then(() => recordReviewIndex(runId, depth));
   } catch (err) {
     if (runId !== state.analysisRunId) return;
     pool?.abort();

@@ -105,10 +105,25 @@ async function saveReviewLocked(area, { game, puzzles, removedIds = [] }) {
   }
   // A game that can't fit the budget by itself would make pruning evict every saved game and then itself.
   if (storedBytes(entries) > MAX_TRAINING_BYTES) throw new TrainingTooLargeError();
+  // What these keys held before, so a failed save can put them back: Web Storage writes key by key, so a quota
+  // error can land after the game record was already replaced.
+  const previous = await area.get(Object.keys(entries));
+  const undoEntries = async () => {
+    const created = Object.keys(entries).filter((key) => !(key in previous));
+    try {
+      if (created.length) await area.remove(created);
+      if (Object.keys(previous).length) await area.set(previous);
+    } catch (undoError) {
+      console.warn("ChessBot: could not undo a failed practice save", undoError);
+    }
+  };
   try {
     await area.set(entries);
   } catch (error) {
-    if (!isQuotaError(error)) throw error;
+    if (!isQuotaError(error)) {
+      await undoEntries();
+      throw error;
+    }
     // The quota is full: make room, then retry once. If the retry fails too, put back what was pruned.
     const before = await area.get(null);
     const { games } = await loadTraining(area);
@@ -121,6 +136,7 @@ async function saveReviewLocked(area, { game, puzzles, removedIds = [] }) {
       if (Object.keys(pruned).length) {
         await area.set(pruned).catch((restoreError) => console.warn("ChessBot: could not restore pruned practice data", restoreError));
       }
+      await undoEntries();
       throw retryError;
     }
   }
@@ -291,7 +307,8 @@ async function pruneGamesLocked(area, limit = MAX_GAMES, orphanLimit = MAX_ORPHA
   const excess = Math.max(0, unmastered.length - orphanLimit);
   for (const puzzle of unmastered.slice(0, excess)) keys.push(puzzleStorageKey(puzzle.id));
   // Byte budget over what remains.
-  const size = (key, value) => key.length + JSON.stringify(value).length;
+  // UTF-8 bytes, as storage counts them, so a multibyte game can't slip past the byte limit.
+  const size = (key, value) => storedBytes({ [key]: value });
   const orphans = unmastered.slice(excess);
   const keptGames = sorted.filter((game) => keptKeys.has(game.gameKey));
   const keptPuzzles = [...puzzles.values()].filter((puzzle) => keptKeys.has(puzzle.gameKey));

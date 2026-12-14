@@ -829,3 +829,35 @@ test("when the retry after making room still fails, the pruned games and puzzles
   await assert.rejects(saveReview(area, { game: fresh, puzzles: [] }), /quota/);
   assert.deepEqual(area.data, initial);
 });
+
+test("pruning counts UTF-8 bytes, as storage does, so multibyte games are pruned to the limit", async () => {
+  const euros = (gameKey, reviewedAt) => ({ gameKey, reviewedAt, pgn: `1. e4 {${"€".repeat(2500)}} *` });
+  const area = new MemoryArea({ "training:game:g1": euros("g1", 1), "training:game:g2": euros("g2", 2) });
+  // About 5,100 UTF-16 units but about 15,100 UTF-8 bytes in total.
+  const dropped = await pruneGames(area, 300, 500, 10_000);
+  assert.deepEqual(dropped, ["g1"]);
+  assert.deepEqual(Object.keys(area.data), ["training:game:g2"]);
+});
+
+test("a re-review whose save fails partway leaves the saved game and its puzzles as they were", async () => {
+  // Web Storage writes key by key, so a quota error can land after the game record was already replaced.
+  const values = new Map([
+    ["training:version", "1"],
+    ["training:game:g1", JSON.stringify(gameRecord("g1", 1))],
+    ["training:card:g1:1", JSON.stringify(savedPuzzle("g1:1", "g1"))],
+  ]);
+  const storage = {
+    get length() { return values.size; },
+    key: (index) => [...values.keys()][index] ?? null,
+    getItem: (key) => values.get(key) ?? null,
+    setItem(key, value) {
+      if (key === "training:card:g1:2") throw Object.assign(new Error("quota"), { name: "QuotaExceededError" });
+      values.set(key, value);
+    },
+    removeItem: (key) => values.delete(key),
+  };
+  const before = new Map(values);
+  const review = { game: { ...gameRecord("g1", 2), depth: 20 }, puzzles: [savedPuzzle("g1:1", "g1"), savedPuzzle("g1:2", "g1")] };
+  await assert.rejects(saveReview(webStorageArea(storage), review), /quota/);
+  assert.deepEqual(new Map([...values].sort()), new Map([...before].sort()));
+});
