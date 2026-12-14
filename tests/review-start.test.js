@@ -149,3 +149,22 @@ test("recordedRating ignores non-primitive rating values such as { toString: 0 }
   assert.deepEqual(recordedRating({ toString: 0 }, { toString: 0 }), { rating: null, ratingSource: "" });
   assert.deepEqual(recordedRating(1600, "1520"), { rating: 1600, ratingSource: "Chess.com game record" });
 });
+
+// Final review N7: awaiting rememberRecentGame delayed starting analysis when storage was slow.
+test("a slow recentGames write does not delay returning loaded from openActiveGame", async () => {
+  let releaseWrite;
+  const base = new MemoryArea({ activeGame: game("99") });
+  const area = {
+    get: (keys) => base.get(keys),
+    remove: (keys) => base.remove(keys),
+    set: (entries) => new Promise((resolve) => { releaseWrite = () => base.set(entries).then(resolve); }),
+  };
+  const result = await Promise.race([
+    openActiveGame({ area, load: () => ({ ok: true }) }),
+    new Promise((_, reject) => setTimeout(() => reject(new Error("openActiveGame waited for recentGames write")), 50)),
+  ]);
+  assert.deepEqual(result, { status: "loaded" });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.ok(releaseWrite);
+  await releaseWrite();
+});

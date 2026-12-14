@@ -49,7 +49,7 @@ export async function openActiveGame({ area, load }) {
   if (!payload?.pgn) return { status: "none" };
   const res = safeLoad(load, payload);
   if (res.ok) {
-    await rememberRecentGame(area, payload);
+    void rememberRecentGame(area, payload);
     return { status: "loaded" };
   }
   await Promise.resolve(area.remove("activeGame")).catch(() => {});
