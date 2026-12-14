@@ -230,3 +230,26 @@ test('a slow search that keeps reporting finishes, and a silent one times out', 
     globalThis.Worker = originalWorker;
   }
 });
+
+test('an engine whose worker never finishes loading fails within 20 s with a readable message', async (t) => {
+  const originalWorker = globalThis.Worker;
+  // Like a Stockfish worker whose WASM read failed: it never answers "uci" and never fires onerror.
+  class DeadWorker {
+    postMessage() {}
+    terminate() {}
+  }
+  globalThis.Worker = DeadWorker;
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const engine = new StockfishEngine('stockfish.js');
+  try {
+    let outcome = null;
+    engine.init().then(() => { outcome = 'ready'; }, (error) => { outcome = error; });
+    t.mock.timers.tick(20_000);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.ok(outcome instanceof Error, 'init still pending after 20 s');
+    assert.match(outcome.message, /^Stockfish could not be loaded\. Reload the page/);
+  } finally {
+    engine.terminate();
+    globalThis.Worker = originalWorker;
+  }
+});

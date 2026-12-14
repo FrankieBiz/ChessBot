@@ -308,6 +308,8 @@ export function summarizeLines(lines, turn) {
 }
 
 const MAX_SEARCH_NODES = 4_000_000;
+const INIT_TIMEOUT_MS = 20000;
+const STOCKFISH_LOAD_FAILED = "Stockfish could not be loaded. Reload the page and try again.";
 
 export class IncompleteStockfishSearch extends Error {}
 
@@ -340,7 +342,9 @@ export class StockfishEngine {
       if (this.worker === worker) this.terminate(new Error(`Stockfish worker error: ${message || "unknown error"}`));
     };
 
-    this.initPromise = this.waitForOutput(60000, "Stockfish initialization timed out", (finish) => (line) => {
+    // A healthy engine answers in a second or two. A failed WASM read is a rejection inside the worker that never
+    // reaches onerror, so this wait is the only way to notice it: keep it short and say what to do.
+    this.initPromise = this.waitForOutput(INIT_TIMEOUT_MS, STOCKFISH_LOAD_FAILED, (finish) => (line) => {
       if (line === "uciok") {
         worker.postMessage("setoption name Hash value 32");
         worker.postMessage("setoption name UCI_ShowWDL value true");

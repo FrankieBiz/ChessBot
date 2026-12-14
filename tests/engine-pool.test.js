@@ -127,3 +127,19 @@ test("a priority task goes ahead of waiting review tasks, behind earlier priorit
   await Promise.all([first, ...queued]);
   assert.deepEqual(order, ["player 1", "player 2", "review 1", "review 2"]);
 });
+
+test("a primary engine that cannot start hands its task to the extra engines, and every task finishes", async () => {
+  let made = 0;
+  const primary = fakeEngine("primary", { failsToStart: true });
+  const pool = new EnginePool(() => fakeEngine(`extra-${++made}`), 4, primary);
+  const ran = [];
+  const results = await Promise.allSettled(Array.from({ length: 8 }, (_, index) => pool.run(async (engine) => {
+    ran.push(engine.name);
+    await tick();
+    return index;
+  })));
+  assert.deepEqual(results.map((result) => result.status), Array(8).fill("fulfilled"));
+  assert.ok(!ran.includes("primary"));
+  pool.abort();
+  assert.equal(primary.aborted, true);
+});

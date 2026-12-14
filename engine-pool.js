@@ -62,10 +62,11 @@ export class EnginePool {
           job.reject(error);
         }),
         (error) => {
-          // An extra engine that cannot start (for example, out of memory) leaves the pool; its task moves on.
-          if (!this.closed && engine !== this.primary && this.engines.length > 1) {
+          // An engine that cannot start (out of memory, or a failed WASM read) leaves the pool and its task moves
+          // on, while another engine remains. The primary one is the caller's, so it is left out but not terminated.
+          if (!this.closed && this.engines.length > 1) {
             this.engines = this.engines.filter((other) => other !== engine);
-            engine.terminate?.();
+            if (engine !== this.primary) engine.terminate?.();
             this.queue.unshift(job);
             this.pump();
             return;
@@ -97,10 +98,8 @@ export class EnginePool {
     if (this.closed) return;
     this.closed = true;
     for (const job of this.queue.splice(0)) job.reject(new Error("Analysis cancelled"));
-    for (const engine of this.engines) {
-      if (engine !== this.primary) engine.terminate?.();
-      else if (includePrimary) engine.abort?.();
-    }
+    for (const engine of this.engines) if (engine !== this.primary) engine.terminate?.();
+    if (includePrimary) this.primary.abort?.();
     this.idle = [];
   }
 }
