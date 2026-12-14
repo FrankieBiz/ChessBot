@@ -265,3 +265,47 @@ test("games the player is not in are dropped before the limit, so the player's g
   const result = await client.recentGames("alice", { limit: 1 });
   assert.deepEqual(result.games.map((row) => row.id), ["9001"]);
 });
+
+test("an archive list without its archives field is an unreadable answer, not an empty list, and is not cached", async () => {
+  let broken = true;
+  const valid = game({ id: 7001, end: DEC_1 + DAY });
+  const { fetch, calls } = fakeApi({
+    [`${API_ROOT}alice/games/archives`]: () => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => (broken ? {} : { archives: [month("alice", 2026, 12)] }) }),
+    [month("alice", 2026, 12)]: { games: [valid] },
+  });
+  const client = createChessComClient({ fetch, sleep: async () => {}, now: () => Date.UTC(2026, 11, 10) });
+  await assert.rejects(client.recentGames("alice"), (error) => error instanceof ChessComError && /couldn't read/.test(error.message));
+  broken = false;
+  const retry = await client.recentGames("alice");
+  assert.deepEqual(retry.games.map((row) => row.id), ["7001"]);
+  assert.equal(calls.filter((url) => url.endsWith("/games/archives")).length, 2);
+});
+
+test("a past month whose games field is not a list is unreadable and is fetched again on retry", async () => {
+  let broken = true;
+  const valid = game({ id: 7002, end: Date.UTC(2026, 10, 5) / 1000 });
+  const nov = month("alice", 2026, 11);
+  const { fetch, calls } = fakeApi({
+    [`${API_ROOT}alice/games/archives`]: { archives: [nov] },
+    [nov]: () => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => (broken ? { games: {} } : { games: [valid] }) }),
+  });
+  const client = createChessComClient({ fetch, sleep: async () => {}, now: () => Date.UTC(2026, 11, 10) });
+  await assert.rejects(client.recentGames("alice"), ChessComError);
+  broken = false;
+  assert.deepEqual((await client.recentGames("alice")).games.map((row) => row.id), ["7002"]);
+  assert.equal(calls.filter((url) => url === nov).length, 2);
+});
+
+test("a row with a non-text time class keeps the list working and keeps the other rows", async () => {
+  const odd = { ...game({ id: 7003, end: DEC_1 + 2 * DAY }), time_class: 12, time_control: { x: 1 } };
+  const valid = game({ id: 7004, end: DEC_1 + DAY });
+  const { fetch } = fakeApi({
+    [`${API_ROOT}alice/games/archives`]: { archives: [month("alice", 2026, 12)] },
+    [month("alice", 2026, 12)]: { games: [odd, valid] },
+  });
+  const client = createChessComClient({ fetch, sleep: async () => {}, now: () => Date.UTC(2026, 11, 10) });
+  const result = await client.recentGames("alice");
+  assert.deepEqual(result.games.map((row) => row.id), ["7003", "7004"]);
+  assert.equal(result.games[0].timeClass, "");
+  assert.equal(result.games[0].timeText, "");
+});

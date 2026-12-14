@@ -129,6 +129,8 @@ export const TIME_CLASSES = Object.keys(CLASS_LABEL);
 
 /** "3+2 Blitz", "10 min Rapid", "30 sec Bullet", "Daily · 3 days". */
 export function formatTimeControl(timeControl, timeClass) {
+  if (typeof timeClass !== "string") timeClass = "";
+  if (typeof timeControl !== "string" && typeof timeControl !== "number") timeControl = "";
   const label = CLASS_LABEL[timeClass] ?? (timeClass ? timeClass[0].toUpperCase() + timeClass.slice(1) : "");
   const text = String(timeControl ?? "");
   const daily = /^1\/(\d+)$/.exec(text);
@@ -215,8 +217,8 @@ export function gameRow(game, username) {
     id: gameIdFromUrl(game.url) ?? game.uuid,
     url: game.url ?? "",
     endTime: game.end_time,
-    timeClass: game.time_class ?? "",
-    timeControl: game.time_control ?? "",
+    timeClass: typeof game.time_class === "string" ? game.time_class : "",
+    timeControl: typeof game.time_control === "string" ? game.time_control : "",
     timeText: formatTimeControl(game.time_control, game.time_class),
     rated: Boolean(game.rated),
     color,
@@ -229,8 +231,8 @@ export function gameRow(game, username) {
       gameId: gameIdFromUrl(game.url) ?? game.uuid,
       url: game.url ?? "",
       pgn: game.pgn,
-      timeClass: game.time_class ?? "",
-      timeControl: game.time_control ?? "",
+      timeClass: typeof game.time_class === "string" ? game.time_class : "",
+      timeControl: typeof game.time_control === "string" ? game.time_control : "",
       rated: Boolean(game.rated),
       endTime: game.end_time,
       accuracies: game.accuracies ?? null,
@@ -297,7 +299,8 @@ export function createChessComClient({
     return Number(match[1]) * 12 + Number(match[2]) < today.getUTCFullYear() * 12 + today.getUTCMonth() + 1;
   };
 
-  async function getJson(url) {
+  /** `isValid(data)` checks an OK answer's shape before it is cached; a wrong shape is an unreadable answer. */
+  async function getJson(url, isValid = () => true) {
     const hit = cache.get(url);
     if (hit && (hit.permanent || now() - hit.at < FRESH_MS)) return hit.value;
     for (let attempt = 0; ; attempt++) {
@@ -331,6 +334,10 @@ export function createChessComClient({
         if (signal.aborted) throw new ChessComError("network", "Chess.com took too long to answer.");
         throw new ChessComError("http", "Chess.com sent a response ChessBot couldn't read.");
       }
+      if (!isValid(data)) {
+        console.warn("ChessBot: Chess.com answer has an unexpected shape", url, data);
+        throw new ChessComError("http", "Chess.com sent a response ChessBot couldn't read.");
+      }
       const value = { status: response.status, data };
       cache.set(url, { value, at: now(), permanent: isPastMonth(url) });
       return value;
@@ -341,7 +348,7 @@ export function createChessComClient({
   async function profile(username) {
     const user = normalizeUsername(username);
     if (!user) return null;
-    const { data } = await getJson(`${API_ROOT}${encodeURIComponent(user)}`);
+    const { data } = await getJson(`${API_ROOT}${encodeURIComponent(user)}`, (body) => Boolean(body) && typeof body === "object");
     if (!data) return null;
     return { username: data.username ?? user, avatar: avatarUrl(data.avatar), name: typeof data.name === "string" ? data.name : "" };
   }
@@ -353,7 +360,7 @@ export function createChessComClient({
   async function recentGames(username, { limit = RECENT_LIMIT, maxMonths = MAX_MONTHS, isCancelled = () => false } = {}) {
     const user = normalizeUsername(username);
     if (!user) return { status: "unavailable", games: [] };
-    const archives = await getJson(`${API_ROOT}${encodeURIComponent(user)}/games/archives`);
+    const archives = await getJson(`${API_ROOT}${encodeURIComponent(user)}/games/archives`, (body) => Array.isArray(body?.archives));
     if (!archives.data) return { status: "unavailable", games: [] };
     const months = [...new Set((Array.isArray(archives.data.archives) ? archives.data.archives : [])
       .map((entry) => canonicalMonthUrl(entry, user))
@@ -368,7 +375,7 @@ export function createChessComClient({
     let read = 0;
     for (const url of months) {
       if (isCancelled()) return { status: "cancelled", games: [] };
-      const { data } = await getJson(url);
+      const { data } = await getJson(url, (body) => Array.isArray(body?.games));
       read++;
       // One push per row: spreading a large month into a single call overflows the argument stack.
       // Only the player's own games count toward the limit; a month can list games they did not play.
