@@ -382,6 +382,9 @@ test('a 538-ply game, the longest recorded serious game, still parses', async ()
 test('a decisive or drawn Result that contradicts a checkmate on the board is refused', () => {
   assert.throws(() => parseReviewGame('1. f3 e5 2. g4 Qh4# 1-0'), /says 1-0, but the game ends in checkmate.*0-1/);
   assert.throws(() => parseReviewGame('1. f3 e5 2. g4 Qh4# 1/2-1/2'), /says 1\/2-1\/2, but the game ends in checkmate.*0-1/);
+  // Final review N1: a movetext marker used to overwrite an explicit contradictory Result tag in chess.js.
+  assert.throws(() => parseReviewGame('[Result "1-0"]\n\n1. f3 e5 2. g4 Qh4# 0-1'), /says 1-0, but the game ends in checkmate.*0-1/);
+  assert.throws(() => parseReviewGame('[Result "1-0"]\n\n1. f3 e5 2. g4 Qh4# *'), /says 1-0, but the game ends in checkmate.*0-1/);
 });
 
 test('a checkmate with the matching result, and resignations and timeouts on open boards, still parse', () => {

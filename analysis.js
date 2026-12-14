@@ -176,12 +176,15 @@ export function parseReviewGame(pgn, archiveTimeControl) {
     throw new Error(`This game is too long to review (${Math.ceil(history.length / 2)} moves). ` +
       `ChessBot reviews games of up to ${MAX_REVIEW_PLIES / 2} moves.`);
   }
-  // Checkmate decides the game, so a Result tag that disagrees would credit the wrong side everywhere it is read.
-  if (parser.isCheckmate() && ["1-0", "0-1", "1/2-1/2"].includes(headers.Result)) {
+  // Checkmate decides the game, so a Result tag or movetext marker that disagrees would credit the wrong side.
+  const explicitResults = tags.filter((tag) => tag.name === "Result").map((tag) => tag.value.trim());
+  if (parser.isCheckmate()) {
     const actual = parser.turn() === "w" ? "0-1" : "1-0";
-    if (headers.Result !== actual) {
-      throw new Error(`This PGN says ${headers.Result}, but the game ends in checkmate, so the result is ${actual}. ` +
-        "Fix the Result and try again.");
+    for (const candidate of [...explicitResults, headers.Result]) {
+      if (["1-0", "0-1", "1/2-1/2"].includes(candidate) && candidate !== actual) {
+        throw new Error(`This PGN says ${candidate}, but the game ends in checkmate, so the result is ${actual}. ` +
+          "Fix the Result and try again.");
+      }
     }
   }
 
@@ -230,8 +233,9 @@ export function parseReviewGame(pgn, archiveTimeControl) {
         ? `This PGN continues after the game ended in a draw by insufficient material after ${ended}.`
         : `This PGN continues after the game was drawn by ${automaticDraw} after ${ended}.`);
     }
-    if (automaticDraw && (headers.Result === "1-0" || headers.Result === "0-1")) {
-      throw new Error(`This PGN says ${headers.Result}, but the game ended in a draw by ${automaticDraw}. ` +
+    const badDrawResult = [...explicitResults, headers.Result].find((r) => r === "1-0" || r === "0-1");
+    if (automaticDraw && badDrawResult) {
+      throw new Error(`This PGN says ${badDrawResult}, but the game ended in a draw by ${automaticDraw}. ` +
         "Fix the Result and try again.");
     }
     if (move && timeControl) clocks[move.color] = parseClockSeconds(comments.get(fen));
