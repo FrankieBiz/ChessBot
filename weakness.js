@@ -51,11 +51,16 @@ export function isLowClock(seconds, baseSeconds) {
   return seconds < Math.max(LOW_CLOCK_FLOOR, LOW_CLOCK_SHARE * baseSeconds);
 }
 
-/** The user's score from a PGN result tag: 1, 0.5, or 0, or null when unknown. */
-export function userResult(resultTag, color) {
+/** The user's score from a PGN result tag (or forced terminal outcome when unspecified): 1, 0.5, 0, or null. */
+export function userResult(resultTag, color, terminal = null) {
   if (resultTag === "1/2-1/2") return 0.5;
   if (resultTag === "1-0") return color === "w" ? 1 : 0;
   if (resultTag === "0-1") return color === "b" ? 1 : 0;
+  if (terminal) {
+    if (!terminal.checkmate) return 0.5;
+    if (terminal.winWhite === 100) return color === "w" ? 1 : 0;
+    if (terminal.winWhite === 0) return color === "b" ? 1 : 0;
+  }
   return null;
 }
 

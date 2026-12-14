@@ -163,6 +163,16 @@ export function displayTagText(value, fallback = "") {
   return text;
 }
 
+/** Effective PGN result (`"1-0"`, `"0-1"`, `"1/2-1/2"`, or `"*"`): an unspecified marker uses a forced outcome. */
+export function effectiveGameResult(headers = {}, positions = []) {
+  const declared = headers.Result?.trim();
+  if (declared === "1-0" || declared === "0-1" || declared === "1/2-1/2") return declared;
+  const terminal = positions.at(-1)?.terminal;
+  if (!terminal) return declared || "*";
+  if (terminal.checkmate) return terminal.winWhite === 100 ? "1-0" : "0-1";
+  return "1/2-1/2";
+}
+
 export function parseReviewGame(pgn, archiveTimeControl) {
   const { tags, severalGames } = readTags(pgn);
   if (severalGames) throw new Error("This PGN has several games. Paste one game at a time.");
@@ -224,6 +234,7 @@ export function parseReviewGame(pgn, archiveTimeControl) {
   const positions = [];
   // How often each position (placement, side to move, castling, en passant) has occurred.
   const repeats = new Map();
+  const badDrawResult = [...explicitResults, headers.Result].find((r) => r === "1-0" || r === "0-1");
   for (let ply = 0; ply <= history.length; ply++) {
     let move = null;
     if (ply > 0) {
@@ -235,7 +246,7 @@ export function parseReviewGame(pgn, archiveTimeControl) {
       played.push(uci);
     }
     const fen = game.fen();
-    // Automatic draws end the game at once, like checkmate and stalemate (which leave no legal move anyway):
+    // Automatic draws end the game at once, like checkmate: stalemate (no legal move anyway),
     // insufficient material, the fifth occurrence of a position, and 75 moves by each side without a pawn move
     // or capture. A claimable draw (threefold, 50 moves) can be played on.
     const [placement, side, castling, enPassant, halfMoves] = fen.split(" ");
@@ -243,9 +254,10 @@ export function parseReviewGame(pgn, archiveTimeControl) {
     repeats.set(`${placement} ${side} ${castling} ${enPassant}`, seen);
     // Checkmate takes precedence: a mate on the 150th half-move still wins.
     const automaticDraw = game.isCheckmate() ? null
-      : game.isInsufficientMaterial() ? "insufficient material"
-        : seen >= 5 ? "fivefold repetition"
-          : Number(halfMoves) >= 150 ? "the 75-move rule" : null;
+      : game.isStalemate() ? "stalemate"
+        : game.isInsufficientMaterial() ? "insufficient material"
+          : seen >= 5 ? "fivefold repetition"
+            : Number(halfMoves) >= 150 ? "the 75-move rule" : null;
     if (automaticDraw && ply < history.length) {
       if (!move) throw new Error(`This PGN starts from a position that is already drawn by ${automaticDraw}.`);
       const ended = `${move.number}${move.color === "w" ? "." : "..."} ${move.san}`;
@@ -253,7 +265,6 @@ export function parseReviewGame(pgn, archiveTimeControl) {
         ? `This PGN continues after the game ended in a draw by insufficient material after ${ended}.`
         : `This PGN continues after the game was drawn by ${automaticDraw} after ${ended}.`);
     }
-    const badDrawResult = [...explicitResults, headers.Result].find((r) => r === "1-0" || r === "0-1");
     if (automaticDraw && badDrawResult) {
       throw new Error(`This PGN says ${badDrawResult}, but the game ended in a draw by ${automaticDraw}. ` +
         "Fix the Result and try again.");

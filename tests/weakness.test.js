@@ -66,6 +66,18 @@ test("results are scored from the user's side", () => {
   assert.equal(userResult(undefined, "b"), null);
 });
 
+test("unspecified markers score as forced draws or mates when terminal evaluation is forced", () => {
+  const stalemate = parseReviewGame('[SetUp "1"]\n[FEN "k7/8/1QK5/8/8/8/8/8 w - - 0 1"]\n\n1. Qc7 *');
+  assert.equal(userResult(stalemate.headers.Result, "w", stalemate.positions.at(-1).terminal), 0.5);
+  const rook75 = parseReviewGame('[SetUp "1"]\n[FEN "4k3/8/8/8/8/8/8/R3K3 w - - 148 80"]\n\n80. Ra2 Kd7 *');
+  assert.equal(userResult(rook75.headers.Result, "w", rook75.positions.at(-1).terminal), 0.5);
+  const mate = parseReviewGame("1. f3 e5 2. g4 Qh4# *");
+  assert.equal(userResult(mate.headers.Result, "w", mate.positions.at(-1).terminal), 0);
+  assert.equal(userResult(mate.headers.Result, "b", mate.positions.at(-1).terminal), 1);
+  const open = parseReviewGame("1. e4 e5 *");
+  assert.equal(userResult(open.headers.Result, "w", open.positions.at(-1).terminal), null);
+});
+
 test("a game's date comes from the Chess.com end time, then PGN headers, then the review date", () => {
   const endTime = Math.floor(new Date(2026, 10, 20, 12, 0).getTime() / 1000);
   assert.equal(gameDate({ endTime, headers: { Date: "2001.01.01" } }, "2026-11-24"), "2026-11-20");

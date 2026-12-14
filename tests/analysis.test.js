@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { analyzeDecision, compareRootMoves, deepCheckDecision, parseReviewGame, scoreDecision } from '../analysis.js';
+import { analyzeDecision, compareRootMoves, deepCheckDecision, effectiveGameResult, parseReviewGame, scoreDecision } from '../analysis.js';
 import { StockfishEngine, cpToWinProbability, summarizeLines, winLossToAccuracy } from '../engine.js';
 
 // Grades now use the same Lichess win-probability curve as accuracy, so derive winWhite from cp.
@@ -539,4 +539,26 @@ test('tag reading shares escape and comment line-ending rules with the parser', 
   const afterCr = '[White "Alice"]\r% ignored\r[White "Carol"]\n\n1. e4 *';
   assert.deepEqual(readTags(afterCr).tags.map((tag) => tag.value), ['Alice', 'Carol']);
   assert.throws(() => parseReviewGame(afterCr), /two different White players/);
+});
+
+test('stalemate rejects decisive results and forced outcomes derive an effective result when unspecified', () => {
+  const stalemateSetup = '[SetUp "1"]\n[FEN "k7/8/1QK5/8/8/8/8/8 w - - 0 1"]\n\n';
+  assert.throws(() => parseReviewGame(`${stalemateSetup}1. Qc7 1-0`), /says 1-0, but the game ended in a draw by stalemate/);
+  assert.throws(() => parseReviewGame(`[Result "0-1"]\n${stalemateSetup}1. Qc7 *`), /says 0-1, but the game ended in a draw by stalemate/);
+
+  const stalemate = parseReviewGame(`${stalemateSetup}1. Qc7 *`);
+  assert.equal(stalemate.headers.Result, '*');
+  assert.equal(stalemate.positions.at(-1).terminal.winWhite, 50);
+  assert.equal(effectiveGameResult(stalemate.headers, stalemate.positions), '1/2-1/2');
+
+  const rook75 = parseReviewGame('[SetUp "1"]\n[FEN "4k3/8/8/8/8/8/8/R3K3 w - - 148 80"]\n\n80. Ra2 Kd7 *');
+  assert.equal(rook75.headers.Result, '*');
+  assert.equal(effectiveGameResult(rook75.headers, rook75.positions), '1/2-1/2');
+
+  const mate = parseReviewGame('1. f3 e5 2. g4 Qh4# *');
+  assert.equal(mate.headers.Result, '*');
+  assert.equal(effectiveGameResult(mate.headers, mate.positions), '0-1');
+
+  const open = parseReviewGame('1. e4 e5 *');
+  assert.equal(effectiveGameResult(open.headers, open.positions), '*');
 });
