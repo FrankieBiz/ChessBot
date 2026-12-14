@@ -7,8 +7,12 @@
  */
 "use strict";
 
-const MAX_RETRIES = 6;
-const RETRY_DELAYS_MS = [0, 1500, 2500, 3500, 4500, 5000];
+const MAX_RETRIES = 4;
+const RETRY_DELAYS_MS = [0, 1500, 3000, 4500];
+const REQUEST_TIMEOUT_MS = 8000;
+// Firefox stops an idle event page after 30 s even while a fetch is pending, so the whole lookup must end sooner.
+const LOOKUP_BUDGET_MS = 25000;
+const TIMEOUT_MESSAGE = "Chess.com took too long to answer. Check your connection, then click again.";
 
 const RESERVED_USERNAMES = new Set([
   "profile",
@@ -72,18 +76,42 @@ function getRecentYearMonths() {
 }
 
 /**
+ * GET a Chess.com PubAPI URL with a timeout that also covers reading the body.
+ * Returns { res, data } where data is the parsed JSON for an OK answer and null otherwise.
+ */
+async function getChessCom(url, deadline) {
+  const controller = new AbortController();
+  const timeoutMs = Math.max(1000, Math.min(REQUEST_TIMEOUT_MS, deadline - Date.now()));
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      method: "GET",
+      // Only CORS-safelisted headers: any other header (such as User-Agent) forces a preflight that api.chess.com rejects.
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    if (!res.ok) return { res, data: null };
+    return { res, data: await res.json() };
+  } catch (err) {
+    if (controller.signal.aborted) {
+      console.warn("ChessBot: Chess.com request timed out", url, err);
+      throw new Error(TIMEOUT_MESSAGE);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
  * Fetch a monthly games archive from Chess.com PubAPI.
  */
-async function fetchMonthlyGames(username, year, month) {
+async function fetchMonthlyGames(username, year, month, deadline) {
   const cleanUser = encodeURIComponent(username.trim().toLowerCase());
   const url = `https://api.chess.com/pub/player/${cleanUser}/games/${year}/${month}`;
 
-  const res = await fetch(url, {
-    method: "GET",
-    // Only CORS-safelisted headers: any other header (such as User-Agent) forces a preflight that api.chess.com rejects.
-    headers: { Accept: "application/json" },
-    cache: "no-store",
-  });
+  const { res, data } = await getChessCom(url, deadline);
 
   if (res.status === 404) {
     return { status: 404, games: [] };
@@ -92,26 +120,19 @@ async function fetchMonthlyGames(username, year, month) {
     throw new Error(`Chess.com PubAPI returned HTTP ${res.status}`);
   }
 
-  const data = await res.json();
   return { status: res.status, games: Array.isArray(data.games) ? data.games : [] };
 }
 
 /**
  * Fetch list of archive URLs for older games if not found in the last 2 months.
  */
-async function fetchPlayerArchives(username) {
+async function fetchPlayerArchives(username, deadline) {
   const cleanUser = encodeURIComponent(username.trim().toLowerCase());
   const url = `https://api.chess.com/pub/player/${cleanUser}/games/archives`;
 
-  const res = await fetch(url, {
-    method: "GET",
-    // Only CORS-safelisted headers: any other header (such as User-Agent) forces a preflight that api.chess.com rejects.
-    headers: { Accept: "application/json" },
-    cache: "no-store",
-  });
+  const { res, data } = await getChessCom(url, deadline);
 
   if (!res.ok) return [];
-  const data = await res.json();
   return Array.isArray(data.archives) ? data.archives : [];
 }
 
@@ -139,18 +160,24 @@ async function fetchGameWithRetry(candidateUsernames, gameId) {
   }
 
   const recentMonths = getRecentYearMonths();
+  const deadline = Date.now() + LOOKUP_BUDGET_MS;
   let lastError = null;
+  // A clean answer outranks an earlier transient failure: the game is then simply not indexed yet.
+  let reached = false;
 
   for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
     const delay = RETRY_DELAYS_MS[attempt] || 3000;
+    if (Date.now() + delay >= deadline) break;
     if (delay > 0) {
       await sleep(delay);
     }
 
     for (const user of users) {
+      if (Date.now() >= deadline) break;
       try {
         const cur = recentMonths[0];
-        const curRes = await fetchMonthlyGames(user, cur.year, cur.month);
+        const curRes = await fetchMonthlyGames(user, cur.year, cur.month, deadline);
+        reached = true;
         const matchCur = findGameById(curRes.games, gameId);
         if (matchCur && matchCur.pgn) {
           return { game: matchCur, matchedUser: user };
@@ -158,7 +185,7 @@ async function fetchGameWithRetry(candidateUsernames, gameId) {
 
         if (attempt === 0) {
           const prev = recentMonths[1];
-          const prevRes = await fetchMonthlyGames(user, prev.year, prev.month);
+          const prevRes = await fetchMonthlyGames(user, prev.year, prev.month, deadline);
           const matchPrev = findGameById(prevRes.games, gameId);
           if (matchPrev && matchPrev.pgn) {
             return { game: matchPrev, matchedUser: user };
@@ -171,33 +198,37 @@ async function fetchGameWithRetry(candidateUsernames, gameId) {
   }
 
   // Fallback for archived older games: check up to 6 most recent prior archives on primary user
-  try {
-    const primaryUser = users[0];
-    const archives = await fetchPlayerArchives(primaryUser);
-    const checked = new Set(recentMonths.map((m) => `${m.year}/${m.month}`));
-    const olderArchives = archives
-      .slice()
-      .reverse()
-      .filter((u) => {
-        const m = u.match(/\/(\d{4})\/(\d{2})$/);
-        return m && !checked.has(`${m[1]}/${m[2]}`);
-      })
-      .slice(0, 6);
+  if (Date.now() < deadline) {
+    try {
+      const primaryUser = users[0];
+      const archives = await fetchPlayerArchives(primaryUser, deadline);
+      reached = true;
+      const checked = new Set(recentMonths.map((m) => `${m.year}/${m.month}`));
+      const olderArchives = archives
+        .slice()
+        .reverse()
+        .filter((u) => {
+          const m = u.match(/\/(\d{4})\/(\d{2})$/);
+          return m && !checked.has(`${m[1]}/${m[2]}`);
+        })
+        .slice(0, 6);
 
-    for (const archiveUrl of olderArchives) {
-      const m = archiveUrl.match(/\/(\d{4})\/(\d{2})$/);
-      if (!m) continue;
-      const res = await fetchMonthlyGames(primaryUser, m[1], m[2]);
-      const match = findGameById(res.games, gameId);
-      if (match && match.pgn) {
-        return { game: match, matchedUser: primaryUser };
+      for (const archiveUrl of olderArchives) {
+        if (Date.now() >= deadline) break;
+        const m = archiveUrl.match(/\/(\d{4})\/(\d{2})$/);
+        if (!m) continue;
+        const res = await fetchMonthlyGames(primaryUser, m[1], m[2], deadline);
+        const match = findGameById(res.games, gameId);
+        if (match && match.pgn) {
+          return { game: match, matchedUser: primaryUser };
+        }
       }
+    } catch (err) {
+      lastError = err;
     }
-  } catch (err) {
-    lastError = err;
   }
 
-  if (lastError) {
+  if (lastError && !reached) {
     throw lastError;
   }
   throw new Error(

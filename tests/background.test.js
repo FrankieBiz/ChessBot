@@ -89,7 +89,7 @@ function loadBackground(variant, fetchImpl) {
     clearTimeout: clock.clearTimeout,
     fetch: (url, opts = {}) => {
       calls.push({ url: String(url), opts, at: clock.elapsed() });
-      return fetchImpl(url, opts, calls.length);
+      return fetchImpl(url, opts, calls.length, (ms) => new Promise((resolve) => clock.setTimeout(resolve, ms)));
     },
     chrome: variant === "chrome" ? api : undefined,
     browser: variant === "firefox" ? api : undefined,
@@ -113,5 +113,35 @@ for (const variant of ["chrome", "firefox"]) {
         assert.ok(SAFELISTED.has(name.toLowerCase()), `header "${name}" forces a preflight that api.chess.com rejects`);
       }
     }
+  });
+}
+
+for (const variant of ["chrome", "firefox"]) {
+  test(`${variant}: one transient failure among clean lookups still reports "not found yet"`, async () => {
+    const bg = loadBackground(variant, async (_url, _opts, n) => {
+      if (n === 1) throw new TypeError(FIREFOX_TEXT);
+      return json(200, { games: [], archives: [] });
+    });
+    const response = await bg.open();
+    assert.equal(response.ok, false);
+    assert.match(response.error, /not found yet/);
+  });
+
+  test(`${variant}: a stalled request times out with a readable message before the 30 s event-page limit`, { timeout: 3000 }, async () => {
+    const bg = loadBackground(variant, stalledFetch);
+    const response = await bg.open();
+    assert.equal(response.ok, false);
+    assert.match(response.error, /Chess\.com/);
+    assert.doesNotMatch(response.error, /abort/i);
+    assert.ok(bg.elapsed() < EVENT_PAGE_LIMIT_MS, `lookup took ${bg.elapsed()} ms`);
+    for (const { opts } of bg.calls) assert.ok(opts.signal, "fetch called without an AbortSignal");
+  });
+
+  test(`${variant}: a slow "not found" lookup for three players ends before the 30 s event-page limit`, async () => {
+    const bg = loadBackground(variant, (_url, _opts, _n, wait) => wait(1500).then(() => json(200, { games: [], archives: [] })));
+    const response = await bg.open(["AliceTest", "AccountTest", "BobTest"]);
+    assert.equal(response.ok, false);
+    assert.match(response.error, /not found yet/);
+    assert.ok(bg.elapsed() < EVENT_PAGE_LIMIT_MS, `lookup took ${bg.elapsed()} ms`);
   });
 }
