@@ -47,6 +47,15 @@ export function coachFetchError(error) {
   return network;
 }
 
+/**
+ * The AI explain button for the move shown: busy only while that move's own request (same move, same review run)
+ * is out. `pending` is the request in flight, { ply, runId }, or null.
+ */
+export function coachButtonState(pending, { ply, runId }) {
+  const asking = pending?.ply === ply && pending.runId === runId;
+  return { disabled: asking, label: asking ? "Thinking…" : "AI explain" };
+}
+
 export function migrateCoachSettings(settings) {
   const preset = AI_PRESETS[settings.preset];
   const previousDefaults = { openai: "gpt-4o-mini", deepseek: "deepseek-chat", gemini: "gemini-2.5-flash" };

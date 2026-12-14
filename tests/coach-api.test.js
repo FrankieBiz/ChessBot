@@ -57,3 +57,14 @@ test('only a failed fetch is blamed on the network; another TypeError is a plain
   assert.equal(coachFetchError(timeout), timeout);
   assert.equal(coachFetchError(new TypeError('Failed to fetch')).cause.message, 'Failed to fetch');
 });
+
+test('the AI Coach button is busy only for the shown move while its own request is out', async () => {
+  const { coachButtonState } = await import('../coach-api.js');
+  const idle = { disabled: false, label: 'AI explain' };
+  const busy = { disabled: true, label: 'Thinking…' };
+  assert.deepEqual(coachButtonState(null, { ply: 5, runId: 1 }), idle);
+  assert.deepEqual(coachButtonState({ ply: 5, runId: 1 }, { ply: 5, runId: 1 }), busy);
+  // Stepping to another move, or a new review run, gives a fresh button.
+  assert.deepEqual(coachButtonState({ ply: 5, runId: 1 }, { ply: 6, runId: 1 }), idle);
+  assert.deepEqual(coachButtonState({ ply: 5, runId: 1 }, { ply: 5, runId: 2 }), idle);
+});

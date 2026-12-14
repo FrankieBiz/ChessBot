@@ -27,7 +27,7 @@ import {
 } from "./analysis.js";
 import { EnginePool, enginePoolSize } from "./engine-pool.js";
 import { runReview } from "./review-run.js";
-import { AI_PRESETS, CoachError, coachEndpoint, coachErrorMessage, coachFetchError, coachReplyText, coachRequestBody, migrateCoachSettings } from "./coach-api.js";
+import { AI_PRESETS, CoachError, coachButtonState, coachEndpoint, coachErrorMessage, coachFetchError, coachReplyText, coachRequestBody, migrateCoachSettings } from "./coach-api.js";
 import { coachEvidence } from "./coach-evidence.js";
 import { findTactic, reviewTactics } from "./motifs.js";
 import { captureGain, describeThreat, lineSteps, threatFen } from "./lines.js";
@@ -2723,9 +2723,9 @@ function renderCoachCard(ply) {
 
   dom.explainMistakeBtn.classList.remove("hidden");
   // The button belongs to the move shown: busy only while this move's own request is out.
-  const asking = state.coachPending?.ply === ply && state.coachPending.runId === state.analysisRunId;
-  dom.explainMistakeBtn.disabled = asking;
-  dom.explainMistakeBtn.textContent = asking ? "Thinking…" : "AI explain";
+  const button = coachButtonState(state.coachPending, { ply, runId: state.analysisRunId });
+  dom.explainMistakeBtn.disabled = button.disabled;
+  dom.explainMistakeBtn.textContent = button.label;
   dom.analysisDetails.classList.remove("hidden");
 
   // One primary action. The better move is offered only when Stockfish's choice differs from the game move.
