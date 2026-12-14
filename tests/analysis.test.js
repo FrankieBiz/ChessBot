@@ -427,3 +427,11 @@ test('a quote inside a single comment does not stop the next adjacent comments f
     assert.equal(positions.length, 3, pgn);
   }
 });
+
+test('tag text inside comments, and braces inside tag values, do not confuse the several-games and player checks', async () => {
+  const { hasSeveralGames } = await import('../analysis.js');
+  assert.equal(hasSeveralGames('[Event "A {1"]\n[White "A"]\n\n1. e4 *\n\n[White "B"]\n\n1. d4 *'), true);
+  const commented = '[White "Alice"]\n[Black "Bob"]\n\n1. e4 {\n[White "Carol"]\n} e5 *';
+  assert.equal(hasSeveralGames(commented), false);
+  assert.equal(parseReviewGame(commented).headers.White, 'Alice');
+});

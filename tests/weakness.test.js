@@ -371,3 +371,8 @@ test("pgnSideFor gives no side when the White or Black tag is ambiguous", () => 
   assert.equal(pgnSideFor('[White "Bob"]\n[Black "Alice"]\n\n1. e4 *', ["alice"]), "b");
   assert.equal(pgnSideFor('[White "Alice"]\n[Black "Alice"]\n\n1. e4 *', ["alice"]), null);
 });
+
+test("pgnSideFor ignores tag text inside comments and reads escaped quotes", () => {
+  assert.equal(pgnSideFor('[White "Alice"]\n[Black "Bob"]\n\n1. e4 {\n[White "Carol"]\n} *', ["alice"]), "w");
+  assert.equal(pgnSideFor('[White "Al\\"ice"]\n[Black "Bob"]\n\n1. e4 *', ['Al"ice']), "w");
+});

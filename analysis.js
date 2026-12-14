@@ -64,11 +64,20 @@ const readTagValue = (value) => typeof value === "string"
   : value;
 
 /**
+ * The PGN text with its comments blanked out. Quoted tag values are matched first, so a brace or semicolon inside
+ * one is not mistaken for a comment, and tag-like text inside a comment is not mistaken for a tag.
+ */
+export function withoutComments(pgn) {
+  return String(pgn).replace(/"(?:\\.|[^"\\])*"?|\{[^}]*\}?|;[^\r\n]*|^%[^\r\n]*/gm,
+    (token) => (token.startsWith('"') ? token : " "));
+}
+
+/**
  * True when tag pairs follow movetext: a second game in the same paste. Comments are skipped, so a clock such as
  * `{[%clk 0:03:00]}` or a bracket inside a comment does not count.
  */
 export function hasSeveralGames(pgn) {
-  const text = String(pgn).replace(/\{[^}]*\}?|;[^\r\n]*|^%[^\r\n]*/gm, " ");
+  const text = withoutComments(pgn);
   let movetext = false;
   for (const line of text.split(/\r?\n/)) {
     if (/^\s*\[[A-Za-z0-9_]+\s+"/.test(line)) {
@@ -94,7 +103,7 @@ export function parseReviewGame(pgn, archiveTimeControl) {
   if (hasSeveralGames(pgn)) throw new Error("This PGN has several games. Paste one game at a time.");
   // chess.js keeps the last of two player tags while other readers take the first, so the two would disagree on sides.
   for (const side of ["White", "Black"]) {
-    const names = new Set([...String(pgn).matchAll(new RegExp(`^\\s*\\[${side}\\s+"((?:\\\\.|[^"\\\\])*)"`, "gm"))].map((m) => m[1].trim()));
+    const names = new Set([...withoutComments(pgn).matchAll(new RegExp(`^\\s*\\[${side}\\s+"((?:\\\\.|[^"\\\\])*)"`, "gm"))].map((m) => m[1].trim()));
     if (names.size > 1) {
       const [first, second] = names;
       throw new Error(`This PGN names two different ${side} players ("${first}" and "${second}"). ` +

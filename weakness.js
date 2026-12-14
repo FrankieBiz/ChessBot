@@ -1,5 +1,6 @@
 // Cross-game weakness report. Pure functions: no storage, clock, or DOM access.
 import { Chess } from "./vendor/chess.js/chess.js";
+import { withoutComments } from "./analysis.js";
 import { computeGameInsights, generateLocalCoachInsight } from "./coach.js";
 import { PUZZLE_GRADES, localDate } from "./deck.js";
 import { ACCURACY_MODEL_VERSION, computeGameAccuracy, computeProGameAccuracy, evalToWinWhite } from "./engine.js";
@@ -270,8 +271,10 @@ export function confirmedSide({ colorConfirmed, playedColor, accountUsername, wh
 
 /** The side a PGN's White/Black tags give the user, or null. Names are compared case-insensitively. */
 export function pgnSideFor(pgnText, names) {
-  const tag = (name) => new Set([...String(pgnText ?? "").matchAll(new RegExp(`^\\s*\\[${name}\\s+"([^"]*)"\\]`, "gim"))]
-    .map((match) => match[1].trim().toLowerCase()));
+  // Tags only, not tag-like text in comments; escaped quotes in a value are read as quotes.
+  const text = withoutComments(pgnText ?? "");
+  const tag = (name) => new Set([...text.matchAll(new RegExp(`^\\s*\\[${name}\\s+"((?:\\\\.|[^"\\\\])*)"\\s*\\]`, "gim"))]
+    .map((match) => match[1].replace(/\\(.)/g, "$1").trim().toLowerCase()));
   const whites = tag("White");
   const blacks = tag("Black");
   // A tag given twice with different names makes the sides ambiguous, so no side is suggested.
