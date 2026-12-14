@@ -270,12 +270,19 @@ export function confirmedSide({ colorConfirmed, playedColor, accountUsername, wh
 
 /** The side a PGN's White/Black tags give the user, or null. Names are compared case-insensitively. */
 export function pgnSideFor(pgnText, names) {
-  const tag = (name) => new RegExp(`^\\s*\\[${name}\\s+"([^"]*)"\\]`, "im").exec(String(pgnText ?? ""))?.[1]?.trim().toLowerCase();
-  const white = tag("White");
-  const black = tag("Black");
+  const tag = (name) => new Set([...String(pgnText ?? "").matchAll(new RegExp(`^\\s*\\[${name}\\s+"([^"]*)"\\]`, "gim"))]
+    .map((match) => match[1].trim().toLowerCase()));
+  const whites = tag("White");
+  const blacks = tag("Black");
+  // A tag given twice with different names makes the sides ambiguous, so no side is suggested.
+  if (whites.size > 1 || blacks.size > 1) return null;
+  const [white] = whites;
+  const [black] = blacks;
   for (const name of names ?? []) {
     if (typeof name !== "string" || !name.trim()) continue;
     const wanted = name.trim().toLowerCase();
+    // Both sides with the same name can't tell the user's side either.
+    if (white === wanted && black === wanted) return null;
     if (white === wanted) return "w";
     if (black === wanted) return "b";
   }

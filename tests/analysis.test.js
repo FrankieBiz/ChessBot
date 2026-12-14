@@ -394,3 +394,11 @@ test('a paste with several games is refused with a readable message', () => {
   assert.throws(() => parseReviewGame(`${one('A')}\n${one('C')}`), /several games\. Paste one game at a time/);
   assert.equal(parseReviewGame(one('A')).positions.length, 8);
 });
+
+test('conflicting duplicate White or Black tags are refused, so the wrong side is never credited', () => {
+  const body = '\n\n1. f3 e5 2. g4 Qh4# 0-1';
+  assert.throws(() => parseReviewGame('[White "Alice"]\n[White "Carol"]\n[Black "Alice"]' + body), /two different White players/);
+  assert.throws(() => parseReviewGame('[White "Carol"]\n[Black "Alice"]\n[Black "Bob"]' + body), /two different Black players/);
+  // The same value twice is harmless.
+  assert.equal(parseReviewGame('[White "Carol"]\n[White "Carol"]\n[Black "Alice"]' + body).headers.White, 'Carol');
+});

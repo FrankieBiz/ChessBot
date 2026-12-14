@@ -364,3 +364,10 @@ test("pgnSideFor reads the White and Black tags", () => {
   assert.equal(pgnSideFor("1. e4 *", ["alice"]), null);
   assert.equal(pgnSideFor(pgn, []), null);
 });
+
+test("pgnSideFor gives no side when the White or Black tag is ambiguous", () => {
+  const pgn = '[White "Alice"]\n[White "Carol"]\n[Black "Alice"]\n\n1. f3 e5 2. g4 Qh4# 1-0';
+  assert.equal(pgnSideFor(pgn, ["Alice"]), null);
+  assert.equal(pgnSideFor('[White "Bob"]\n[Black "Alice"]\n\n1. e4 *', ["alice"]), "b");
+  assert.equal(pgnSideFor('[White "Alice"]\n[Black "Alice"]\n\n1. e4 *', ["alice"]), null);
+});

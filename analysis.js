@@ -82,6 +82,15 @@ export function hasSeveralGames(pgn) {
 
 export function parseReviewGame(pgn, archiveTimeControl) {
   if (hasSeveralGames(pgn)) throw new Error("This PGN has several games. Paste one game at a time.");
+  // chess.js keeps the last of two player tags while other readers take the first, so the two would disagree on sides.
+  for (const side of ["White", "Black"]) {
+    const names = new Set([...String(pgn).matchAll(new RegExp(`^\\s*\\[${side}\\s+"((?:\\\\.|[^"\\\\])*)"`, "gm"))].map((m) => m[1].trim()));
+    if (names.size > 1) {
+      const [first, second] = names;
+      throw new Error(`This PGN names two different ${side} players ("${first}" and "${second}"). ` +
+        `Keep one ${side} tag and try again.`);
+    }
+  }
   const parser = new Chess();
   // chess.js expects one comment per move. Keep braces in line comments as text.
   // The closing quote is optional so an unterminated quote is one linear match, not a rescan from every quote.
