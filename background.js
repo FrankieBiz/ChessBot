@@ -148,6 +148,8 @@ async function fetchGameWithRetry(candidateUsernames, gameId) {
   let lastError = null;
   // A clean answer outranks an earlier transient failure: the game is then simply not indexed yet.
   let reached = false;
+  // The previous month is read once per player, on the first attempt that gets that far.
+  const previousMonthRead = new Set();
 
   for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
     const delay = RETRY_DELAYS_MS[attempt] ?? 3000;
@@ -167,9 +169,10 @@ async function fetchGameWithRetry(candidateUsernames, gameId) {
           return { game: matchCur, matchedUser: user };
         }
 
-        if (attempt === 0) {
+        if (!previousMonthRead.has(user)) {
           const prev = recentMonths[1];
           const prevRes = await fetchMonthlyGames(user, prev.year, prev.month, deadline);
+          previousMonthRead.add(user);
           const matchPrev = findGameById(prevRes.games, gameId);
           if (matchPrev && matchPrev.pgn) {
             return { game: matchPrev, matchedUser: user };

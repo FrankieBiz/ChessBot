@@ -190,3 +190,17 @@ for (const variant of ["chrome", "firefox"]) {
     assert.match(response.error, /not found yet/);
   });
 }
+
+for (const variant of ["chrome", "firefox"]) {
+  test(`${variant}: a game in the previous month is still found when the first request is dropped`, async () => {
+    const bg = loadBackground(variant, async (url, _opts, n) => {
+      if (n === 1) throw new TypeError(FIREFOX_TEXT);
+      // Only the previous month's archive holds the game.
+      const prev = new Date(Date.UTC(2026, 10, 1));
+      const prevPath = `/games/${prev.getUTCFullYear()}/${String(prev.getUTCMonth() + 1).padStart(2, "0")}`;
+      return json(200, { games: url.endsWith(prevPath) ? [game] : [], archives: [] });
+    });
+    const response = await bg.open();
+    assert.equal(response.ok, true, response.error);
+  });
+}
