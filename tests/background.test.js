@@ -328,3 +328,29 @@ for (const variant of ["chrome", "firefox"]) {
     assert.match(response.error, /^Chess\.com returned HTTP 500/);
   });
 }
+
+// Final review M4: the lookup kept asking on its own schedule during the cooldown Chess.com asked for.
+for (const variant of ["chrome", "firefox"]) {
+  const busy = (seconds) => async () => ({ ok: false, status: 429, json: async () => null, headers: new Map(seconds ? [["retry-after", String(seconds)]] : []) });
+
+  test(`${variant}: a persistent 429 with a cooldown longer than the lookup stops after the first request`, async () => {
+    const bg = loadBackground(variant, busy(120));
+    const response = await bg.open();
+    assert.match(response.error, /^Chess\.com is busy/);
+    assert.deepEqual(bg.calls.map((call) => call.at), [0]);
+  });
+
+  test(`${variant}: a persistent 429 with a short cooldown is waited out once, then the lookup stops`, async () => {
+    const bg = loadBackground(variant, busy(5));
+    const response = await bg.open(["AliceTest", "BobTest"]);
+    assert.match(response.error, /^Chess\.com is busy/);
+    assert.deepEqual(bg.calls.map((call) => call.at), [0, 5000]);
+  });
+
+  test(`${variant}: a 429 without Retry-After stops the lookup at once`, async () => {
+    const bg = loadBackground(variant, busy(0));
+    const response = await bg.open();
+    assert.match(response.error, /^Chess\.com is busy/);
+    assert.equal(bg.calls.length, 1);
+  });
+}

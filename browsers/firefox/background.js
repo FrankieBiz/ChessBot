@@ -108,14 +108,27 @@ async function requestChessCom(url, deadline) {
 /**
  * Fetch a monthly games archive from Chess.com PubAPI.
  */
-/** requestChessCom, asking once more after an HTTP 429 when its Retry-After fits inside the lookup's time. */
+/** Chess.com asked ChessBot to slow down: the whole lookup stops, since every further request would be early. */
+class RateLimitError extends Error {
+  constructor() {
+    super(BUSY_MESSAGE);
+    this.name = "RateLimitError";
+  }
+}
+
+/**
+ * requestChessCom, waiting out an HTTP 429 once when its Retry-After fits inside the lookup's time. A 429 that
+ * can't be waited out (no Retry-After, too long, or a second 429) throws RateLimitError.
+ */
 async function getChessCom(url, deadline) {
   const answer = await requestChessCom(url, deadline);
   if (answer.res.status !== 429) return answer;
   const wait = Number(answer.res.headers?.get?.("retry-after")) * 1000;
-  if (!(wait > 0 && wait <= MAX_RETRY_AFTER_MS && Date.now() + wait < deadline)) return answer;
+  if (!(wait > 0 && wait <= MAX_RETRY_AFTER_MS && Date.now() + wait < deadline)) throw new RateLimitError();
   await sleep(wait);
-  return requestChessCom(url, deadline);
+  const retried = await requestChessCom(url, deadline);
+  if (retried.res.status === 429) throw new RateLimitError();
+  return retried;
 }
 
 async function fetchMonthlyGames(username, year, month, deadline) {
@@ -127,7 +140,6 @@ async function fetchMonthlyGames(username, year, month, deadline) {
   if (res.status === 404) {
     return { status: 404, games: [] };
   }
-  if (res.status === 429) throw new Error(BUSY_MESSAGE);
   if (!res.ok) {
     throw new Error(`Chess.com returned HTTP ${res.status}. Click again in a moment.`);
   }
@@ -147,7 +159,6 @@ async function fetchPlayerArchives(username, deadline) {
 
   if (res.status === 404) return [];
   // An error answer is not a clean "no archives": it must not turn the result into "not found yet".
-  if (res.status === 429) throw new Error(BUSY_MESSAGE);
   if (!res.ok) throw new Error(`Chess.com returned HTTP ${res.status}. Click again in a moment.`);
   if (!Array.isArray(data?.archives)) throw new Error(BAD_RESPONSE_MESSAGE);
   return data.archives.filter((entry) => typeof entry === "string");
@@ -236,8 +247,9 @@ async function fetchGameWithRetry(candidateUsernames, gameId) {
             return { game: matchPrev, matchedUser: user };
           }
         }
-      } catch {
-        // Recorded in failures; the next attempt asks again.
+      } catch (err) {
+        // Recorded in failures; the next attempt asks again, unless Chess.com asked for a pause.
+        if (err instanceof RateLimitError) throw err;
       }
     }
   }
@@ -267,8 +279,9 @@ async function fetchGameWithRetry(candidateUsernames, gameId) {
           return { game: match, matchedUser: primaryUser };
         }
       }
-    } catch {
+    } catch (err) {
       // Recorded in failures.
+      if (err instanceof RateLimitError) throw err;
     }
   }
 
