@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  loadRecentGame, openActiveGame, practiceSaveNotice, rememberRecentGame, stoppedReviewCard,
+  loadRecentGame, openActiveGame, openStartupGame, practiceSaveNotice, rememberRecentGame, stoppedReviewCard,
 } from "../review-start.js";
 import { TrainingTooLargeError } from "../training-store.js";
 
@@ -85,4 +85,49 @@ test("after Stockfish stops, the card explains it and offers Try again until a n
   });
   assert.equal(stoppedReviewCard({ engineError: "x", isAnalyzing: true, start }), null);
   assert.equal(stoppedReviewCard({ engineError: "", isAnalyzing: false, start }), null);
+});
+
+// Final review M6: a failed Practice deep link silently fell through to the active Chess.com game.
+test("a Practice deep link that fails to parse shows its error and does not open the active game", async () => {
+  const legacyRecord = {
+    gameId: "legacy",
+    pgn: "1. Nf3 Nf6 2. Ng1 Ng8 3. Nf3 Nf6 4. Ng1 Ng8 5. Nf3 Nf6 6. Ng1 Ng8 7. Nf3 Nf6 8. Ng1 Ng8 9. e4 *",
+    color: "w",
+    timeClass: "blitz",
+  };
+  const trainingArea = new MemoryArea();
+  const activeArea = new MemoryArea({ activeGame: game("active", "1. d4 d5 *") });
+  const loaded = [];
+  const load = (payload) => {
+    loaded.push(payload.pgn);
+    return payload.pgn.includes("Nf3")
+      ? { ok: false, error: "Could not parse PGN: This PGN continues after the game was drawn by fivefold repetition after 8... Ng8." }
+      : { ok: true };
+  };
+  const result = await openStartupGame({
+    requestedGame: "legacy",
+    trainingArea,
+    loadTraining: async () => ({ games: new Map([["legacy", legacyRecord]]) }),
+    activeArea,
+    load,
+  });
+  assert.equal(result.status, "failed");
+  assert.equal(result.source, "practice");
+  assert.match(result.error, /fivefold repetition/);
+  assert.deepEqual(loaded, [legacyRecord.pgn]);
+  assert.equal(activeArea.data.activeGame.gameId, "active");
+});
+
+test("a missing Practice deep link still falls back to the active game with a missing notice", async () => {
+  const activeArea = new MemoryArea({ activeGame: game("active", "1. d4 d5 *") });
+  const loaded = [];
+  const result = await openStartupGame({
+    requestedGame: "gone",
+    trainingArea: new MemoryArea(),
+    loadTraining: async () => ({ games: new Map() }),
+    activeArea,
+    load: (payload) => { loaded.push(payload.gameId); return { ok: true }; },
+  });
+  assert.deepEqual(result, { status: "loaded", source: "active", missingGame: true });
+  assert.deepEqual(loaded, ["active"]);
 });

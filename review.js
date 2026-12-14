@@ -61,7 +61,7 @@ import {
 import { HUMAN_MOVE_MODEL } from "./human-move-data.js";
 import { STOCKFISH_WORKER_PATH } from "./vendor/stockfish/engine-config.js";
 import { MoveListSync } from "./move-list-sync.js";
-import { loadRecentGame, openActiveGame, practiceSaveNotice, stoppedReviewCard } from "./review-start.js";
+import { loadRecentGame, openStartupGame, practiceSaveNotice, stoppedReviewCard } from "./review-start.js";
 import {
   ChessComError, TIME_CLASSES, createChessComClient, flaggedMoveText, initialsFor, normalizeUsername, pruneReviewIndex,
   reviewSummary, tally,
@@ -4619,43 +4619,30 @@ async function bootstrap() {
 
   // The Practice page links here with ?game=<gameKey>&ply=<ply> to open a saved game at that move.
   const params = new URLSearchParams(location.search);
-  const requestedGame = params.get("game");
-  let missingGame = false;
-  if (requestedGame) {
-    try {
-      const record = (await loadTraining(trainingArea)).games.get(requestedGame);
-      if (!record) missingGame = true;
-      if (record) {
-        const res = loadGameFromPayload({
-          gameId: record.gameId, pgn: record.pgn, playedColor: record.color, colorConfirmed: true,
-          timeClass: record.timeClass, timeControl: record.timeControl, endTime: record.endTime,
-          accuracies: record.chesscomAccuracy ?? null,
-        });
-        if (res.ok) {
-          const ply = Number(params.get("ply"));
-          if (Number.isInteger(ply)) goToPly(ply, false);
-          runFullAnalysis();
-          return;
-        }
-      }
-    } catch {
-      // Fall back to the usual start.
+  const startup = await openStartupGame({
+    requestedGame: params.get("game"),
+    trainingArea,
+    loadTraining,
+    activeArea: extension?.storage?.local,
+    load: loadGameFromPayload,
+  });
+  if (startup.status === "loaded") {
+    if (startup.source === "practice") {
+      const ply = Number(params.get("ply"));
+      if (Number.isInteger(ply)) goToPly(ply, false);
     }
-  }
-
-  const opened = await openActiveGame({ area: extension?.storage?.local, load: loadGameFromPayload });
-  if (opened.status === "loaded") {
     runFullAnalysis();
-    if (missingGame) showTrainingNotice("That game is no longer saved for practice.");
+    if (startup.missingGame) showTrainingNotice("That game is no longer saved for practice.");
     return;
   }
-  const bootError = opened.status === "failed" ? opened.error : null;
+  const bootError = startup.status === "failed" ? startup.error : null;
 
   dom.gameMetaSubtitle.textContent = "Finish a game on Chess.com or click Load PGN to begin";
   // With a known account, the review panel offers that account's games beside Load PGN; otherwise paste a PGN.
   if (!knownAccount() || bootError) await openPgnModal();
   if (bootError) showPgnError(bootError);
-  if (missingGame) showTrainingNotice("That game is no longer saved for practice.");
+  if (startup.source === "practice" && bootError) showTrainingNotice(bootError);
+  if (startup.missingGame) showTrainingNotice("That game is no longer saved for practice.");
 }
 
 function showPgnError(text) {

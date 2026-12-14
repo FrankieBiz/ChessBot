@@ -38,6 +38,45 @@ export async function openActiveGame({ area, load }) {
   return { status: "failed", error: `Couldn't open the game from Chess.com. ${res.error}` };
 }
 
+/**
+ * Decide which game opens when the review page boots: a `?game=<key>` Practice link first, then the active
+ * Chess.com game. When a saved Practice record exists but fails to parse, return that failure directly instead of
+ * silently opening and analysing an unrelated active game.
+ */
+export async function openStartupGame({ requestedGame, trainingArea, loadTraining, activeArea, load }) {
+  let missingGame = false;
+  if (requestedGame) {
+    try {
+      const record = (await loadTraining(trainingArea)).games.get(requestedGame);
+      if (!record) {
+        missingGame = true;
+      } else {
+        const res = load({
+          gameId: record.gameId,
+          pgn: record.pgn,
+          playedColor: record.color,
+          colorConfirmed: true,
+          timeClass: record.timeClass,
+          timeControl: record.timeControl,
+          endTime: record.endTime,
+          accuracies: record.chesscomAccuracy ?? null,
+        });
+        if (res.ok) return { status: "loaded", source: "practice", missingGame: false };
+        return {
+          status: "failed",
+          source: "practice",
+          missingGame: false,
+          error: `Couldn't open that saved practice game. ${res.error}`,
+        };
+      }
+    } catch {
+      // Fall back to the usual start if practice storage cannot be read.
+    }
+  }
+  const opened = await openActiveGame({ area: activeArea, load });
+  return { ...opened, source: "active", missingGame };
+}
+
 /** Load a game picked from the recent list: start its review, or show why it can't be read. */
 export function loadRecentGame(game, { load, onLoaded, showError }) {
   const res = load(game);
