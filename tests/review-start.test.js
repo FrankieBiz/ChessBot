@@ -1,0 +1,88 @@
+// The review page's start-up and recovery paths, moved out of review.js so they can be tested without a DOM.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  loadRecentGame, openActiveGame, practiceSaveNotice, rememberRecentGame, stoppedReviewCard,
+} from "../review-start.js";
+import { TrainingTooLargeError } from "../training-store.js";
+
+class MemoryArea {
+  constructor(initial = {}) {
+    this.data = structuredClone(initial);
+  }
+
+  async get(keys) {
+    if (keys === null) return structuredClone(this.data);
+    const list = [].concat(keys).filter((key) => key in this.data);
+    return structuredClone(Object.fromEntries(list.map((key) => [key, this.data[key]])));
+  }
+
+  async set(entries) {
+    Object.assign(this.data, structuredClone(entries));
+  }
+
+  async remove(keys) {
+    for (const key of [].concat(keys)) delete this.data[key];
+  }
+}
+
+const game = (gameId, pgn = "1. e4 e5 *") => ({ gameId, pgn, white: { username: "Alice" }, black: { username: "Bob" } });
+const recent = (count) => Array.from({ length: count }, (_, i) => game(String(i + 1)));
+
+test("a Chess.com game that loads is reviewed and put first in the recent list", async () => {
+  const area = new MemoryArea({ activeGame: game("99"), recentGames: recent(15) });
+  const loaded = [];
+  const result = await openActiveGame({ area, load: (payload) => { loaded.push(payload.gameId); return { ok: true }; } });
+  assert.deepEqual(result, { status: "loaded" });
+  assert.deepEqual(loaded, ["99"]);
+  assert.deepEqual(area.data.recentGames.map((g) => g.gameId), ["99", ...recent(14).map((g) => g.gameId)]);
+  assert.equal(area.data.activeGame.gameId, "99");
+});
+
+test("a Chess.com game that can't be read is reported once, cleared, and kept out of the recent list", async () => {
+  const area = new MemoryArea({ activeGame: game("99", "1. e5 *"), recentGames: recent(15) });
+  const result = await openActiveGame({ area, load: () => ({ ok: false, error: "Could not parse PGN: Invalid move in PGN: e5" }) });
+  assert.deepEqual(result, {
+    status: "failed", error: "Couldn't open the game from Chess.com. Could not parse PGN: Invalid move in PGN: e5",
+  });
+  assert.equal("activeGame" in area.data, false);
+  assert.deepEqual(area.data.recentGames.map((g) => g.gameId), recent(15).map((g) => g.gameId));
+});
+
+test("with no stored game, or outside the extension, the page starts empty", async () => {
+  assert.deepEqual(await openActiveGame({ area: new MemoryArea(), load: () => assert.fail("nothing to load") }), { status: "none" });
+  const broken = { get: async () => { throw new Error("no storage"); } };
+  assert.deepEqual(await openActiveGame({ area: broken, load: () => assert.fail("nothing to load") }), { status: "none" });
+});
+
+test("rememberRecentGame keeps going when storage fails", async () => {
+  const area = new MemoryArea({ recentGames: "junk" });
+  await rememberRecentGame(area, game("7"));
+  assert.deepEqual(area.data.recentGames.map((g) => g.gameId), ["7"]);
+  const failing = { get: async () => ({}), set: async () => { throw new Error("quota"); } };
+  await rememberRecentGame(failing, game("8"));
+});
+
+test("a recent game that loads starts the review; one that can't shows its error in the dialog", () => {
+  const calls = [];
+  const hooks = { onLoaded: () => calls.push("review"), showError: (text) => calls.push(`error: ${text}`) };
+  loadRecentGame(game("1"), { load: () => ({ ok: true }), ...hooks });
+  loadRecentGame(game("2", "1. e5 *"), { load: () => ({ ok: false, error: "Could not parse PGN: Invalid move in PGN: e5" }), ...hooks });
+  assert.deepEqual(calls, ["review", "error: Could not parse PGN: Invalid move in PGN: e5"]);
+});
+
+test("a practice save refused for size says so; any other failure gets the general notice", () => {
+  assert.equal(practiceSaveNotice(new TrainingTooLargeError()), "This game is too large to save for practice. Your saved practice is unchanged.");
+  assert.equal(practiceSaveNotice(new Error("QUOTA_BYTES quota exceeded")), "Couldn't save practice puzzles from this game.");
+});
+
+test("after Stockfish stops, the card explains it and offers Try again until a new review starts", () => {
+  const start = { kind: "start", label: "Start from move 1" };
+  assert.deepEqual(stoppedReviewCard({ engineError: "Stockfish could not be loaded. Reload the page and try again.", isAnalyzing: false, start }), {
+    headline: "The review stopped",
+    subline: "Stockfish couldn't finish this game: Stockfish could not be loaded. Reload the page and try again.",
+    actions: [{ kind: "reanalyze", label: "Try again", primary: true }, start],
+  });
+  assert.equal(stoppedReviewCard({ engineError: "x", isAnalyzing: true, start }), null);
+  assert.equal(stoppedReviewCard({ engineError: "", isAnalyzing: false, start }), null);
+});

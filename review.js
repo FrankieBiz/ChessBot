@@ -53,7 +53,7 @@ import { computeDecisionQuality } from "./decision-quality.js";
 import { drillHint, drillPrompt, drillRejection, drillSuccess, judgeDrillAttempt } from "./drills.js";
 import { dueCount, localDate, puzzlesFromDecisions } from "./deck.js";
 import { confirmedSide, gameAccuracy, gameDate, pgnSideFor, summarizeGame, userDecisions, userResult } from "./weakness.js";
-import { TrainingTooLargeError, gameKeyFor, loadTraining, saveReview, webStorageArea } from "./training-store.js";
+import { gameKeyFor, loadTraining, saveReview, webStorageArea } from "./training-store.js";
 import { describeVariation, moveToUci, parseUciMove, replayVariation } from "./variation.js";
 import {
   HUMAN_MOVE_SEARCH_DEPTH, candidateCpScores, candidateScores, forecastHumanMoves, humanContext, moveFeatureRows,
@@ -61,8 +61,9 @@ import {
 import { HUMAN_MOVE_MODEL } from "./human-move-data.js";
 import { STOCKFISH_WORKER_PATH } from "./vendor/stockfish/engine-config.js";
 import { MoveListSync } from "./move-list-sync.js";
+import { loadRecentGame, openActiveGame, practiceSaveNotice, stoppedReviewCard } from "./review-start.js";
 import {
-  ChessComError, TIME_CLASSES, createChessComClient, withRecentGame, flaggedMoveText, initialsFor, normalizeUsername, pruneReviewIndex,
+  ChessComError, TIME_CLASSES, createChessComClient, flaggedMoveText, initialsFor, normalizeUsername, pruneReviewIndex,
   reviewSummary, tally,
 } from "./player-games.js";
 
@@ -2033,7 +2034,7 @@ async function recordReviewedGame(runId, depth) {
   } catch (error) {
     console.warn("ChessBot: practice save failed", error);
     if (runId !== state.analysisRunId) return;
-    showTrainingNotice(error instanceof TrainingTooLargeError ? error.message : "Couldn't save practice puzzles from this game.");
+    showTrainingNotice(practiceSaveNotice(error));
   }
 }
 
@@ -2587,10 +2588,11 @@ function renderInvitationCard() {
   }
   const invitation = state.invitation;
   const start = { kind: "start", label: ACTION_LABELS.start };
-  if (state.engineError && !state.isAnalyzing) {
-    dom.moveHeadline.textContent = "The review stopped";
-    dom.moveSubline.textContent = `Stockfish couldn't finish this game: ${state.engineError}`;
-    renderActions([{ kind: "reanalyze", label: "Try again", primary: true }, start]);
+  const stopped = stoppedReviewCard({ engineError: state.engineError, isAnalyzing: state.isAnalyzing, start });
+  if (stopped) {
+    dom.moveHeadline.textContent = stopped.headline;
+    dom.moveSubline.textContent = stopped.subline;
+    renderActions(stopped.actions);
     return;
   }
   if (invitation.kind === "pending") {
@@ -3961,13 +3963,14 @@ async function openPgnModal() {
         item.appendChild(playersSpan);
         item.appendChild(tcSpan);
         item.addEventListener("click", () => {
-          const res = loadGameFromPayload(g);
-          if (res.ok) {
-            closePgnModal();
-            runFullAnalysis();
-          } else {
-            showPgnError(res.error);
-          }
+          loadRecentGame(g, {
+            load: loadGameFromPayload,
+            onLoaded: () => {
+              closePgnModal();
+              runFullAnalysis();
+            },
+            showError: showPgnError,
+          });
         });
         frag.appendChild(item);
       });
@@ -4593,7 +4596,6 @@ dom.downloadPgnBtn.addEventListener("click", () => {
 });
 
 async function bootstrap() {
-  let bootError = null;
   await loadSavedSettings();
   initBoard("w");
   applyWideLayout();
@@ -4629,39 +4631,19 @@ async function bootstrap() {
     }
   }
 
-  try {
-    const stored = await extension.storage.local.get("activeGame");
-    if (stored && stored.activeGame && stored.activeGame.pgn) {
-      const res = loadGameFromPayload(stored.activeGame);
-      if (res.ok) {
-        rememberRecentGame(stored.activeGame);
-        runFullAnalysis();
-        if (missingGame) showTrainingNotice("That game is no longer saved for practice.");
-        return;
-      }
-      bootError = `Couldn't open the game from Chess.com. ${res.error}`;
-      // Show the problem once; the next visit starts clean instead of repeating it.
-      await extension.storage.local.remove("activeGame").catch(() => {});
-    }
-  } catch {
-    // Ignore outside extension context
+  const opened = await openActiveGame({ area: extension?.storage?.local, load: loadGameFromPayload });
+  if (opened.status === "loaded") {
+    runFullAnalysis();
+    if (missingGame) showTrainingNotice("That game is no longer saved for practice.");
+    return;
   }
+  const bootError = opened.status === "failed" ? opened.error : null;
 
   dom.gameMetaSubtitle.textContent = "Finish a game on Chess.com or click Load PGN to begin";
   // With a known account, the review panel offers that account's games beside Load PGN; otherwise paste a PGN.
   if (!knownAccount() || bootError) await openPgnModal();
   if (bootError) showPgnError(bootError);
   if (missingGame) showTrainingNotice("That game is no longer saved for practice.");
-}
-
-/** Add a game that loaded to the Load PGN dialog's recent list. */
-async function rememberRecentGame(payload) {
-  try {
-    const stored = await extension.storage.local.get("recentGames");
-    await extension.storage.local.set({ recentGames: withRecentGame(stored.recentGames, payload) });
-  } catch (error) {
-    console.warn("ChessBot: could not update recent games", error);
-  }
 }
 
 function showPgnError(text) {
