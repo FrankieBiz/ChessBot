@@ -306,3 +306,37 @@ test('a line outside the requested searchmoves is incomplete too', async () => {
     globalThis.Worker = originalWorker;
   }
 });
+
+test('the root-move check tries only the moves Stockfish reports, without listing every legal move', async () => {
+  // Listing every move (with SAN) for each search cost about a tenth of a long review's main thread.
+  const { Chess } = await import('../vendor/chess.js/chess.js');
+  const originalMoves = Chess.prototype.moves;
+  const originalWorker = globalThis.Worker;
+  let listed = 0;
+  Chess.prototype.moves = function (...args) { listed++; return originalMoves.apply(this, args); };
+  class TestWorker {
+    postMessage(command) {
+      const emit = (data) => this.onmessage?.({ data });
+      if (command === 'uci') queueMicrotask(() => emit('uciok'));
+      if (command === 'isready') queueMicrotask(() => emit('readyok'));
+      if (command.startsWith('go ')) queueMicrotask(() => {
+        emit('info depth 8 multipv 1 score cp 30 pv e2e4 e7e5');
+        emit('info depth 8 multipv 2 score cp 20 pv d2d4 d7d5');
+        emit('bestmove e2e4');
+      });
+    }
+    terminate() {}
+  }
+  globalThis.Worker = TestWorker;
+  const engine = new StockfishEngine('stockfish.js');
+  try {
+    const fen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    const result = await engine.analyzePosition(fen, 8);
+    assert.deepEqual(result.lines.map((line) => line.pv[0]), ['e2e4', 'd2d4']);
+    assert.equal(listed, 0);
+  } finally {
+    Chess.prototype.moves = originalMoves;
+    engine.terminate();
+    globalThis.Worker = originalWorker;
+  }
+});

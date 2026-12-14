@@ -422,14 +422,31 @@ export class StockfishEngine {
     }
     const turn = fen.split(" ")[1];
     // Every line must start with a move that is legal here and inside searchmoves; anything else is not graded.
-    const allowed = new Set(new Chess(fen).moves({ verbose: true }).map((m) => `${m.from}${m.to}${m.promotion ?? ""}`));
-    if (searchMoves.length) for (const uci of [...allowed]) if (!searchMoves.includes(uci)) allowed.delete(uci);
+    // Each reported root move is tried once on a board, which is far cheaper than listing every legal move.
+    const checked = new Map();
+    let board = null;
+    const allowed = (uci) => {
+      if (!checked.has(uci)) {
+        let ok = /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(uci) && (!searchMoves.length || searchMoves.includes(uci));
+        if (ok) {
+          board ??= new Chess(fen);
+          try {
+            board.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), ...(uci[4] ? { promotion: uci[4] } : {}) });
+            board.undo();
+          } catch {
+            ok = false;
+          }
+        }
+        checked.set(uci, ok);
+      }
+      return checked.get(uci);
+    };
     const exactLeaders = new Map();
     let iteration = [];
     let complete;
     const response = this.waitForOutput(45000, "Stockfish search timed out", (finish, fail) => (line) => {
       const parsed = parseUciInfoLine(line, turn);
-      if (parsed && !allowed.has(parsed.pv[0])) {
+      if (parsed && !allowed(parsed.pv[0])) {
         // A batch with a move that can't be played here is never complete.
         iteration = [];
         return;
