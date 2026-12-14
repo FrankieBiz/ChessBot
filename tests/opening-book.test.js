@@ -40,11 +40,14 @@ test('a frequent continuation from high-rated games fills a gap in the named lin
 });
 
 test('named moves can stay in book past the game-derived ply limit', () => {
+  // Knight tours that return to the start position, varied so no position occurs five times (an automatic draw).
+  const tours = [
+    'Nf3 Nf6 Nc3 Nc6 Nb1 Nb8 Ng1 Ng8', 'Nh3 Nh6 Na3 Na6 Nb1 Nb8 Ng1 Ng8', 'Nc3 Nc6 Nb1 Nb8',
+  ].join(' ').split(' ');
   const delayedSicilian = (count) => {
-    const shuffles = Array.from({ length: count }, (_, index) =>
-      `${2 * index + 1}. Na3 Na6 ${2 * index + 2}. Nb1 Nb8`).join(' ');
-    const start = count * 2 + 1;
-    return reviewBook(`${shuffles} ${start}. e4 c5 ${start + 1}. Nf3 Nc6 ${start + 2}. d4 cxd4 ${start + 3}. Nxd4 e6 *`);
+    const sans = [...tours.slice(0, count * 4), 'e4', 'c5', 'Nf3', 'Nc6', 'd4', 'cxd4', 'Nxd4', 'e6'];
+    const movetext = sans.map((san, index) => (index % 2 ? san : `${index / 2 + 1}. ${san}`)).join(' ');
+    return reviewBook(`${movetext} *`);
   };
 
   assert.ok(delayedSicilian(4)[24]);
@@ -70,8 +73,10 @@ test('repeated positions do not start an additional set of book moves', () => {
 });
 
 test('moves beyond the deepest book line are unlisted', () => {
-  const repeated = Array.from({ length: 10 }, (_, index) =>
-    `${2 * index + 1}. Nf3 Nf6 ${2 * index + 2}. Ng1 Ng8`).join(' ');
+  // 40 knight moves back to the start position, with no position five times (an automatic draw).
+  const walk = ('Nf3 Nf6 Nd4 Ng8 Nf3 Nf6 Ng1 Nd5 Nf3 Nb6 Ng1 Nd5 Nf3 Nb6 Ng1 Nd5 Nf3 Nb6 Nd4 Nd5 ' +
+    'Nb3 Nb6 Nd4 Nd5 Nb3 Nb6 Nd4 Nd5 Nb3 Nf6 Nd4 Ng8 Nb3 Nf6 Nd4 Ng8 Nf3 Nf6 Ng1 Ng8').split(' ');
+  const repeated = walk.map((san, index) => (index % 2 ? san : `${index / 2 + 1}. ${san}`)).join(' ');
   const book = reviewBook(`${repeated} 21. e4 e5 *`);
 
   assert.ok(book[1]);

@@ -66,6 +66,18 @@ test("results are scored from the user's side", () => {
   assert.equal(userResult(undefined, "b"), null);
 });
 
+test("unspecified markers score as forced draws or mates when terminal evaluation is forced", () => {
+  const stalemate = parseReviewGame('[SetUp "1"]\n[FEN "k7/8/1QK5/8/8/8/8/8 w - - 0 1"]\n\n1. Qc7 *');
+  assert.equal(userResult(stalemate.headers.Result, "w", stalemate.positions.at(-1).terminal), 0.5);
+  const rook75 = parseReviewGame('[SetUp "1"]\n[FEN "4k3/8/8/8/8/8/8/R3K3 w - - 148 80"]\n\n80. Ra2 Kd7 *');
+  assert.equal(userResult(rook75.headers.Result, "w", rook75.positions.at(-1).terminal), 0.5);
+  const mate = parseReviewGame("1. f3 e5 2. g4 Qh4# *");
+  assert.equal(userResult(mate.headers.Result, "w", mate.positions.at(-1).terminal), 0);
+  assert.equal(userResult(mate.headers.Result, "b", mate.positions.at(-1).terminal), 1);
+  const open = parseReviewGame("1. e4 e5 *");
+  assert.equal(userResult(open.headers.Result, "w", open.positions.at(-1).terminal), null);
+});
+
 test("a game's date comes from the Chess.com end time, then PGN headers, then the review date", () => {
   const endTime = Math.floor(new Date(2026, 10, 20, 12, 0).getTime() / 1000);
   assert.equal(gameDate({ endTime, headers: { Date: "2001.01.01" } }, "2026-11-24"), "2026-11-20");
@@ -363,4 +375,31 @@ test("pgnSideFor reads the White and Black tags", () => {
   assert.equal(pgnSideFor(pgn, ["", null, " BOB "]), "b");
   assert.equal(pgnSideFor("1. e4 *", ["alice"]), null);
   assert.equal(pgnSideFor(pgn, []), null);
+});
+
+test("pgnSideFor gives no side when the White or Black tag is ambiguous", () => {
+  const pgn = '[White "Alice"]\n[White "Carol"]\n[Black "Alice"]\n\n1. f3 e5 2. g4 Qh4# 1-0';
+  assert.equal(pgnSideFor(pgn, ["Alice"]), null);
+  assert.equal(pgnSideFor('[White "Bob"]\n[Black "Alice"]\n\n1. e4 *', ["alice"]), "b");
+  assert.equal(pgnSideFor('[White "Alice"]\n[Black "Alice"]\n\n1. e4 *', ["alice"]), null);
+});
+
+test("pgnSideFor ignores tag text inside comments and reads escaped quotes", () => {
+  assert.equal(pgnSideFor('[White "Alice"]\n[Black "Bob"]\n\n1. e4 {\n[White "Carol"]\n} *', ["alice"]), "w");
+  assert.equal(pgnSideFor('[White "Al\\"ice"]\n[Black "Bob"]\n\n1. e4 *', ['Al"ice']), "w");
+});
+
+test("pgnSideFor matches the parser on unknown escapes and CR-terminated comments", () => {
+  assert.equal(pgnSideFor('[White "Alice"] [White "A\\lice"] [Black "Bob"]\n\n1. f3 e5 2. g4 Qh4# 0-1', ["Alice"]), null);
+  assert.equal(pgnSideFor('[White "A\\lice"] [Black "Bob"]\n\n1. e4 *', ["Alice"]), null);
+  assert.equal(pgnSideFor('[White "A\\lice"] [Black "Bob"]\n\n1. e4 *', ["A\\lice"]), "w");
+  assert.equal(pgnSideFor('[White "Alice"]\n% ignored\r[White "Carol"]\n\n1. e4 *', ["Alice"]), null);
+});
+
+test("pgnSideFor gives no side when a column-one percent line splits the final duplicate tag", () => {
+  const m1 = '[White "Alice"] [Black "Bob"]\n[White\n% ignored\n"Carol"]\n\n1. f3 e5 2. g4 Qh4# 0-1';
+  assert.equal(pgnSideFor(m1, ["Alice"]), null);
+  assert.equal(pgnSideFor(m1, ["Carol"]), null);
+  assert.equal(pgnSideFor('[White "Alice"] [Black "Bob"]\n[\n% ignored\nWhite "Carol"]\n\n1. e4 *', ["Alice"]), null);
+  assert.equal(pgnSideFor('[White "Alice"] [Black "Bob"]\n[White "Carol"\n% ignored\n]\n\n1. e4 *', ["Alice"]), null);
 });

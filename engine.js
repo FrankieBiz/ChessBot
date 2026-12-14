@@ -1,5 +1,7 @@
 // Move scoring and the Stockfish UCI worker transport.
 
+import { Chess } from "./vendor/chess.js/chess.js";
+
 export const CLASSIFICATIONS = {
   brilliant:  { key: "brilliant",  label: "Brilliant",  symbol: "!!", color: "#26c6da" },
   great:      { key: "great",      label: "Great",      symbol: "!",  color: "#5c8bb0" },
@@ -308,6 +310,8 @@ export function summarizeLines(lines, turn) {
 }
 
 const MAX_SEARCH_NODES = 4_000_000;
+const INIT_TIMEOUT_MS = 20000;
+const STOCKFISH_LOAD_FAILED = "Stockfish could not be loaded. Reload the page and try again.";
 
 export class IncompleteStockfishSearch extends Error {}
 
@@ -340,7 +344,9 @@ export class StockfishEngine {
       if (this.worker === worker) this.terminate(new Error(`Stockfish worker error: ${message || "unknown error"}`));
     };
 
-    this.initPromise = this.waitForOutput(60000, "Stockfish initialization timed out", (finish) => (line) => {
+    // A healthy engine answers in a second or two. A failed WASM read is a rejection inside the worker that never
+    // reaches onerror, so this wait is the only way to notice it: keep it short and say what to do.
+    this.initPromise = this.waitForOutput(INIT_TIMEOUT_MS, STOCKFISH_LOAD_FAILED, (finish) => (line) => {
       if (line === "uciok") {
         worker.postMessage("setoption name Hash value 32");
         worker.postMessage("setoption name UCI_ShowWDL value true");
@@ -415,11 +421,38 @@ export class StockfishEngine {
       throw new RangeError(`Stockfish node budget must be an integer from 1 to ${MAX_SEARCH_NODES}`);
     }
     const turn = fen.split(" ")[1];
+    // Every line must start with a move that is legal here and inside searchmoves; anything else is not graded.
+    // Each reported root move is tried once on a board, which is far cheaper than listing every legal move.
+    const checked = new Map();
+    let board = null;
+    const allowed = (uci) => {
+      if (!checked.has(uci)) {
+        let ok = /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(uci) && (!searchMoves.length || searchMoves.includes(uci));
+        if (ok) {
+          board ??= new Chess(fen);
+          try {
+            const moved = board.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), ...(uci[4] ? { promotion: uci[4] } : {}) });
+            board.undo();
+            // chess.js ignores a promotion letter on an ordinary move, so compare the move it actually made.
+            ok = moved.lan === uci;
+          } catch {
+            ok = false;
+          }
+        }
+        checked.set(uci, ok);
+      }
+      return checked.get(uci);
+    };
     const exactLeaders = new Map();
     let iteration = [];
     let complete;
     const response = this.waitForOutput(45000, "Stockfish search timed out", (finish, fail) => (line) => {
       const parsed = parseUciInfoLine(line, turn);
+      if (parsed && !allowed(parsed.pv[0])) {
+        // A batch with a move that can't be played here is never complete.
+        iteration = [];
+        return;
+      }
       if (parsed) {
         // A stopped search can emit a new batch with some ranks from the previous depth.
         if (parsed.multipv === 1) {

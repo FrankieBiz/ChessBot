@@ -127,3 +127,69 @@ test("a priority task goes ahead of waiting review tasks, behind earlier priorit
   await Promise.all([first, ...queued]);
   assert.deepEqual(order, ["player 1", "player 2", "review 1", "review 2"]);
 });
+
+test("a primary engine that cannot start hands its task to the extra engines, and every task finishes", async () => {
+  let made = 0;
+  const primary = fakeEngine("primary", { failsToStart: true });
+  const pool = new EnginePool(() => fakeEngine(`extra-${++made}`), 4, primary);
+  const ran = [];
+  const results = await Promise.allSettled(Array.from({ length: 8 }, (_, index) => pool.run(async (engine) => {
+    ran.push(engine.name);
+    await tick();
+    return index;
+  })));
+  assert.deepEqual(results.map((result) => result.status), Array(8).fill("fulfilled"));
+  assert.ok(!ran.includes("primary"));
+  pool.abort();
+  assert.equal(primary.aborted, true);
+});
+
+test("when every engine fails to start, each engine is started once and every task is rejected", async () => {
+  let inits = 0;
+  const failing = (name) => ({ ...fakeEngine(name), async init() { inits++; throw new Error("wasm missing"); } });
+  const pool = new EnginePool(() => failing("extra"), 2, failing("primary"));
+  const results = await Promise.allSettled(Array.from({ length: 4 }, () => pool.run(async () => "never")));
+  assert.deepEqual(results.map((r) => r.status), Array(4).fill("rejected"));
+  assert.equal(inits, 2);
+  assert.match(results[3].reason.message, /wasm missing/);
+});
+
+test("a task moved off an engine that failed to start stays behind waiting priority tasks", async () => {
+  const order = [];
+  let releaseFirst;
+  const primary = fakeEngine("primary");
+  const extra = { ...fakeEngine("extra"), async init() { await new Promise((r) => setTimeout(r, 5)); throw new Error("oom"); } };
+  const pool = new EnginePool(() => extra, 2, primary);
+  // The primary is busy; the extra takes "review 1" and fails to start while two priority tasks wait.
+  const first = pool.run(() => new Promise((resolve) => { releaseFirst = resolve; }));
+  const queued = [pool.run(async () => order.push("review 1"))];
+  queued.push(pool.run(async () => order.push("player 1"), { priority: true }));
+  queued.push(pool.run(async () => order.push("player 2"), { priority: true }));
+  await new Promise((r) => setTimeout(r, 20));
+  releaseFirst();
+  await first;
+  await Promise.all(queued);
+  assert.deepEqual(order, ["player 1", "player 2", "review 1"]);
+});
+
+test("two failed engine starts keep the original enqueue order among waiting peers", async () => {
+  // Final review N3: each failed job went to the front of its class, reversing jobs 1 and 2.
+  const order = [];
+  let releaseFirst;
+  const primary = fakeEngine("primary");
+  await primary.init();
+  let made = 0;
+  const pool = new EnginePool(() => {
+    const delay = ++made === 1 ? 5 : 15;
+    return { ...fakeEngine(`extra-${made}`), async init() { await new Promise((r) => setTimeout(r, delay)); throw new Error("oom"); } };
+  }, 3, primary);
+  const holding = pool.run(() => new Promise((resolve) => { releaseFirst = resolve; }));
+  const job1 = pool.run(async () => order.push(1));
+  const job2 = pool.run(async () => order.push(2));
+  const job3 = pool.run(async () => order.push(3));
+  const job4 = pool.run(async () => order.push(4), { priority: true });
+  await new Promise((r) => setTimeout(r, 30));
+  releaseFirst();
+  await Promise.all([holding, job1, job2, job3, job4]);
+  assert.deepEqual(order, [4, 1, 2, 3]);
+});

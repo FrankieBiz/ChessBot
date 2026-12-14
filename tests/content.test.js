@@ -204,7 +204,14 @@ class FakeElement {
   querySelector(selectorList) {
     return this.querySelectorAll(selectorList)[0] || null;
   }
-  addEventListener() {}
+  addEventListener(type, fn) {
+    (this._listeners ??= new Map()).set(type, [...(this._listeners.get(type) ?? []), fn]);
+  }
+  /** A user click: like a browser, nothing happens on a disabled button. */
+  click() {
+    if (this.disabled) return;
+    for (const fn of this._listeners?.get("click") ?? []) fn({ type: "click", target: this });
+  }
   getBoundingClientRect() {
     let cur = this;
     while (cur) {
@@ -216,7 +223,7 @@ class FakeElement {
   scrollIntoView() {}
 }
 
-function createHarness(url = "https://www.chess.com/game/live/123456789") {
+function createHarness(url = "https://www.chess.com/game/live/123456789", { sendMessage = async () => ({ ok: true }), stored = {} } = {}) {
   const doc = {
     readyState: "complete",
     hidden: false,
@@ -274,8 +281,8 @@ function createHarness(url = "https://www.chess.com/game/live/123456789") {
     Set,
     MutationObserver: FakeMutationObserver,
     chrome: {
-      storage: { local: { get: async () => ({}), set: async () => {} } },
-      runtime: { sendMessage: async () => ({ ok: true }) },
+      storage: { local: { get: async () => ({ ...stored }), set: async () => {} } },
+      runtime: { sendMessage },
     },
     setTimeout(fn) {
       timers.push(fn);
@@ -418,4 +425,28 @@ test("modal and sidebar each get at most one ChessBot Review button and stray du
   win.location.href = "https://www.chess.com/home";
   tick();
   assert.equal(doc.querySelectorAll(".clgr-btn-wrapper").length, 0);
+});
+
+test("two quick clicks on ChessBot Review send one lookup", async () => {
+  const sent = [];
+  let answer;
+  const { doc, el, run, tick } = createHarness(undefined, {
+    stored: { fallbackUsername: "AliceTest" },
+    sendMessage: (message) => { sent.push(message); return new Promise((resolve) => { answer = resolve; }); },
+  });
+  const primaryBtn = el("a", { href: "/analysis/game/live/123456789" }, "Game Review");
+  const modal = el("div", { class: "game-over-modal-shell-container" }, "", [
+    el("div", { class: "game-over-modal-shell-content" }, "", [el("div", { class: "game-over-modal-shell-buttons" }, "", [primaryBtn])]),
+  ]);
+  doc.body.appendChild(el("div", { id: "board-layout-chessboard" }, "", [modal]));
+  run();
+  tick();
+  const button = doc.querySelector(".clgr-review-btn");
+  button.click();
+  button.click();
+  for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(sent.length, 1);
+  answer({ ok: false, error: "x" });
+  for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(button.disabled, false, "the button comes back after the answer");
 });

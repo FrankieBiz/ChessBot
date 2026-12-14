@@ -29,6 +29,13 @@ export class TrainingVersionError extends Error {
   }
 }
 
+export class TrainingTooLargeError extends Error {
+  constructor() {
+    super("This game is too large to save for practice. Your saved practice is unchanged.");
+    this.name = "TrainingTooLargeError";
+  }
+}
+
 // True when the stored version is absent or a number this build understands.
 const isWritableVersion = (stored) => stored === undefined || stored === null
   || (typeof stored === "number" && Number.isFinite(stored) && stored <= TRAINING_VERSION);
@@ -71,6 +78,11 @@ async function assertWritable(area) {
   if (!isWritableVersion(stored)) throw new TrainingVersionError();
 }
 
+const utf8 = new TextEncoder();
+// Bytes as storage.local counts them: UTF-8 key plus UTF-8 JSON value.
+const storedBytes = (entries) => Object.entries(entries)
+  .reduce((sum, [key, value]) => sum + utf8.encode(key).length + utf8.encode(JSON.stringify(value)).length, 0);
+
 const isQuotaError = (error) => error?.name === "QuotaExceededError" || /quota/i.test(String(error?.message ?? error));
 
 /** Save one reviewed game and its puzzles, delete puzzles that no longer qualify, then prune old games. */
@@ -91,20 +103,62 @@ async function saveReviewLocked(area, { game, puzzles, removedIds = [] }) {
       ? { ...puzzle, schedule, ...(kept.practiceWrite ? { practiceWrite: kept.practiceWrite } : {}) }
       : puzzle;
   }
+  // A game that can't fit the budget by itself would make pruning evict every saved game and then itself.
+  if (storedBytes(entries) > MAX_TRAINING_BYTES) throw new TrainingTooLargeError();
+  // What these keys held before any change, so a failed save can put them back: Web Storage writes key by key, so
+  // a quota error can land after the game record was already replaced.
+  const previous = await area.get(Object.keys(entries));
+  // The records the quota prune removes, with their values as they were stored.
+  const pruned = {};
   try {
     await area.set(entries);
   } catch (error) {
-    if (!isQuotaError(error)) throw error;
-    // The quota is full: make room, then retry once (a second failure propagates).
-    const { games } = await loadTraining(area);
-    await pruneGamesLocked(area, Math.max(1, Math.floor(games.size * 0.8)), Math.floor(MAX_ORPHAN_PUZZLES / 2));
-    await area.set(entries);
+    try {
+      if (!isQuotaError(error)) throw error;
+      // The quota is full: make room, then retry once.
+      const { games } = await loadTraining(area);
+      await pruneGamesLocked(area, Math.max(1, Math.floor(games.size * 0.8)), Math.floor(MAX_ORPHAN_PUZZLES / 2), MAX_TRAINING_BYTES, pruned);
+      await area.set(entries);
+    } catch (failure) {
+      // Undo in this order: first free the room the attempted entries hold, then put the pruned records back.
+      // Restoring first would fail for want of that room, and the pruned game would be lost for good.
+      await undoFailedSave(area, entries, previous, pruned);
+      throw failure;
+    }
   }
   if (removedIds.length) await area.remove(removedIds.map(puzzleStorageKey));
   try {
     await pruneGamesLocked(area);
   } catch {
     // Pruning is best-effort; the review itself is saved.
+  }
+}
+
+const jsonLength = (value) => JSON.stringify(value)?.length ?? 0;
+
+async function undoFailedSave(area, entries, previous, pruned) {
+  try {
+    const created = Object.keys(entries).filter((key) => !(key in previous));
+    if (created.length) await area.remove(created);
+    // Restore shrinking replacements before growing ones so key-by-key Web Storage frees room before reusing it.
+    const shrinking = {};
+    const growing = {};
+    for (const [key, value] of Object.entries(previous)) {
+      if (jsonLength(value) <= jsonLength(entries[key])) shrinking[key] = value;
+      else growing[key] = value;
+    }
+    if (Object.keys(shrinking).length) await area.set(shrinking);
+    if (Object.keys(growing).length) await area.set(growing);
+  } catch (undoError) {
+    console.warn("ChessBot: could not undo a failed practice save", undoError);
+  }
+  // Only the keys this prune removed, and never one of the save's own keys (put back above).
+  const restore = Object.fromEntries(Object.entries(pruned).filter(([key]) => !(key in entries)));
+  if (!Object.keys(restore).length) return;
+  try {
+    await area.set(restore);
+  } catch (restoreError) {
+    console.warn("ChessBot: could not restore pruned practice data", restoreError);
   }
 }
 
@@ -250,7 +304,8 @@ export function pruneGames(area, limit = MAX_GAMES, orphanLimit = MAX_ORPHAN_PUZ
 }
 
 // Progress (`practice:progress`) is never pruned: earned totals outlive the games they came from.
-async function pruneGamesLocked(area, limit = MAX_GAMES, orphanLimit = MAX_ORPHAN_PUZZLES, byteLimit = MAX_TRAINING_BYTES) {
+// `removed`, when given, receives each key about to be removed with its stored value, so a caller can put them back.
+async function pruneGamesLocked(area, limit = MAX_GAMES, orphanLimit = MAX_ORPHAN_PUZZLES, byteLimit = MAX_TRAINING_BYTES, removed = null) {
   const { games, puzzles } = await loadTraining(area);
   const sorted = [...games.values()].sort((a, b) => (a.reviewedAt ?? 0) - (b.reviewedAt ?? 0));
   const dropped = sorted.slice(0, Math.max(0, games.size - limit)).map((game) => game.gameKey);
@@ -267,7 +322,8 @@ async function pruneGamesLocked(area, limit = MAX_GAMES, orphanLimit = MAX_ORPHA
   const excess = Math.max(0, unmastered.length - orphanLimit);
   for (const puzzle of unmastered.slice(0, excess)) keys.push(puzzleStorageKey(puzzle.id));
   // Byte budget over what remains.
-  const size = (key, value) => key.length + JSON.stringify(value).length;
+  // UTF-8 bytes, as storage counts them, so a multibyte game can't slip past the byte limit.
+  const size = (key, value) => storedBytes({ [key]: value });
   const orphans = unmastered.slice(excess);
   const keptGames = sorted.filter((game) => keptKeys.has(game.gameKey));
   const keptPuzzles = [...puzzles.values()].filter((puzzle) => keptKeys.has(puzzle.gameKey));
@@ -290,6 +346,12 @@ async function pruneGamesLocked(area, limit = MAX_GAMES, orphanLimit = MAX_ORPHA
         total -= size(puzzleStorageKey(puzzle.id), puzzle);
         keys.push(puzzleStorageKey(puzzle.id));
       }
+    }
+  }
+  if (removed) {
+    for (const key of keys) {
+      const record = key.startsWith(GAME_PREFIX) ? games.get(key.slice(GAME_PREFIX.length)) : puzzles.get(key.slice(PUZZLE_PREFIX.length));
+      if (record !== undefined) removed[key] = record;
     }
   }
   if (keys.length) await area.remove(keys);

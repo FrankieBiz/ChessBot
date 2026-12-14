@@ -72,3 +72,40 @@ test("file names are safe and name the players", () => {
   assert.equal(pgnFileName({ White: "vmpc", Black: "adam soyadam", Date: "2026.10.01" }), "ChessBot_vmpc_vs_adam_soyadam_2026.10.01.pgn");
   assert.equal(pgnFileName({ Date: "????.??.??" }), "ChessBot_White_vs_Black.pgn");
 });
+
+const reexport = (pgn, parseReviewGame) => {
+  const { headers, positions } = parseReviewGame(pgn);
+  return { headers, pgn: annotatedPgn({ headers, moves: positions.slice(1).map(({ move }) => ({ san: move.san, color: move.color, number: move.number })) }) };
+};
+
+test("a tag with a backslash survives two export and re-import rounds without doubling", async () => {
+  const { parseReviewGame } = await import("../analysis.js");
+  let pgn = '[White "Alice"]\n[Black "C:\\\\path"]\n\n1. e4 e5 *';
+  for (let round = 1; round <= 2; round++) {
+    const out = reexport(pgn, parseReviewGame);
+    assert.equal(out.headers.Black, "C:\\path", `round ${round}`);
+    assert.match(out.pgn, /\[Black "C:\\\\path"\]/);
+    pgn = out.pgn;
+  }
+});
+
+test("a tag with an escaped quote can be read, exported and read again", async () => {
+  const { parseReviewGame } = await import("../analysis.js");
+  let pgn = '[White "Al\\"ice"]\n[Black "Bob"]\n\n1. e4 e5 *';
+  for (let round = 1; round <= 2; round++) {
+    const out = reexport(pgn, parseReviewGame);
+    assert.equal(out.headers.White, 'Al"ice', `round ${round}`);
+    assert.match(out.pgn, /\[White "Al\\"ice"\]/);
+    pgn = out.pgn;
+  }
+});
+
+test("a tag with a literal U+E000 survives export and re-import unchanged", async () => {
+  // Final review N2.
+  const { parseReviewGame } = await import("../analysis.js");
+  const pgn = '[White "A\uE000B \\"C\\""]\n[Black "Bob"]\n\n1. e4 e5 *';
+  const out = reexport(pgn, parseReviewGame);
+  assert.equal(out.headers.White, 'A\uE000B "C"');
+  const second = reexport(out.pgn, parseReviewGame);
+  assert.equal(second.headers.White, 'A\uE000B "C"');
+});

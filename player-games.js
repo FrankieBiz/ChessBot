@@ -8,6 +8,8 @@ export const RECENT_LIMIT = 20;
 export const MAX_MONTHS = 24;
 const RETRY_DELAYS_MS = [1000, 2000, 4000];
 const FRESH_MS = 5 * 60 * 1000;
+// A stalled connection otherwise leaves "Loading games…" on screen forever.
+const REQUEST_TIMEOUT_MS = 15000;
 
 const USERNAME = /^[a-zA-Z0-9_-]{3,30}$/;
 
@@ -117,7 +119,9 @@ export function resultForPlayer(game, username) {
     return { outcome: "loss", text: reason ? `Lost ${reason}` : "Lost" };
   }
   if (DRAW_CODES[mine]) return { outcome: "draw", text: DRAW_CODES[mine] };
-  return { outcome: "draw", text: "Drawn" };
+  if (DRAW_CODES[theirs]) return { outcome: "draw", text: DRAW_CODES[theirs] };
+  // A code Chess.com hasn't documented is not evidence of a draw.
+  return { outcome: null, text: "Result unknown" };
 }
 
 const CLASS_LABEL = { bullet: "Bullet", blitz: "Blitz", rapid: "Rapid", daily: "Daily" };
@@ -125,6 +129,8 @@ export const TIME_CLASSES = Object.keys(CLASS_LABEL);
 
 /** "3+2 Blitz", "10 min Rapid", "30 sec Bullet", "Daily · 3 days". */
 export function formatTimeControl(timeControl, timeClass) {
+  if (typeof timeClass !== "string") timeClass = "";
+  if (typeof timeControl !== "string" && typeof timeControl !== "number") timeControl = "";
   const label = CLASS_LABEL[timeClass] ?? (timeClass ? timeClass[0].toUpperCase() + timeClass.slice(1) : "");
   const text = String(timeControl ?? "");
   const daily = /^1\/(\d+)$/.exec(text);
@@ -211,8 +217,8 @@ export function gameRow(game, username) {
     id: gameIdFromUrl(game.url) ?? game.uuid,
     url: game.url ?? "",
     endTime: game.end_time,
-    timeClass: game.time_class ?? "",
-    timeControl: game.time_control ?? "",
+    timeClass: typeof game.time_class === "string" ? game.time_class : "",
+    timeControl: typeof game.time_control === "string" ? game.time_control : "",
     timeText: formatTimeControl(game.time_control, game.time_class),
     rated: Boolean(game.rated),
     color,
@@ -225,8 +231,8 @@ export function gameRow(game, username) {
       gameId: gameIdFromUrl(game.url) ?? game.uuid,
       url: game.url ?? "",
       pgn: game.pgn,
-      timeClass: game.time_class ?? "",
-      timeControl: game.time_control ?? "",
+      timeClass: typeof game.time_class === "string" ? game.time_class : "",
+      timeControl: typeof game.time_control === "string" ? game.time_control : "",
       rated: Boolean(game.rated),
       endTime: game.end_time,
       accuracies: game.accuracies ?? null,
@@ -243,6 +249,14 @@ export function tally(rows) {
   return counts;
 }
 
+export const RECENT_GAMES_LIMIT = 15;
+
+/** The recent-games list with `payload` first and no other copy of its game, at most RECENT_GAMES_LIMIT long. */
+export function withRecentGame(recent, payload, limit = RECENT_GAMES_LIMIT) {
+  const others = (Array.isArray(recent) ? recent : []).filter((game) => game?.gameId !== payload.gameId);
+  return [payload, ...others].slice(0, limit);
+}
+
 export class ChessComError extends Error {
   /** kind: "rate-limited" | "network" | "unavailable" | "http" */
   constructor(kind, message) {
@@ -255,10 +269,35 @@ export class ChessComError extends Error {
 const monthOf = (url) => /\/games\/(\d{4})\/(\d{2})\/?$/.exec(String(url ?? ""));
 
 /**
+ * The PubAPI URL for one of `user`'s monthly archives, rebuilt from API_ROOT, or null unless `entry` is exactly
+ * such a URL (HTTPS, api.chess.com, this player, no query). The archive list never chooses where requests go.
+ */
+export function canonicalMonthUrl(entry, user) {
+  let parsed;
+  let owner;
+  try {
+    parsed = new URL(String(entry ?? ""));
+    owner = decodeURIComponent(/^\/pub\/player\/([^/]+)\//.exec(parsed.pathname)?.[1] ?? "");
+  } catch {
+    return null;
+  }
+  const root = new URL(API_ROOT);
+  if (parsed.protocol !== root.protocol || parsed.host !== root.host || parsed.search || parsed.hash) return null;
+  const match = /^\/pub\/player\/[^/]+\/games\/(\d{4})\/(\d{2})\/?$/.exec(parsed.pathname);
+  if (!match || normalizeUsername(owner) !== user) return null;
+  return `${API_ROOT}${encodeURIComponent(user)}/games/${match[1]}/${match[2]}`;
+}
+
+/**
  * A PubAPI client: sequential JSON requests, a short-lived cache (past months are kept for the session, since a
  * finished month no longer changes), and backoff on HTTP 429 that honours Retry-After.
  */
-export function createChessComClient({ fetch = globalThis.fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = () => Date.now() } = {}) {
+export function createChessComClient({
+  fetch = globalThis.fetch,
+  sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
+  now = () => Date.now(),
+  timeout = (ms) => AbortSignal.timeout(ms),
+} = {}) {
   const cache = new Map();
 
   const isPastMonth = (url) => {
@@ -268,15 +307,19 @@ export function createChessComClient({ fetch = globalThis.fetch, sleep = (ms) =>
     return Number(match[1]) * 12 + Number(match[2]) < today.getUTCFullYear() * 12 + today.getUTCMonth() + 1;
   };
 
-  async function getJson(url) {
+  /** `isValid(data)` checks an OK answer's shape before it is cached; a wrong shape is an unreadable answer. */
+  async function getJson(url, isValid = () => true) {
     const hit = cache.get(url);
     if (hit && (hit.permanent || now() - hit.at < FRESH_MS)) return hit.value;
     for (let attempt = 0; ; attempt++) {
       let response;
+      // One signal covers the request and reading its body.
+      const signal = timeout(REQUEST_TIMEOUT_MS);
       try {
-        response = await fetch(url, { headers: { Accept: "application/json" } });
-      } catch {
-        throw new ChessComError("network", "Couldn't reach Chess.com.");
+        response = await fetch(url, { headers: { Accept: "application/json" }, signal });
+      } catch (error) {
+        console.warn("ChessBot: Chess.com request failed", url, error);
+        throw new ChessComError("network", signal.aborted ? "Chess.com took too long to answer." : "Couldn't reach Chess.com.");
       }
       if (response.status === 429) {
         if (attempt >= RETRY_DELAYS_MS.length) throw new ChessComError("rate-limited", "Chess.com is limiting requests right now.");
@@ -294,7 +337,13 @@ export function createChessComClient({ fetch = globalThis.fetch, sleep = (ms) =>
       let data;
       try {
         data = await response.json();
-      } catch {
+      } catch (error) {
+        console.warn("ChessBot: Chess.com response unreadable", url, error);
+        if (signal.aborted) throw new ChessComError("network", "Chess.com took too long to answer.");
+        throw new ChessComError("http", "Chess.com sent a response ChessBot couldn't read.");
+      }
+      if (!isValid(data)) {
+        console.warn("ChessBot: Chess.com answer has an unexpected shape", url, data);
         throw new ChessComError("http", "Chess.com sent a response ChessBot couldn't read.");
       }
       const value = { status: response.status, data };
@@ -307,7 +356,7 @@ export function createChessComClient({ fetch = globalThis.fetch, sleep = (ms) =>
   async function profile(username) {
     const user = normalizeUsername(username);
     if (!user) return null;
-    const { data } = await getJson(`${API_ROOT}${encodeURIComponent(user)}`);
+    const { data } = await getJson(`${API_ROOT}${encodeURIComponent(user)}`, (body) => Boolean(body) && typeof body === "object");
     if (!data) return null;
     return { username: data.username ?? user, avatar: avatarUrl(data.avatar), name: typeof data.name === "string" ? data.name : "" };
   }
@@ -319,10 +368,11 @@ export function createChessComClient({ fetch = globalThis.fetch, sleep = (ms) =>
   async function recentGames(username, { limit = RECENT_LIMIT, maxMonths = MAX_MONTHS, isCancelled = () => false } = {}) {
     const user = normalizeUsername(username);
     if (!user) return { status: "unavailable", games: [] };
-    const archives = await getJson(`${API_ROOT}${encodeURIComponent(user)}/games/archives`);
+    const archives = await getJson(`${API_ROOT}${encodeURIComponent(user)}/games/archives`, (body) => Array.isArray(body?.archives));
     if (!archives.data) return { status: "unavailable", games: [] };
-    const months = (Array.isArray(archives.data.archives) ? archives.data.archives : [])
-      .filter((url) => monthOf(url))
+    const months = [...new Set((Array.isArray(archives.data.archives) ? archives.data.archives : [])
+      .map((entry) => canonicalMonthUrl(entry, user))
+      .filter(Boolean))]
       .sort((a, b) => {
         const [, ya, ma] = monthOf(a);
         const [, yb, mb] = monthOf(b);
@@ -333,9 +383,13 @@ export function createChessComClient({ fetch = globalThis.fetch, sleep = (ms) =>
     let read = 0;
     for (const url of months) {
       if (isCancelled()) return { status: "cancelled", games: [] };
-      const { data } = await getJson(url);
+      const { data } = await getJson(url, (body) => Array.isArray(body?.games));
       read++;
-      if (Array.isArray(data?.games)) collected.push(...data.games);
+      // One push per row: spreading a large month into a single call overflows the argument stack.
+      // Only the player's own games count toward the limit; a month can list games they did not play.
+      if (Array.isArray(data?.games)) {
+        for (const game of data.games) if (isEligibleGame(game) && playerColor(game, user)) collected.push(game);
+      }
       if (selectRecentGames(collected, limit).length >= limit) break;
     }
     const games = selectRecentGames(collected, limit).map((game) => gameRow(game, user)).filter(Boolean);

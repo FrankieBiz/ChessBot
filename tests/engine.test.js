@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { classifyMove, computeGameAccuracy, computeProGameAccuracy, formatEval, gameMoveScore, parseUciInfoLine, StockfishEngine } from '../engine.js';
+import { IncompleteStockfishSearch, classifyMove, computeGameAccuracy, computeProGameAccuracy, formatEval, gameMoveScore, parseUciInfoLine, StockfishEngine } from '../engine.js';
 import { CHESSCOM_ACCURACY_FIXTURES } from './fixtures/chesscom-accuracy.js';
 
 const move = {
@@ -225,6 +225,141 @@ test('a slow search that keeps reporting finishes, and a silent one times out', 
     t.mock.timers.tick(45_000);
     await assert.rejects(stuck, /timed out/);
     assert.ok(silent);
+  } finally {
+    engine.terminate();
+    globalThis.Worker = originalWorker;
+  }
+});
+
+test('an engine whose worker never finishes loading fails within 20 s with a readable message', async (t) => {
+  const originalWorker = globalThis.Worker;
+  // Like a Stockfish worker whose WASM read failed: it never answers "uci" and never fires onerror.
+  class DeadWorker {
+    postMessage() {}
+    terminate() {}
+  }
+  globalThis.Worker = DeadWorker;
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const engine = new StockfishEngine('stockfish.js');
+  try {
+    let outcome = null;
+    engine.init().then(() => { outcome = 'ready'; }, (error) => { outcome = error; });
+    t.mock.timers.tick(20_000);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.ok(outcome instanceof Error, 'init still pending after 20 s');
+    assert.match(outcome.message, /^Stockfish could not be loaded\. Reload the page/);
+  } finally {
+    engine.terminate();
+    globalThis.Worker = originalWorker;
+  }
+});
+
+test('a search whose lines start with an illegal move is incomplete, so no grade is issued from it', async () => {
+  const originalWorker = globalThis.Worker;
+  class LyingWorker {
+    postMessage(command) {
+      const emit = (data) => this.onmessage?.({ data });
+      if (command === 'uci') queueMicrotask(() => emit('uciok'));
+      if (command === 'isready') queueMicrotask(() => emit('readyok'));
+      if (command.startsWith('go ')) queueMicrotask(() => {
+        emit('info depth 14 multipv 1 score cp 900 pv e2e5');
+        emit('info depth 14 multipv 2 score cp 0 pv e2e4');
+        emit('bestmove e2e5');
+      });
+    }
+    terminate() {}
+  }
+  globalThis.Worker = LyingWorker;
+  const engine = new StockfishEngine('stockfish.js');
+  try {
+    const fen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    await assert.rejects(engine.analyzePosition(fen, 14), IncompleteStockfishSearch);
+  } finally {
+    engine.terminate();
+    globalThis.Worker = originalWorker;
+  }
+});
+
+test('a line outside the requested searchmoves is incomplete too', async () => {
+  const originalWorker = globalThis.Worker;
+  class StrayWorker {
+    postMessage(command) {
+      const emit = (data) => this.onmessage?.({ data });
+      if (command === 'uci') queueMicrotask(() => emit('uciok'));
+      if (command === 'isready') queueMicrotask(() => emit('readyok'));
+      if (command.startsWith('go ')) queueMicrotask(() => {
+        emit('info depth 14 multipv 1 score cp 40 pv d2d4');
+        emit('bestmove d2d4');
+      });
+    }
+    terminate() {}
+  }
+  globalThis.Worker = StrayWorker;
+  const engine = new StockfishEngine('stockfish.js');
+  try {
+    const fen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    await assert.rejects(engine.analyzePosition(fen, 14, { multiPv: 1, searchMoves: ['e2e4'] }), IncompleteStockfishSearch);
+    const ok = await engine.analyzePosition(fen, 14, { multiPv: 1, searchMoves: ['d2d4'] });
+    assert.equal(ok.bestMove, 'd2d4');
+  } finally {
+    engine.terminate();
+    globalThis.Worker = originalWorker;
+  }
+});
+
+test('the root-move check tries only the moves Stockfish reports, without listing every legal move', async () => {
+  // Listing every move (with SAN) for each search cost about a tenth of a long review's main thread.
+  const { Chess } = await import('../vendor/chess.js/chess.js');
+  const originalMoves = Chess.prototype.moves;
+  const originalWorker = globalThis.Worker;
+  let listed = 0;
+  Chess.prototype.moves = function (...args) { listed++; return originalMoves.apply(this, args); };
+  class TestWorker {
+    postMessage(command) {
+      const emit = (data) => this.onmessage?.({ data });
+      if (command === 'uci') queueMicrotask(() => emit('uciok'));
+      if (command === 'isready') queueMicrotask(() => emit('readyok'));
+      if (command.startsWith('go ')) queueMicrotask(() => {
+        emit('info depth 8 multipv 1 score cp 30 pv e2e4 e7e5');
+        emit('info depth 8 multipv 2 score cp 20 pv d2d4 d7d5');
+        emit('bestmove e2e4');
+      });
+    }
+    terminate() {}
+  }
+  globalThis.Worker = TestWorker;
+  const engine = new StockfishEngine('stockfish.js');
+  try {
+    const fen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    const result = await engine.analyzePosition(fen, 8);
+    assert.deepEqual(result.lines.map((line) => line.pv[0]), ['e2e4', 'd2d4']);
+    assert.equal(listed, 0);
+  } finally {
+    Chess.prototype.moves = originalMoves;
+    engine.terminate();
+    globalThis.Worker = originalWorker;
+  }
+});
+
+test('a root move with a promotion letter on a move that is not a promotion is illegal', async () => {
+  const originalWorker = globalThis.Worker;
+  class OddWorker {
+    postMessage(command) {
+      const emit = (data) => this.onmessage?.({ data });
+      if (command === 'uci') queueMicrotask(() => emit('uciok'));
+      if (command === 'isready') queueMicrotask(() => emit('readyok'));
+      if (command.startsWith('go ')) queueMicrotask(() => {
+        emit('info depth 14 multipv 1 score cp 30 pv e2e4q');
+        emit('bestmove e2e4q');
+      });
+    }
+    terminate() {}
+  }
+  globalThis.Worker = OddWorker;
+  const engine = new StockfishEngine('stockfish.js');
+  try {
+    const fen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    await assert.rejects(engine.analyzePosition(fen, 14, { multiPv: 1 }), IncompleteStockfishSearch);
   } finally {
     engine.terminate();
     globalThis.Worker = originalWorker;

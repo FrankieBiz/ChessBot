@@ -36,3 +36,19 @@ test("ignores a different game move, illegal reply, and a sound grade", () => {
   assert.equal(evidence(game, ["g2g4", "e5e8"]), null);
   assert.equal(evidence(game, ["g2g4", "d8h4"], "best"), null);
 });
+
+test("coach evidence reads the board from the position, without replaying the game before it", () => {
+  // Replaying every earlier move for each graded move made a long review's cost grow with the square of its length.
+  const position = parseReviewGame("1. e4 a6 2. e5 d5 *").positions.at(-1);
+  let historyReads = 0;
+  const { initialFen, history } = position.searchOptions;
+  position.searchOptions = { initialFen, get history() { historyReads++; return history; } };
+  const hint = coachEvidence(position, { classification: { key: "blunder" }, playedPv: ["d7d5", "e5d6"] });
+  assert.match(hint.text, /captures the pawn on d5/);
+  assert.equal(historyReads, 0);
+});
+
+test("coach evidence keeps en passant from the position's FEN", () => {
+  const hint = evidence("1. e4 a6 2. e5 d5 *", ["d7d5", "e5d6"]);
+  assert.equal(hint.san, "exd6");
+});

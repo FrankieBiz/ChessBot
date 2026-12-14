@@ -1,5 +1,6 @@
 // Cross-game weakness report. Pure functions: no storage, clock, or DOM access.
 import { Chess } from "./vendor/chess.js/chess.js";
+import { readTags } from "./analysis.js";
 import { computeGameInsights, generateLocalCoachInsight } from "./coach.js";
 import { PUZZLE_GRADES, localDate } from "./deck.js";
 import { ACCURACY_MODEL_VERSION, computeGameAccuracy, computeProGameAccuracy, evalToWinWhite } from "./engine.js";
@@ -50,11 +51,16 @@ export function isLowClock(seconds, baseSeconds) {
   return seconds < Math.max(LOW_CLOCK_FLOOR, LOW_CLOCK_SHARE * baseSeconds);
 }
 
-/** The user's score from a PGN result tag: 1, 0.5, or 0, or null when unknown. */
-export function userResult(resultTag, color) {
+/** The user's score from a PGN result tag (or forced terminal outcome when unspecified): 1, 0.5, 0, or null. */
+export function userResult(resultTag, color, terminal = null) {
   if (resultTag === "1/2-1/2") return 0.5;
   if (resultTag === "1-0") return color === "w" ? 1 : 0;
   if (resultTag === "0-1") return color === "b" ? 1 : 0;
+  if (terminal) {
+    if (!terminal.checkmate) return 0.5;
+    if (terminal.winWhite === 100) return color === "w" ? 1 : 0;
+    if (terminal.winWhite === 0) return color === "b" ? 1 : 0;
+  }
   return null;
 }
 
@@ -270,12 +276,21 @@ export function confirmedSide({ colorConfirmed, playedColor, accountUsername, wh
 
 /** The side a PGN's White/Black tags give the user, or null. Names are compared case-insensitively. */
 export function pgnSideFor(pgnText, names) {
-  const tag = (name) => new RegExp(`^\\s*\\[${name}\\s+"([^"]*)"\\]`, "im").exec(String(pgnText ?? ""))?.[1]?.trim().toLowerCase();
-  const white = tag("White");
-  const black = tag("Black");
+  // Complete tag pairs only, read by the same reader as the parser: not tag-like text in comments.
+  const { tags } = readTags(pgnText ?? "");
+  const tag = (name) => new Set(tags.filter((entry) => entry.name.toLowerCase() === name.toLowerCase())
+    .map((entry) => entry.value.trim().toLowerCase()));
+  const whites = tag("White");
+  const blacks = tag("Black");
+  // A tag given twice with different names makes the sides ambiguous, so no side is suggested.
+  if (whites.size > 1 || blacks.size > 1) return null;
+  const [white] = whites;
+  const [black] = blacks;
   for (const name of names ?? []) {
     if (typeof name !== "string" || !name.trim()) continue;
     const wanted = name.trim().toLowerCase();
+    // Both sides with the same name can't tell the user's side either.
+    if (white === wanted && black === wanted) return null;
     if (white === wanted) return "w";
     if (black === wanted) return "b";
   }

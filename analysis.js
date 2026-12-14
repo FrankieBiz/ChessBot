@@ -37,11 +37,15 @@ const PASS_AGREEMENT_LOSS = 2.5;
 const SEVERITY_LIMITS = [GRADE_LOSS_LIMITS.inaccuracy, GRADE_LOSS_LIMITS.blunder];
 const DEEP_CHECK_PASSES = [1_500_000, 3_000_000];
 const DEEP_CHECK_MAX_DEPTH = 26;
+// Each position keeps its own copy of the move list, so memory grows with the square of the length.
+// The longest recorded serious game is 538 plies; 1,200 leaves room and keeps a tab far from its memory limit.
+export const MAX_REVIEW_PLIES = 1200;
 
-export function terminalPosition(game, last = false, result) {
+/** `automaticDraw`: the position is drawn by rule (fivefold repetition or the 75-move rule) whatever the result says. */
+export function terminalPosition(game, last = false, result, automaticDraw = false) {
   const mate = game.isCheckmate();
-  const draw = game.isStalemate() || game.isInsufficientMaterial() ||
-    (last && result === "1/2-1/2" && game.isDraw());
+  const draw = !mate && (game.isStalemate() || game.isInsufficientMaterial() || automaticDraw ||
+    (last && result === "1/2-1/2" && game.isDraw()));
   if (!mate && !draw) return null;
   const winner = mate ? (game.turn() === "b" ? 1 : -1) : 0;
   return {
@@ -53,20 +57,190 @@ export function terminalPosition(game, last = false, result) {
   };
 }
 
+// chess.js 1.4 cannot read an escaped quote inside a tag value and keeps escapes in the values it returns,
+// so escaped quotes travel through it as an unused private-use sentinel picked per input and every value is unescaped afterwards.
+function absentSentinel(text) {
+  if (!text.includes("\uE000")) return "\uE000";
+  const used = new Set();
+  for (const ch of text) {
+    const code = ch.codePointAt(0);
+    if ((code >= 0xE000 && code <= 0xF8FF) || (code >= 0xF0000 && code <= 0xFFFFD)) used.add(code);
+  }
+  for (let code = 0xE000; code <= 0xF8FF; code++) {
+    if (!used.has(code)) return String.fromCharCode(code);
+  }
+  for (let code = 0xF0000; code <= 0xFFFFD; code++) {
+    if (!used.has(code)) return String.fromCodePoint(code);
+  }
+  throw new Error("Could not parse this PGN.");
+}
+
+const unescapeTag = (value, quote = '"') => {
+  let out = "";
+  for (let i = 0; i < value.length; i++) {
+    if (value[i] === "\\" && (value[i + 1] === "\\" || (quote && value.startsWith(quote, i + 1)))) {
+      const token = value[i + 1] === "\\" ? "\\" : quote;
+      out += token;
+      i += token.length;
+    } else {
+      out += value[i];
+    }
+  }
+  return out;
+};
+
+const readTagValue = (value, sentinel) => typeof value === "string"
+  ? unescapeTag(value, sentinel).replaceAll(sentinel, '"')
+  : value;
+
+/**
+ * The PGN's tag pairs, read in one pass: { tags: [{ name, value }], severalGames }. Comments ({...}, ; to end of
+ * line, % lines) are skipped, quoted values are read with their escapes, and whitespace between tokens may include
+ * line breaks. A tag pair after movetext means a second game in the same paste. Every character is visited once.
+ */
+export function readTags(pgn) {
+  const text = String(pgn ?? "");
+  const tags = [];
+  let movetext = false;
+  let severalGames = false;
+  let i = 0;
+  const isSpace = (c) => c === " " || c === "\t" || c === "\n" || c === "\r" || c === "\f" || c === "\v";
+  // Match ^%[^\r\n]* in parseReviewGame: % in column 1 ignores the rest of the line anywhere between tokens, including inside a tag pair.
+  const isPercentLine = (at) => text[at] === "%" &&
+    (at === 0 || text[at - 1] === "\n" || text[at - 1] === "\r" || text[at - 1] === "\u2028" || text[at - 1] === "\u2029");
+  const skipToLineEnd = (at) => {
+    while (at < text.length && text[at] !== "\n" && text[at] !== "\r") at++;
+    return at;
+  };
+  const skipGap = (at) => {
+    while (at < text.length) {
+      if (isSpace(text[at])) at++;
+      else if (isPercentLine(at)) at = skipToLineEnd(at);
+      else break;
+    }
+    return at;
+  };
+  // A quoted string from the opening quote: [end index, unescaped value]. An unterminated one runs to the end.
+  const quoted = (at) => {
+    const start = at + 1;
+    for (at++; at < text.length && text[at] !== '"'; at++) {
+      if (text[at] === "\\" && at + 1 < text.length) at++;
+    }
+    return [at + 1, unescapeTag(text.slice(start, at))];
+  };
+  while (i < text.length) {
+    i = skipGap(i);
+    if (i >= text.length) break;
+    const c = text[i];
+    if (c === "{") {
+      const close = text.indexOf("}", i + 1);
+      i = close < 0 ? text.length : close + 1;
+    } else if (c === ";") {
+      i = skipToLineEnd(i);
+    } else if (c === "[") {
+      // A complete tag pair: [ Name "value" ]. Anything else is treated as movetext.
+      let at = skipGap(i + 1);
+      const nameStart = at;
+      while (at < text.length && /[A-Za-z0-9_]/.test(text[at])) at++;
+      const name = text.slice(nameStart, at);
+      at = skipGap(at);
+      if (name && text[at] === '"') {
+        const [afterValue, value] = quoted(at);
+        const close = skipGap(afterValue);
+        if (text[close] === "]") {
+          if (movetext) severalGames = true;
+          tags.push({ name, value });
+          i = close + 1;
+          continue;
+        }
+      }
+      movetext = true;
+      i++;
+    } else if (c === '"') {
+      movetext = true;
+      [i] = quoted(i);
+    } else {
+      movetext = true;
+      while (i < text.length && !isSpace(text[i]) && !"{;[\"".includes(text[i])) i++;
+    }
+  }
+  return { tags, severalGames };
+}
+
+/** True when tag pairs follow movetext: a second game in the same paste. */
+export function hasSeveralGames(pgn) {
+  return readTags(pgn).severalGames;
+}
+
+/**
+ * A PGN tag value for display. A value that contains markup such as `<b>Alice</b>` shows `fallback` instead, so
+ * the page never shows literal HTML; the PGN itself keeps the original text.
+ */
+export function displayTagText(value, fallback = "") {
+  const text = typeof value === "string" ? value.trim() : "";
+  if (!text || /<\/?[A-Za-z][^<>]*>/.test(text)) return fallback;
+  return text;
+}
+
+/** Effective PGN result (`"1-0"`, `"0-1"`, `"1/2-1/2"`, or `"*"`): an unspecified marker uses a forced outcome. */
+export function effectiveGameResult(headers = {}, positions = []) {
+  const declared = headers.Result?.trim();
+  if (declared === "1-0" || declared === "0-1" || declared === "1/2-1/2") return declared;
+  const terminal = positions.at(-1)?.terminal;
+  if (!terminal) return declared || "*";
+  if (terminal.checkmate) return terminal.winWhite === 100 ? "1-0" : "0-1";
+  return "1/2-1/2";
+}
+
 export function parseReviewGame(pgn, archiveTimeControl) {
+  const { tags, severalGames } = readTags(pgn);
+  if (severalGames) throw new Error("This PGN has several games. Paste one game at a time.");
+  const conflictError = (side, first, second) => new Error(
+    `This PGN names two different ${side} players ("${first}" and "${second}"). Keep one ${side} tag and try again.`);
+  // chess.js keeps the last of two player tags while other readers take the first, so the two would disagree on sides.
+  for (const side of ["White", "Black"]) {
+    const names = new Set(tags.filter((tag) => tag.name === side).map((tag) => tag.value.trim()));
+    if (names.size > 1) throw conflictError(side, ...names);
+  }
+  const tagQuote = absentSentinel(pgn);
   const parser = new Chess();
   // chess.js expects one comment per move. Keep braces in line comments as text.
-  const withBraceComments = pgn.replace(/"(?:\\.|[^"\\])*"|\{[^{}]*\}|;[^\r\n]*|^%[^\r\n]*/gm, (token) => {
+  // The closing quote is optional so an unterminated quote is one linear match, not a rescan from every quote.
+  const withBraceComments = pgn.replace(/"(?:\\.|[^"\\])*"?|\{[^{}]*\}|;[^\r\n]*|^%[^\r\n]*/gm, (token) => {
     if (token.startsWith(";")) return `{${token.slice(1).replace(/[{}]/g, " ")}}`;
+    if (token.startsWith('"')) return token.replace(/\\(.)/g, (pair, char) => (char === '"' ? `\\${tagQuote}` : pair));
     return token.startsWith("%") ? "" : token;
   });
   // Lichess can emit adjacent draw-offer and clock comments for a single move.
-  const combined = withBraceComments.replace(/"(?:\\.|[^"\\])*"|\{[^{}]*\}(?:\s*\{[^{}]*\})+/g,
+  // A single comment is matched too, so a quote inside it can't start a "tag value" that swallows the comments after it.
+  const combined = withBraceComments.replace(/"(?:\\.|[^"\\])*"?|\{[^{}]*\}(?:\s*\{[^{}]*\})*/g,
     (block) => block.startsWith("{") ? block.replace(/\}\s*\{/g, " ") : block);
   parser.loadPgn(combined);
-  const headers = parser.getHeaders();
+  const headers = Object.fromEntries(Object.entries(parser.getHeaders()).map(([key, value]) => [key, readTagValue(value, tagQuote)]));
+  for (const side of ["White", "Black"]) {
+    const seen = tags.find((tag) => tag.name === side)?.value.trim();
+    const parsed = headers[side]?.trim();
+    if ((seen === undefined && parsed && parsed !== "?") || (seen !== undefined && parsed !== seen)) {
+      throw conflictError(side, seen ?? "?", parsed);
+    }
+  }
   const history = parser.history({ verbose: true });
   if (!history.length) throw new Error("No legal chess moves found in this PGN.");
+  if (history.length > MAX_REVIEW_PLIES) {
+    throw new Error(`This game is too long to review (${Math.ceil(history.length / 2)} moves). ` +
+      `ChessBot reviews games of up to ${MAX_REVIEW_PLIES / 2} moves.`);
+  }
+  // Checkmate decides the game, so a Result tag or movetext marker that disagrees would credit the wrong side.
+  const explicitResults = tags.filter((tag) => tag.name === "Result").map((tag) => tag.value.trim());
+  if (parser.isCheckmate()) {
+    const actual = parser.turn() === "w" ? "0-1" : "1-0";
+    for (const candidate of [...explicitResults, headers.Result]) {
+      if (["1-0", "0-1", "1/2-1/2"].includes(candidate) && candidate !== actual) {
+        throw new Error(`This PGN says ${candidate}, but the game ends in checkmate, so the result is ${actual}. ` +
+          "Fix the Result and try again.");
+      }
+    }
+  }
 
   const initialFen = history[0].before;
   const game = new Chess(initialFen);
@@ -82,6 +256,9 @@ export function parseReviewGame(pgn, archiveTimeControl) {
   const lichessRatings = readLichessRatings(headers);
   const played = [];
   const positions = [];
+  // How often each position (placement, side to move, castling, en passant) has occurred.
+  const repeats = new Map();
+  const badDrawResult = [...explicitResults, headers.Result].find((r) => r === "1-0" || r === "0-1");
   for (let ply = 0; ply <= history.length; ply++) {
     let move = null;
     if (ply > 0) {
@@ -93,13 +270,36 @@ export function parseReviewGame(pgn, archiveTimeControl) {
       played.push(uci);
     }
     const fen = game.fen();
+    // Automatic draws end the game at once, like checkmate: stalemate (no legal move anyway),
+    // insufficient material, the fifth occurrence of a position, and 75 moves by each side without a pawn move
+    // or capture. A claimable draw (threefold, 50 moves) can be played on.
+    const [placement, side, castling, enPassant, halfMoves] = fen.split(" ");
+    const seen = (repeats.get(`${placement} ${side} ${castling} ${enPassant}`) ?? 0) + 1;
+    repeats.set(`${placement} ${side} ${castling} ${enPassant}`, seen);
+    // Checkmate takes precedence: a mate on the 150th half-move still wins.
+    const automaticDraw = game.isCheckmate() ? null
+      : game.isStalemate() ? "stalemate"
+        : game.isInsufficientMaterial() ? "insufficient material"
+          : seen >= 5 ? "fivefold repetition"
+            : Number(halfMoves) >= 150 ? "the 75-move rule" : null;
+    if (automaticDraw && ply < history.length) {
+      if (!move) throw new Error(`This PGN starts from a position that is already drawn by ${automaticDraw}.`);
+      const ended = `${move.number}${move.color === "w" ? "." : "..."} ${move.san}`;
+      throw new Error(automaticDraw === "insufficient material"
+        ? `This PGN continues after the game ended in a draw by insufficient material after ${ended}.`
+        : `This PGN continues after the game was drawn by ${automaticDraw} after ${ended}.`);
+    }
+    if (automaticDraw && badDrawResult) {
+      throw new Error(`This PGN says ${badDrawResult}, but the game ended in a draw by ${automaticDraw}. ` +
+        "Fix the Result and try again.");
+    }
     if (move && timeControl) clocks[move.color] = parseClockSeconds(comments.get(fen));
     positions.push({
       ply, fen, move,
       ...describePosition(game, fen),
       lichessRatings,
       searchOptions: { initialFen, history: played.slice() },
-      terminal: terminalPosition(game, ply === history.length, headers.Result),
+      terminal: terminalPosition(game, ply === history.length, headers.Result, Boolean(automaticDraw)),
       practicalContext: practicalSupported ? {
         ply, timeControl, whiteSeconds: clocks.w, blackSeconds: clocks.b,
       } : null,

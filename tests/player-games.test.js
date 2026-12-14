@@ -5,7 +5,7 @@ import { CLASSIFICATIONS } from "../engine.js";
 import {
   API_ROOT, ChessComError, avatarUrl, createChessComClient, flaggedMoveText, formatTimeControl, gameIdFromUrl, gameRow,
   initialsFor, isEligibleGame, normalizeUsername, pickFlaggedMove, pruneReviewIndex, resultForPlayer, reviewSummary,
-  selectRecentGames, tally,
+  selectRecentGames, tally, withRecentGame,
 } from "../player-games.js";
 
 const OPERA = "1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8# 1-0";
@@ -196,4 +196,125 @@ test("the review index keeps the newest summaries", () => {
   const index = Object.fromEntries(Array.from({ length: 5 }, (_, i) => [String(i), { reviewedAt: i }]));
   assert.deepEqual(Object.keys(pruneReviewIndex(index, 2)).sort(), ["3", "4"]);
   assert.equal(Object.keys(pruneReviewIndex(index, 10)).length, 5);
+});
+
+test("a month with 150,000 rows is read without overflowing the stack and its valid game still appears", async () => {
+  const valid = game({ id: 4242, end: DEC_1 + DAY });
+  const { fetch } = fakeApi({
+    [`${API_ROOT}alice/games/archives`]: { archives: [month("alice", 2026, 12)] },
+    [month("alice", 2026, 12)]: { games: [...Array(150000).fill(null), valid] },
+  });
+  const client = createChessComClient({ fetch, sleep: async () => {}, now: () => Date.UTC(2026, 11, 10) });
+  const result = await client.recentGames("alice");
+  assert.equal(result.status, "ok");
+  assert.deepEqual(result.games.map((row) => row.id), ["4242"]);
+});
+
+test("an archive entry on another host or for another player never reaches fetch, while a canonical month still loads", async () => {
+  const valid = game({ id: 5151, end: DEC_1 + DAY });
+  const { fetch, calls } = fakeApi({
+    [`${API_ROOT}alice/games/archives`]: { archives: [
+      "https://example.invalid/pub/player/alice/games/2026/11",
+      "http://api.chess.com/pub/player/alice/games/2026/10",
+      `${API_ROOT}mallory/games/2026/09`,
+      `${API_ROOT}alice/games/2026/08?x=/games/2026/08`,
+      "https://API.chess.com/pub/player/Alice/games/2026/12/",
+    ] },
+    [month("alice", 2026, 12)]: { games: [valid] },
+  });
+  const client = createChessComClient({ fetch, sleep: async () => {}, now: () => Date.UTC(2026, 11, 10) });
+  const result = await client.recentGames("alice");
+  assert.deepEqual(calls, [`${API_ROOT}alice/games/archives`, month("alice", 2026, 12)]);
+  assert.deepEqual(result.games.map((row) => row.id), ["5151"]);
+});
+
+test("a stalled games request times out as a network error, so the panel offers Try again", { timeout: 3000 }, async () => {
+  const limits = [];
+  const fetch = (_url, opts = {}) => new Promise((_resolve, reject) => {
+    opts.signal?.addEventListener("abort", () => reject(opts.signal.reason));
+  });
+  const client = createChessComClient({ fetch, sleep: async () => {}, timeout: (ms) => { limits.push(ms); return AbortSignal.timeout(5); } });
+  await assert.rejects(client.recentGames("alice"), (error) => error instanceof ChessComError && error.kind === "network");
+  assert.ok(limits.length === 1 && limits[0] > 0 && limits[0] <= 15000, `timeout ${limits[0]} ms`);
+});
+
+test("every games request carries an abort signal by default", async () => {
+  const { fetch: serve } = fakeApi({ [`${API_ROOT}alice/games/archives`]: { archives: [] } });
+  const signals = [];
+  const fetch = (url, opts = {}) => { signals.push(opts.signal); return serve(url); };
+  const client = createChessComClient({ fetch, sleep: async () => {} });
+  await client.recentGames("alice");
+  assert.ok(signals.length > 0 && signals.every((signal) => signal instanceof AbortSignal));
+});
+
+test("an unrecognised result code is reported as unknown, not as a draw", () => {
+  const odd = game({ end: DEC_1, whiteResult: "oops", blackResult: "oops" });
+  assert.deepEqual(resultForPlayer(odd, "alice"), { outcome: null, text: "Result unknown" });
+  assert.equal(resultForPlayer(game({ end: DEC_1, whiteResult: "agreed", blackResult: "agreed" }), "alice").outcome, "draw");
+  assert.deepEqual(tally([gameRow(odd, "alice")]), { win: 0, draw: 0, loss: 0 });
+});
+
+test("games the player is not in are dropped before the limit, so the player's game still fills the list", async () => {
+  const mine = game({ id: 9001, end: DEC_1 + DAY });
+  const others = game({ id: 9002, end: DEC_1 + 2 * DAY, white: "carol", black: "bobby" });
+  const { fetch } = fakeApi({
+    [`${API_ROOT}alice/games/archives`]: { archives: [month("alice", 2026, 12)] },
+    [month("alice", 2026, 12)]: { games: [others, mine] },
+  });
+  const client = createChessComClient({ fetch, sleep: async () => {}, now: () => Date.UTC(2026, 11, 10) });
+  const result = await client.recentGames("alice", { limit: 1 });
+  assert.deepEqual(result.games.map((row) => row.id), ["9001"]);
+});
+
+test("an archive list without its archives field is an unreadable answer, not an empty list, and is not cached", async () => {
+  let broken = true;
+  const valid = game({ id: 7001, end: DEC_1 + DAY });
+  const { fetch, calls } = fakeApi({
+    [`${API_ROOT}alice/games/archives`]: () => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => (broken ? {} : { archives: [month("alice", 2026, 12)] }) }),
+    [month("alice", 2026, 12)]: { games: [valid] },
+  });
+  const client = createChessComClient({ fetch, sleep: async () => {}, now: () => Date.UTC(2026, 11, 10) });
+  await assert.rejects(client.recentGames("alice"), (error) => error instanceof ChessComError && /couldn't read/.test(error.message));
+  broken = false;
+  const retry = await client.recentGames("alice");
+  assert.deepEqual(retry.games.map((row) => row.id), ["7001"]);
+  assert.equal(calls.filter((url) => url.endsWith("/games/archives")).length, 2);
+});
+
+test("a past month whose games field is not a list is unreadable and is fetched again on retry", async () => {
+  let broken = true;
+  const valid = game({ id: 7002, end: Date.UTC(2026, 10, 5) / 1000 });
+  const nov = month("alice", 2026, 11);
+  const { fetch, calls } = fakeApi({
+    [`${API_ROOT}alice/games/archives`]: { archives: [nov] },
+    [nov]: () => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => (broken ? { games: {} } : { games: [valid] }) }),
+  });
+  const client = createChessComClient({ fetch, sleep: async () => {}, now: () => Date.UTC(2026, 11, 10) });
+  await assert.rejects(client.recentGames("alice"), ChessComError);
+  broken = false;
+  assert.deepEqual((await client.recentGames("alice")).games.map((row) => row.id), ["7002"]);
+  assert.equal(calls.filter((url) => url === nov).length, 2);
+});
+
+test("a row with a non-text time class keeps the list working and keeps the other rows", async () => {
+  const odd = { ...game({ id: 7003, end: DEC_1 + 2 * DAY }), time_class: 12, time_control: { x: 1 } };
+  const valid = game({ id: 7004, end: DEC_1 + DAY });
+  const { fetch } = fakeApi({
+    [`${API_ROOT}alice/games/archives`]: { archives: [month("alice", 2026, 12)] },
+    [month("alice", 2026, 12)]: { games: [odd, valid] },
+  });
+  const client = createChessComClient({ fetch, sleep: async () => {}, now: () => Date.UTC(2026, 11, 10) });
+  const result = await client.recentGames("alice");
+  assert.deepEqual(result.games.map((row) => row.id), ["7003", "7004"]);
+  assert.equal(result.games[0].timeClass, "");
+  assert.equal(result.games[0].timeText, "");
+});
+
+test("withRecentGame puts a game that loaded first, once, and keeps fifteen", () => {
+  const recent = Array.from({ length: 15 }, (_, i) => ({ gameId: String(i + 1) }));
+  const next = withRecentGame(recent, { gameId: "99" });
+  assert.deepEqual(next.map((g) => g.gameId), ["99", ...recent.slice(0, 14).map((g) => g.gameId)]);
+  assert.deepEqual(withRecentGame(next, { gameId: "5" }).map((g) => g.gameId).slice(0, 2), ["5", "99"]);
+  assert.equal(withRecentGame(next, { gameId: "5" }).filter((g) => g.gameId === "5").length, 1);
+  assert.deepEqual(withRecentGame("junk", { gameId: "1" }).map((g) => g.gameId), ["1"]);
 });

@@ -23,11 +23,11 @@ import {
 } from "./coach.js";
 
 import {
-  analyzeGamePosition, compareRootMoves, deepCheckDecision, parseReviewGame, scoreDecision, terminalPosition,
+  analyzeGamePosition, compareRootMoves, deepCheckDecision, displayTagText, effectiveGameResult, parseReviewGame, scoreDecision, terminalPosition,
 } from "./analysis.js";
 import { EnginePool, enginePoolSize } from "./engine-pool.js";
 import { runReview } from "./review-run.js";
-import { AI_PRESETS, coachEndpoint, coachRequestBody, migrateCoachSettings } from "./coach-api.js";
+import { AI_PRESETS, CoachError, CoachRequests, coachEndpoint, coachErrorMessage, coachFetchError, coachReplyText, coachRequestBody, migrateCoachSettings } from "./coach-api.js";
 import { coachEvidence } from "./coach-evidence.js";
 import { findTactic, reviewTactics } from "./motifs.js";
 import { captureGain, describeThreat, lineSteps, threatFen } from "./lines.js";
@@ -60,6 +60,8 @@ import {
 } from "./human-move-model.js";
 import { HUMAN_MOVE_MODEL } from "./human-move-data.js";
 import { STOCKFISH_WORKER_PATH } from "./vendor/stockfish/engine-config.js";
+import { MoveListSync } from "./move-list-sync.js";
+import { loadRecentGame, openStartupGame, practiceSaveNotice, recordedRating, stoppedReviewCard } from "./review-start.js";
 import {
   ChessComError, TIME_CLASSES, createChessComClient, flaggedMoveText, initialsFor, normalizeUsername, pruneReviewIndex,
   reviewSummary, tally,
@@ -162,6 +164,13 @@ function playSound(kind = "move") {
   }
 }
 
+// The move list is rebuilt for a new game or a finished review, and patched move by move while results arrive.
+const moveListSync = new MoveListSync({
+  rebuild: () => rebuildMoveList(),
+  patch: (ply) => patchMoveCell(ply),
+  mark: (ply, active) => markMoveCell(ply, active),
+});
+
 const state = {
   // The message when Stockfish stopped mid-review, shown with a way to try again.
   engineError: "",
@@ -233,6 +242,8 @@ const state = {
   gameAccuracy: { w: null, b: null },
 
   coachCache: new Map(),
+  // AI Coach requests in flight and errors per review run and move.
+  coachRequests: new CoachRequests(),
   humanForecasts: new Map(),
   humanForecastTried: new Set(),
   humanForecastBusy: false,
@@ -848,14 +859,6 @@ function extractOpeningName(headers) {
   return headers.ECO ? `ECO ${headers.ECO}` : "";
 }
 
-function recordedRating(gameRating, pgnRating) {
-  for (const [value, source] of [[gameRating, "Chess.com game record"], [pgnRating, "PGN Elo tag"]]) {
-    const rating = Number(value);
-    if (Number.isSafeInteger(rating) && rating > 0) return { rating, ratingSource: source };
-  }
-  return { rating: null, ratingSource: "" };
-}
-
 /** Put a position on the board. Every position change goes through here so drawings and the threat follow it. */
 function showPosition(fen, animated = true) {
   state.shownFen = fen;
@@ -1283,11 +1286,11 @@ function loadGameFromPayload(payload) {
   state.analysisRunId++;
   state.isAnalyzing = false;
 
-  const whiteName = payload.white?.username || headers.White || "White";
-  const blackName = payload.black?.username || headers.Black || "Black";
-  const result = headers.Result || "*";
+  const whiteName = displayTagText(payload.white?.username || headers.White, "White");
+  const blackName = displayTagText(payload.black?.username || headers.Black, "Black");
+  const result = effectiveGameResult(headers, positions);
   const bookMoves = findBookMoves(positions);
-  const opening = extractOpeningName(headers) || bookMoves.findLast((match) => match?.name)?.name || "";
+  const opening = displayTagText(extractOpeningName(headers)) || bookMoves.findLast((match) => match?.name)?.name || "";
   // Trust the signed-in account or saved username over the page's bottom player when choosing a side.
   const knownSide = confirmedSide({
     colorConfirmed: payload.colorConfirmed,
@@ -1326,6 +1329,7 @@ function loadGameFromPayload(payload) {
   clearVariationState();
   resetDrillProgress();
   state.coachCache.clear();
+  state.coachRequests.invalidate();
   state.humanForecasts.clear();
   state.humanForecastTried.clear();
   state.shapes.clear();
@@ -1986,7 +1990,7 @@ async function recordReviewedGame(runId, depth) {
     const accuracy = gameAccuracy(source);
     const opponent = (playedColor === "w" ? meta.black : meta.white)?.username ?? "";
     const date = gameDate({ endTime: meta.endTime, headers: state.gameHeaders ?? {} }, today);
-    const result = userResult(meta.result, playedColor);
+    const result = userResult(meta.result, playedColor, state.positions.at(-1)?.terminal);
     const { gameId = null, pgn, timeClass, timeControl = null, endTime = null } = meta;
 
     const data = await loadTraining(trainingArea);
@@ -2020,8 +2024,10 @@ async function recordReviewedGame(runId, depth) {
     });
     await saveReview(trainingArea, { game, puzzles, removedIds });
     if (runId === state.analysisRunId) await refreshPracticeBadge();
-  } catch {
-    if (runId === state.analysisRunId) showTrainingNotice("Couldn't save practice puzzles from this game.");
+  } catch (error) {
+    console.warn("ChessBot: practice save failed", error);
+    if (runId !== state.analysisRunId) return;
+    showTrainingNotice(practiceSaveNotice(error));
   }
 }
 
@@ -2052,6 +2058,7 @@ async function runFullAnalysis() {
   state.moveReviews.fill(null);
   state.invitation = { kind: "pending" };
   state.coachCache.clear();
+  state.coachRequests.invalidate();
   state.humanForecasts.clear();
   state.humanForecastTried.clear();
   switchTab("review");
@@ -2100,9 +2107,11 @@ async function runFullAnalysis() {
       if (state.isAnalyzing) showProgress();
       updateScoreboard();
       renderEvalGraph();
-      renderMoveList();
+      moveListSync.update(state.positions, touched);
       renderKeyMoments();
       const current = state.currentPly;
+      // The open explanation shows this move's grade and the line from the position before it.
+      if (touched.has(current) || touched.has(current - 1)) renderMoveExpansion(current);
       if (touched.has(current) || touched.has(current + 1)) {
         // A variation on the board keeps its own evaluation and arrows.
         if (!state.exploring) {
@@ -2214,8 +2223,8 @@ async function runFullAnalysis() {
     } else {
       goToPly(state.currentPly, false);
     }
-    recordReviewedGame(runId, depth);
-    recordReviewIndex(runId, depth);
+    // One after the other: the practice save may prune to make room, and the index write must not take that room.
+    recordReviewedGame(runId, depth).then(() => recordReviewIndex(runId, depth));
   } catch (err) {
     if (runId !== state.analysisRunId) return;
     pool?.abort();
@@ -2573,10 +2582,11 @@ function renderInvitationCard() {
   }
   const invitation = state.invitation;
   const start = { kind: "start", label: ACTION_LABELS.start };
-  if (state.engineError && !state.isAnalyzing) {
-    dom.moveHeadline.textContent = "The review stopped";
-    dom.moveSubline.textContent = `Stockfish couldn't finish this game: ${state.engineError}`;
-    renderActions([{ kind: "reanalyze", label: "Try again", primary: true }, start]);
+  const stopped = stoppedReviewCard({ engineError: state.engineError, isAnalyzing: state.isAnalyzing, start });
+  if (stopped) {
+    dom.moveHeadline.textContent = stopped.headline;
+    dom.moveSubline.textContent = stopped.subline;
+    renderActions(stopped.actions);
     return;
   }
   if (invitation.kind === "pending") {
@@ -2611,6 +2621,26 @@ function setCardGlyph(cls) {
   dom.moveBadge.className = "grade-mark grade-mark-card";
   dom.moveBadge.style.setProperty("--grade-color", cls.color);
   dom.moveBadge.replaceChildren(gradeIcon(cls.key));
+}
+
+/** Render the AI explain button and reply panel together from the current request, error and cache state. */
+function renderAiCoach(ply) {
+  const review = state.moveReviews[ply];
+  if (!review) {
+    dom.aiCoachOutput.classList.add("hidden");
+    return;
+  }
+  const view = state.coachRequests.view({
+    runId: state.analysisRunId,
+    ply,
+    review,
+    settings: state.aiSettings,
+    cached: state.coachCache.get(ply) ?? null,
+  });
+  dom.explainMistakeBtn.disabled = view.busy;
+  dom.explainMistakeBtn.textContent = view.label;
+  dom.aiCoachText.textContent = view.text ?? "";
+  dom.aiCoachOutput.classList.toggle("hidden", view.text === null);
 }
 
 function renderCoachCard(ply) {
@@ -2706,7 +2736,7 @@ function renderCoachCard(ply) {
   }
 
   dom.explainMistakeBtn.classList.remove("hidden");
-  dom.explainMistakeBtn.textContent = "AI explain";
+  renderAiCoach(ply);
   dom.analysisDetails.classList.remove("hidden");
 
   // One primary action. The better move is offered only when Stockfish's choice differs from the game move.
@@ -2729,11 +2759,6 @@ function renderCoachCard(ply) {
     ...(primary ? [{ kind: kindFor(primary), label: label(primary), primary: true }] : []),
     ...secondary.map((kind) => ({ kind: kindFor(kind), label: label(kind), primary: false })),
   ]);
-
-  if (state.coachCache.has(ply)) {
-    dom.aiCoachText.textContent = state.coachCache.get(ply);
-    dom.aiCoachOutput.classList.remove("hidden");
-  }
 }
 
 /** Say the move and its grade once, for screen readers, when the selected move changes. */
@@ -3111,6 +3136,26 @@ dom.allGradesBtn.addEventListener("click", () => {
 });
 
 function renderMoveList() {
+  moveListSync.full(state.positions);
+}
+
+/** Redraw one move's cell in place, keeping its selection and focus. False when the cell isn't in the list. */
+function patchMoveCell(ply) {
+  const old = dom.moveList.querySelector(`.move-cell[data-ply="${ply}"]`);
+  if (!old) return false;
+  const cell = createMoveCell(ply);
+  if (ply === moveListSync.active) {
+    cell.classList.add("active");
+    cell.setAttribute("aria-current", "true");
+  }
+  if (previewButton && old.contains(previewButton)) hideLinePreview();
+  const hadFocus = document.activeElement === old;
+  old.replaceWith(cell);
+  if (hadFocus) cell.focus({ preventScroll: true });
+  return true;
+}
+
+function rebuildMoveList() {
   const frag = document.createDocumentFragment();
   const totalPlies = state.positions.length - 1;
   const filler = () => {
@@ -3244,28 +3289,32 @@ function createMoveCell(ply) {
   return btn;
 }
 
+function markMoveCell(ply, active) {
+  const cell = dom.moveList.querySelector(`.move-cell[data-ply="${ply}"]`);
+  if (!cell) return;
+  cell.classList.toggle("active", active);
+  if (active) cell.setAttribute("aria-current", "true");
+  else cell.removeAttribute("aria-current");
+}
+
 function highlightActiveMoveInList(ply) {
-  const cells = dom.moveList.querySelectorAll(".move-cell");
   renderMoveExpansion(ply);
-  cells.forEach((cell) => {
-    const isActive = Number(cell.dataset.ply) === ply;
-    cell.classList.toggle("active", isActive);
-    if (isActive) cell.setAttribute("aria-current", "true");
-    else cell.removeAttribute("aria-current");
-    if (isActive && wideQuery.matches) {
-      // The notation column scrolls on its own; the page never moves to follow it.
-      const scroller = cell.closest(".inspector-scroll");
-      if (scroller) {
-        const box = scroller.getBoundingClientRect();
-        const rect = cell.getBoundingClientRect();
-        const shift = rect.top < box.top ? rect.top - box.top - 8 : rect.bottom > box.bottom ? rect.bottom - box.bottom + 8 : 0;
-        if (shift) scroller.scrollBy({ top: shift, behavior: reducedMotion() ? "auto" : "smooth" });
-      }
-    } else if (isActive && state.activeTab === "moves") {
-      const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
-      cell.scrollIntoView({ block: "nearest", behavior: reduceMotion ? "auto" : "smooth" });
+  moveListSync.select(ply);
+  const cell = dom.moveList.querySelector(`.move-cell[data-ply="${ply}"]`);
+  if (!cell) return;
+  if (wideQuery.matches) {
+    // The notation column scrolls on its own; the page never moves to follow it.
+    const scroller = cell.closest(".inspector-scroll");
+    if (scroller) {
+      const box = scroller.getBoundingClientRect();
+      const rect = cell.getBoundingClientRect();
+      const shift = rect.top < box.top ? rect.top - box.top - 8 : rect.bottom > box.bottom ? rect.bottom - box.bottom + 8 : 0;
+      if (shift) scroller.scrollBy({ top: shift, behavior: reducedMotion() ? "auto" : "smooth" });
     }
-  });
+  } else if (state.activeTab === "moves") {
+    const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    cell.scrollIntoView({ block: "nearest", behavior: reduceMotion ? "auto" : "smooth" });
+  }
 }
 
 // Chart colors: White's side light, Black's side dark, the current move in orange.
@@ -3734,19 +3783,24 @@ async function explainCurrentMoveWithAi() {
     expectedScoreLoss: Number(review.winLoss.toFixed(1)),
     searchDepth: review.depth,
   };
-  const stillCurrent = () => state.analysisRunId === analysisRunId && state.currentPly === ply && state.aiSettings === settings;
+  const token = state.coachRequests.start({ runId: analysisRunId, ply, review, settings });
+  if (!token) return;
+  const isCurrent = () => state.coachRequests.isCurrent(token, {
+    runId: state.analysisRunId,
+    ply,
+    review: state.moveReviews[ply],
+    settings: state.aiSettings,
+  });
 
-  dom.explainMistakeBtn.disabled = true;
-  dom.explainMistakeBtn.textContent = "Thinking…";
-  dom.aiCoachOutput.classList.remove("hidden");
-  dom.aiCoachText.textContent = "Asking AI Coach…";
+  renderAiCoach(ply);
+  let errorMessage = null;
   try {
     const url = coachEndpoint(settings.endpoint);
     const request = { origins: [`${url.protocol}//${url.hostname}/*`] };
     if (extension.runtime.getManifest().browser_specific_settings?.gecko) request.data_collection = ["websiteContent"];
     const allowed = await extension.permissions.request(request);
-    if (!allowed) throw new Error("Permission was declined for this provider.");
-    if (!stillCurrent()) return;
+    if (!allowed) throw new CoachError("Permission was declined for this provider.");
+    if (!isCurrent()) return;
 
     const headers = { "Content-Type": "application/json" };
     if (settings.apiKey) headers.Authorization = `Bearer ${settings.apiKey}`;
@@ -3756,23 +3810,20 @@ async function explainCurrentMoveWithAi() {
       redirect: "error",
       signal: AbortSignal.timeout(45000),
       body: JSON.stringify(coachRequestBody(settings, evidence)),
+    }).catch((error) => {
+      throw coachFetchError(error);
     });
-    if (!res.ok) throw new Error(`Provider returned HTTP ${res.status}. Check the selected model and API key.`);
-    const data = await res.json();
-    const content = data?.choices?.[0]?.message?.content?.trim();
-    if (!content || data.choices[0].finish_reason === "length") {
-      throw new Error("The provider returned an incomplete explanation.");
-    }
-    // A deeper check may have regraded the move while the provider answered.
-    if (state.analysisRunId === analysisRunId && state.aiSettings === settings && state.moveReviews[ply] === review) {
-      state.coachCache.set(ply, content);
-    }
-    if (stillCurrent()) dom.aiCoachText.textContent = content;
+    if (!res.ok) throw new CoachError(`Provider returned HTTP ${res.status}. Check the selected model and API key.`);
+    const content = coachReplyText(await res.json());
+    // A deeper check may have regraded the move, or settings changed, while the provider answered.
+    if (isCurrent()) state.coachCache.set(ply, content);
   } catch (err) {
-    if (stillCurrent()) dom.aiCoachText.textContent = `AI Coach unavailable. ${err.message} See the local review above.`;
+    console.warn("ChessBot: AI Coach request failed", err);
+    if (isCurrent()) errorMessage = `AI Coach unavailable. ${coachErrorMessage(err)} See the local review above.`;
   } finally {
-    dom.explainMistakeBtn.disabled = false;
-    if (stillCurrent()) dom.explainMistakeBtn.textContent = "AI Explain";
+    // Only the live request for its move/grade/settings settles itself and updates the visible move.
+    const settled = state.coachRequests.settle(token, { error: isCurrent() ? errorMessage : null });
+    if (settled && state.currentPly === ply) renderAiCoach(ply);
   }
 }
 
@@ -3824,15 +3875,16 @@ dom.aiEndpointInput.addEventListener("change", clearKeyOnEndpointChange);
 
 dom.saveSettingsBtn.addEventListener("click", async () => {
   state.coachCache.clear();
+  state.coachRequests.invalidate();
   state.humanForecasts.clear();
   state.humanForecastTried.clear();
-  dom.aiCoachOutput.classList.add("hidden");
   state.aiSettings = {
     preset: dom.aiPresetSelect.value,
     endpoint: dom.aiEndpointInput.value.trim(),
     model: dom.aiModelInput.value.trim(),
     apiKey: dom.aiApiKeyInput.value.trim(),
   };
+  renderAiCoach(state.currentPly);
   const fallbackUsername = dom.fallbackUsernameInput.value.trim();
   state.savedUsername = fallbackUsername;
   renderPlayerStrips();
@@ -3915,11 +3967,14 @@ async function openPgnModal() {
         item.appendChild(playersSpan);
         item.appendChild(tcSpan);
         item.addEventListener("click", () => {
-          const res = loadGameFromPayload(g);
-          if (res.ok) {
-            closePgnModal();
-            runFullAnalysis();
-          }
+          loadRecentGame(g, {
+            load: loadGameFromPayload,
+            onLoaded: () => {
+              closePgnModal();
+              runFullAnalysis();
+            },
+            showError: showPgnError,
+          });
         });
         frag.appendChild(item);
       });
@@ -4556,48 +4611,35 @@ async function bootstrap() {
 
   // The Practice page links here with ?game=<gameKey>&ply=<ply> to open a saved game at that move.
   const params = new URLSearchParams(location.search);
-  const requestedGame = params.get("game");
-  let missingGame = false;
-  if (requestedGame) {
-    try {
-      const record = (await loadTraining(trainingArea)).games.get(requestedGame);
-      if (!record) missingGame = true;
-      if (record) {
-        const res = loadGameFromPayload({
-          gameId: record.gameId, pgn: record.pgn, playedColor: record.color, colorConfirmed: true,
-          timeClass: record.timeClass, timeControl: record.timeControl, endTime: record.endTime,
-          accuracies: record.chesscomAccuracy ?? null,
-        });
-        if (res.ok) {
-          const ply = Number(params.get("ply"));
-          if (Number.isInteger(ply)) goToPly(ply, false);
-          runFullAnalysis();
-          return;
-        }
-      }
-    } catch {
-      // Fall back to the usual start.
+  const startup = await openStartupGame({
+    requestedGame: params.get("game"),
+    trainingArea,
+    loadTraining,
+    activeArea: extension?.storage?.local,
+    load: loadGameFromPayload,
+  });
+  if (startup.status === "loaded") {
+    if (startup.source === "practice") {
+      const ply = Number(params.get("ply"));
+      if (Number.isInteger(ply)) goToPly(ply, false);
     }
+    runFullAnalysis();
+    if (startup.missingGame) showTrainingNotice("That game is no longer saved for practice.");
+    return;
   }
-
-  try {
-    const stored = await extension.storage.local.get("activeGame");
-    if (stored && stored.activeGame && stored.activeGame.pgn) {
-      const res = loadGameFromPayload(stored.activeGame);
-      if (res.ok) {
-        runFullAnalysis();
-        if (missingGame) showTrainingNotice("That game is no longer saved for practice.");
-        return;
-      }
-    }
-  } catch {
-    // Ignore outside extension context
-  }
+  const bootError = startup.status === "failed" ? startup.error : null;
 
   dom.gameMetaSubtitle.textContent = "Finish a game on Chess.com or click Load PGN to begin";
   // With a known account, the review panel offers that account's games beside Load PGN; otherwise paste a PGN.
-  if (!knownAccount()) openPgnModal();
-  if (missingGame) showTrainingNotice("That game is no longer saved for practice.");
+  if (!knownAccount() || bootError) await openPgnModal();
+  if (bootError) showPgnError(bootError);
+  if (startup.source === "practice" && bootError) showTrainingNotice(bootError);
+  if (startup.missingGame) showTrainingNotice("That game is no longer saved for practice.");
+}
+
+function showPgnError(text) {
+  dom.pgnErrorBanner.textContent = text;
+  dom.pgnErrorBanner.classList.remove("hidden");
 }
 
 bootstrap();

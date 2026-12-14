@@ -1,4 +1,5 @@
-import { parseUciMove, replayVariation } from "./variation.js";
+import { Chess } from "./vendor/chess.js/chess.js";
+import { parseUciMove } from "./variation.js";
 
 const COACHED_GRADES = new Set(["inaccuracy", "mistake", "miss", "blunder"]);
 const PIECES = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen", k: "king" };
@@ -10,7 +11,9 @@ export function coachEvidence(position, review) {
   const [played, ...continuation] = review.playedPv;
   if (played !== position.move.uci || !continuation.length) return null;
 
-  const game = replayVariation(position);
+  // The reply only needs the board after the played move (en passant and castling rights are in the FEN). Replaying
+  // the whole game here, once per graded move, was most of a long review's main-thread time.
+  const game = new Chess(position.fen);
   const side = game.turn() === "w" ? "White" : "Black";
   const line = [];
   let first = null;
