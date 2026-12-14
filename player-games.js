@@ -335,7 +335,8 @@ export function createChessComClient({ fetch = globalThis.fetch, sleep = (ms) =>
       if (isCancelled()) return { status: "cancelled", games: [] };
       const { data } = await getJson(url);
       read++;
-      if (Array.isArray(data?.games)) collected.push(...data.games);
+      // One push per row: spreading a large month into a single call overflows the argument stack.
+      if (Array.isArray(data?.games)) for (const game of data.games) if (isEligibleGame(game)) collected.push(game);
       if (selectRecentGames(collected, limit).length >= limit) break;
     }
     const games = selectRecentGames(collected, limit).map((game) => gameRow(game, user)).filter(Boolean);

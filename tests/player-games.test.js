@@ -197,3 +197,15 @@ test("the review index keeps the newest summaries", () => {
   assert.deepEqual(Object.keys(pruneReviewIndex(index, 2)).sort(), ["3", "4"]);
   assert.equal(Object.keys(pruneReviewIndex(index, 10)).length, 5);
 });
+
+test("a month with 150,000 rows is read without overflowing the stack and its valid game still appears", async () => {
+  const valid = game({ id: 4242, end: DEC_1 + DAY });
+  const { fetch } = fakeApi({
+    [`${API_ROOT}alice/games/archives`]: { archives: [month("alice", 2026, 12)] },
+    [month("alice", 2026, 12)]: { games: [...Array(150000).fill(null), valid] },
+  });
+  const client = createChessComClient({ fetch, sleep: async () => {}, now: () => Date.UTC(2026, 11, 10) });
+  const result = await client.recentGames("alice");
+  assert.equal(result.status, "ok");
+  assert.deepEqual(result.games.map((row) => row.id), ["4242"]);
+});
