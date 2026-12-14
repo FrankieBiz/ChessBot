@@ -155,3 +155,30 @@ for (const variant of ["chrome", "firefox"]) {
     assert.equal(bg.elapsed(), 0);
   });
 }
+
+for (const variant of ["chrome", "firefox"]) {
+  test(`${variant}: a network failure shows ChessBot's own message and keeps the browser's text in the console`, async () => {
+    const raw = variant === "firefox" ? FIREFOX_TEXT : CHROME_TEXT;
+    const bg = loadBackground(variant, async () => { throw new TypeError(raw); });
+    const response = await bg.open();
+    assert.equal(response.ok, false);
+    assert.equal(response.error, "Couldn't reach Chess.com. Check your connection, then click again.");
+    assert.ok(bg.warnings.some((args) => args.some((a) => String(a?.message ?? a).includes(raw))), "raw error not logged");
+  });
+
+  test(`${variant}: a malformed JSON body gets a readable message`, async () => {
+    const bg = loadBackground(variant, async () => ({ ok: true, status: 200, json: async () => JSON.parse('{"games": [ {"url": ') }));
+    const response = await bg.open();
+    assert.equal(response.ok, false);
+    assert.match(response.error, /Chess\.com/);
+    assert.doesNotMatch(response.error, /JSON|unexpected|token/i);
+    assert.ok(bg.warnings.length > 0, "parse error not logged");
+  });
+
+  test(`${variant}: a JSON null body counts as no games instead of a property-access error`, async () => {
+    const bg = loadBackground(variant, async () => json(200, null));
+    const response = await bg.open();
+    assert.equal(response.ok, false);
+    assert.match(response.error, /not found yet/);
+  });
+}

@@ -13,6 +13,8 @@ const REQUEST_TIMEOUT_MS = 8000;
 // Firefox stops an idle event page after 30 s even while a fetch is pending, so the whole lookup must end sooner.
 const LOOKUP_BUDGET_MS = 25000;
 const TIMEOUT_MESSAGE = "Chess.com took too long to answer. Check your connection, then click again.";
+const NETWORK_MESSAGE = "Couldn't reach Chess.com. Check your connection, then click again.";
+const BAD_RESPONSE_MESSAGE = "Chess.com sent a response ChessBot couldn't read. Click again in a moment.";
 
 const RESERVED_USERNAMES = new Set([
   "profile",
@@ -80,6 +82,8 @@ async function getChessCom(url, deadline) {
   const controller = new AbortController();
   const timeoutMs = Math.max(1000, Math.min(REQUEST_TIMEOUT_MS, deadline - Date.now()));
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  // The browser's own text ("Failed to fetch", JSON parser wording) goes to the console, not to the page.
+  let stage = "connect";
   try {
     const res = await fetch(url, {
       method: "GET",
@@ -89,13 +93,12 @@ async function getChessCom(url, deadline) {
       signal: controller.signal,
     });
     if (!res.ok) return { res, data: null };
+    stage = "read";
     return { res, data: await res.json() };
   } catch (err) {
-    if (controller.signal.aborted) {
-      console.warn("ChessBot: Chess.com request timed out", url, err);
-      throw new Error(TIMEOUT_MESSAGE);
-    }
-    throw err;
+    console.warn(`ChessBot: Chess.com request failed (${stage})`, url, err);
+    if (controller.signal.aborted) throw new Error(TIMEOUT_MESSAGE);
+    throw new Error(stage === "read" ? BAD_RESPONSE_MESSAGE : NETWORK_MESSAGE);
   } finally {
     clearTimeout(timer);
   }
@@ -114,7 +117,7 @@ async function fetchMonthlyGames(username, year, month, deadline) {
     throw new Error(`Chess.com PubAPI returned HTTP ${res.status}`);
   }
 
-  return { status: res.status, games: Array.isArray(data.games) ? data.games : [] };
+  return { status: res.status, games: Array.isArray(data?.games) ? data.games : [] };
 }
 
 async function fetchPlayerArchives(username, deadline) {
@@ -124,7 +127,7 @@ async function fetchPlayerArchives(username, deadline) {
   const { res, data } = await getChessCom(url, deadline);
 
   if (!res.ok) return [];
-  return Array.isArray(data.archives) ? data.archives : [];
+  return Array.isArray(data?.archives) ? data.archives : [];
 }
 
 function findGameById(games, gameId) {
@@ -325,6 +328,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
       sendResponse({ ok: true });
     } catch (err) {
+      console.warn("ChessBot: review lookup failed", err);
       sendResponse({
         ok: false,
         error: err && err.message ? err.message : String(err),
