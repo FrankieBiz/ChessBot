@@ -27,7 +27,7 @@ import {
 } from "./analysis.js";
 import { EnginePool, enginePoolSize } from "./engine-pool.js";
 import { runReview } from "./review-run.js";
-import { AI_PRESETS, CoachError, coachButtonState, coachEndpoint, coachErrorMessage, coachFetchError, coachReplyText, coachRequestBody, migrateCoachSettings } from "./coach-api.js";
+import { AI_PRESETS, CoachError, CoachRequests, coachEndpoint, coachErrorMessage, coachFetchError, coachReplyText, coachRequestBody, migrateCoachSettings } from "./coach-api.js";
 import { coachEvidence } from "./coach-evidence.js";
 import { findTactic, reviewTactics } from "./motifs.js";
 import { captureGain, describeThreat, lineSteps, threatFen } from "./lines.js";
@@ -242,8 +242,8 @@ const state = {
   gameAccuracy: { w: null, b: null },
 
   coachCache: new Map(),
-  // The AI Coach request in flight: { ply, runId }, or null.
-  coachPending: null,
+  // AI Coach requests in flight and errors per review run and move.
+  coachRequests: new CoachRequests(),
   humanForecasts: new Map(),
   humanForecastTried: new Set(),
   humanForecastBusy: false,
@@ -1337,6 +1337,7 @@ function loadGameFromPayload(payload) {
   clearVariationState();
   resetDrillProgress();
   state.coachCache.clear();
+  state.coachRequests.invalidate();
   state.humanForecasts.clear();
   state.humanForecastTried.clear();
   state.shapes.clear();
@@ -2065,6 +2066,7 @@ async function runFullAnalysis() {
   state.moveReviews.fill(null);
   state.invitation = { kind: "pending" };
   state.coachCache.clear();
+  state.coachRequests.invalidate();
   state.humanForecasts.clear();
   state.humanForecastTried.clear();
   switchTab("review");
@@ -2629,6 +2631,26 @@ function setCardGlyph(cls) {
   dom.moveBadge.replaceChildren(gradeIcon(cls.key));
 }
 
+/** Render the AI explain button and reply panel together from the current request, error and cache state. */
+function renderAiCoach(ply) {
+  const review = state.moveReviews[ply];
+  if (!review) {
+    dom.aiCoachOutput.classList.add("hidden");
+    return;
+  }
+  const view = state.coachRequests.view({
+    runId: state.analysisRunId,
+    ply,
+    review,
+    settings: state.aiSettings,
+    cached: state.coachCache.get(ply) ?? null,
+  });
+  dom.explainMistakeBtn.disabled = view.busy;
+  dom.explainMistakeBtn.textContent = view.label;
+  dom.aiCoachText.textContent = view.text ?? "";
+  dom.aiCoachOutput.classList.toggle("hidden", view.text === null);
+}
+
 function renderCoachCard(ply) {
   dom.aiCoachOutput.classList.add("hidden");
   dom.moveBadge.title = "";
@@ -2722,10 +2744,7 @@ function renderCoachCard(ply) {
   }
 
   dom.explainMistakeBtn.classList.remove("hidden");
-  // The button belongs to the move shown: busy only while this move's own request is out.
-  const button = coachButtonState(state.coachPending, { ply, runId: state.analysisRunId });
-  dom.explainMistakeBtn.disabled = button.disabled;
-  dom.explainMistakeBtn.textContent = button.label;
+  renderAiCoach(ply);
   dom.analysisDetails.classList.remove("hidden");
 
   // One primary action. The better move is offered only when Stockfish's choice differs from the game move.
@@ -2748,11 +2767,6 @@ function renderCoachCard(ply) {
     ...(primary ? [{ kind: kindFor(primary), label: label(primary), primary: true }] : []),
     ...secondary.map((kind) => ({ kind: kindFor(kind), label: label(kind), primary: false })),
   ]);
-
-  if (state.coachCache.has(ply)) {
-    dom.aiCoachText.textContent = state.coachCache.get(ply);
-    dom.aiCoachOutput.classList.remove("hidden");
-  }
 }
 
 /** Say the move and its grade once, for screen readers, when the selected move changes. */
@@ -3777,21 +3791,24 @@ async function explainCurrentMoveWithAi() {
     expectedScoreLoss: Number(review.winLoss.toFixed(1)),
     searchDepth: review.depth,
   };
-  const stillCurrent = () => state.analysisRunId === analysisRunId && state.currentPly === ply && state.aiSettings === settings;
+  const token = state.coachRequests.start({ runId: analysisRunId, ply, review, settings });
+  if (!token) return;
+  const isCurrent = () => state.coachRequests.isCurrent(token, {
+    runId: state.analysisRunId,
+    ply,
+    review: state.moveReviews[ply],
+    settings: state.aiSettings,
+  });
 
-  const pending = { ply, runId: analysisRunId };
-  state.coachPending = pending;
-  dom.explainMistakeBtn.disabled = true;
-  dom.explainMistakeBtn.textContent = "Thinking…";
-  dom.aiCoachOutput.classList.remove("hidden");
-  dom.aiCoachText.textContent = "Asking AI Coach…";
+  renderAiCoach(ply);
+  let errorMessage = null;
   try {
     const url = coachEndpoint(settings.endpoint);
     const request = { origins: [`${url.protocol}//${url.hostname}/*`] };
     if (extension.runtime.getManifest().browser_specific_settings?.gecko) request.data_collection = ["websiteContent"];
     const allowed = await extension.permissions.request(request);
     if (!allowed) throw new CoachError("Permission was declined for this provider.");
-    if (!stillCurrent()) return;
+    if (!isCurrent()) return;
 
     const headers = { "Content-Type": "application/json" };
     if (settings.apiKey) headers.Authorization = `Bearer ${settings.apiKey}`;
@@ -3806,21 +3823,15 @@ async function explainCurrentMoveWithAi() {
     });
     if (!res.ok) throw new CoachError(`Provider returned HTTP ${res.status}. Check the selected model and API key.`);
     const content = coachReplyText(await res.json());
-    // A deeper check may have regraded the move while the provider answered.
-    if (state.analysisRunId === analysisRunId && state.aiSettings === settings && state.moveReviews[ply] === review) {
-      state.coachCache.set(ply, content);
-    }
-    if (stillCurrent()) dom.aiCoachText.textContent = content;
+    // A deeper check may have regraded the move, or settings changed, while the provider answered.
+    if (isCurrent()) state.coachCache.set(ply, content);
   } catch (err) {
     console.warn("ChessBot: AI Coach request failed", err);
-    if (stillCurrent()) dom.aiCoachText.textContent = `AI Coach unavailable. ${coachErrorMessage(err)} See the local review above.`;
+    if (isCurrent()) errorMessage = `AI Coach unavailable. ${coachErrorMessage(err)} See the local review above.`;
   } finally {
-    if (state.coachPending === pending) state.coachPending = null;
-    // A request for a move the player has left must not unlock the button of the move now shown.
-    if (stillCurrent()) {
-      dom.explainMistakeBtn.disabled = false;
-      dom.explainMistakeBtn.textContent = "AI Explain";
-    }
+    // Only the live request for its move/grade/settings settles itself and updates the visible move.
+    const settled = state.coachRequests.settle(token, { error: isCurrent() ? errorMessage : null });
+    if (settled && state.currentPly === ply) renderAiCoach(ply);
   }
 }
 
@@ -3872,15 +3883,16 @@ dom.aiEndpointInput.addEventListener("change", clearKeyOnEndpointChange);
 
 dom.saveSettingsBtn.addEventListener("click", async () => {
   state.coachCache.clear();
+  state.coachRequests.invalidate();
   state.humanForecasts.clear();
   state.humanForecastTried.clear();
-  dom.aiCoachOutput.classList.add("hidden");
   state.aiSettings = {
     preset: dom.aiPresetSelect.value,
     endpoint: dom.aiEndpointInput.value.trim(),
     model: dom.aiModelInput.value.trim(),
     apiKey: dom.aiApiKeyInput.value.trim(),
   };
+  renderAiCoach(state.currentPly);
   const fallbackUsername = dom.fallbackUsernameInput.value.trim();
   state.savedUsername = fallbackUsername;
   renderPlayerStrips();

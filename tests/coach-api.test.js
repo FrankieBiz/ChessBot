@@ -68,3 +68,56 @@ test('the AI Coach button is busy only for the shown move while its own request 
   assert.deepEqual(coachButtonState({ ply: 5, runId: 1 }, { ply: 6, runId: 1 }), idle);
   assert.deepEqual(coachButtonState({ ply: 5, runId: 1 }, { ply: 5, runId: 2 }), idle);
 });
+
+// Final review M5: overlapping requests could be duplicated, hidden or left disabled.
+test('AI Coach requests are tracked per review run and move, one at a time, and settle only themselves', async () => {
+  const { CoachRequests } = await import('../coach-api.js');
+  const requests = new CoachRequests();
+  const settings = { model: 'm' };
+  const reviewA = { grade: 'mistake' };
+  const reviewB = { grade: 'blunder' };
+  const a = requests.start({ runId: 1, ply: 5, review: reviewA, settings });
+  const b = requests.start({ runId: 1, ply: 9, review: reviewB, settings });
+  assert.ok(a && b);
+  // Back on A: no second request while A's own is out.
+  assert.equal(requests.start({ runId: 1, ply: 5, review: reviewA, settings }), null);
+  assert.deepEqual(requests.view({ runId: 1, ply: 5, review: reviewA, settings, cached: null }),
+    { busy: true, label: 'Thinking…', text: 'Asking AI Coach…' });
+  // B settles first; A is still busy, and B's answer shows only on B.
+  assert.equal(requests.settle(b, { text: 'B reply' }), true);
+  assert.deepEqual(requests.view({ runId: 1, ply: 9, review: reviewB, settings, cached: 'B reply' }),
+    { busy: false, label: 'AI explain', text: 'B reply' });
+  assert.equal(requests.view({ runId: 1, ply: 5, review: reviewA, settings, cached: null }).busy, true);
+  assert.equal(requests.settle(a, { text: 'A reply' }), true);
+  assert.deepEqual(requests.view({ runId: 1, ply: 5, review: reviewA, settings, cached: 'A reply' }),
+    { busy: false, label: 'AI explain', text: 'A reply' });
+});
+
+test('saving settings or a regraded move invalidates a request in flight, and the button comes back', async () => {
+  const { CoachRequests } = await import('../coach-api.js');
+  const requests = new CoachRequests();
+  const review = { grade: 'mistake' };
+  const old = requests.start({ runId: 1, ply: 5, review, settings: { model: 'm' } });
+  const newSettings = { model: 'n' };
+  requests.invalidate();
+  assert.deepEqual(requests.view({ runId: 1, ply: 5, review, settings: newSettings, cached: null }),
+    { busy: false, label: 'AI explain', text: null });
+  // The old reply arrives later: it is not accepted, and it doesn't lock or fill the move.
+  assert.equal(requests.settle(old, { text: 'stale' }), false);
+  assert.equal(requests.view({ runId: 1, ply: 5, review, settings: newSettings, cached: null }).busy, false);
+
+  const first = requests.start({ runId: 1, ply: 7, review, settings: newSettings });
+  const regraded = { grade: 'blunder' };
+  assert.equal(requests.view({ runId: 1, ply: 7, review: regraded, settings: newSettings, cached: null }).busy, false);
+  // Even if the stale request fails before a new one starts, its error must not appear on the regraded move.
+  const third = requests.start({ runId: 1, ply: 8, review, settings: newSettings });
+  assert.equal(requests.settle(third, { error: 'stale grade error' }), true);
+  assert.deepEqual(requests.view({ runId: 1, ply: 8, review: regraded, settings: newSettings, cached: null }),
+    { busy: false, label: 'AI explain', text: null });
+  const second = requests.start({ runId: 1, ply: 7, review: regraded, settings: newSettings });
+  assert.ok(second && second !== first);
+  assert.equal(requests.settle(first, { text: 'old grade' }), false);
+  assert.equal(requests.settle(second, { error: 'AI Coach unavailable. x See the local review above.' }), true);
+  assert.deepEqual(requests.view({ runId: 1, ply: 7, review: regraded, settings: newSettings, cached: null }),
+    { busy: false, label: 'AI explain', text: 'AI Coach unavailable. x See the local review above.' });
+});

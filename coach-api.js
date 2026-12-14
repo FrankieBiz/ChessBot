@@ -56,6 +56,68 @@ export function coachButtonState(pending, { ply, runId }) {
   return { disabled: asking, label: asking ? "Thinking…" : "AI explain" };
 }
 
+/**
+ * AI Coach requests in flight, at most one per review run and move. A request belongs to the move's grade and the
+ * settings it was sent with; saving settings or regrading the move makes it stale, so its answer is dropped and the
+ * move's button is free again. `view` gives the button and the reply text together for the move shown.
+ */
+export class CoachRequests {
+  constructor() {
+    this.pending = new Map();
+    this.errors = new Map();
+  }
+
+  static key(runId, ply) {
+    return `${runId}:${ply}`;
+  }
+
+  #live(token, { runId, ply, review, settings }) {
+    return Boolean(token) && this.pending.get(CoachRequests.key(runId, ply)) === token &&
+      token.review === review && token.settings === settings;
+  }
+
+  /** A token for a new request, or null when this move already has a live one. */
+  start({ runId, ply, review, settings }) {
+    const key = CoachRequests.key(runId, ply);
+    if (this.#live(this.pending.get(key), { runId, ply, review, settings })) return null;
+    const token = { runId, ply, review, settings };
+    this.pending.set(key, token);
+    this.errors.delete(key);
+    return token;
+  }
+
+  /** True while `token` is still the move's live request for the current grade and settings. */
+  isCurrent(token, state) {
+    return this.#live(token, state);
+  }
+
+  /** Finish a request. Returns false, and changes nothing, when it was no longer the move's live request. */
+  settle(token, { error = null } = {}) {
+    if (!token) return false;
+    const key = CoachRequests.key(token.runId, token.ply);
+    if (this.pending.get(key) !== token) return false;
+    this.pending.delete(key);
+    if (error) this.errors.set(key, { message: error, review: token.review, settings: token.settings });
+    return true;
+  }
+
+  /** Drop every request in flight and every error shown, after the settings change or a new review starts. */
+  invalidate() {
+    this.pending.clear();
+    this.errors.clear();
+  }
+
+  /** The button and reply for the move shown: { busy, label, text }; text is null when there is nothing to show. */
+  view({ runId, ply, review, settings, cached }) {
+    const key = CoachRequests.key(runId, ply);
+    const busy = this.#live(this.pending.get(key), { runId, ply, review, settings });
+    const err = this.errors.get(key);
+    const error = err && err.review === review && err.settings === settings ? err.message : null;
+    const text = busy ? "Asking AI Coach…" : cached ?? error ?? null;
+    return { busy, label: busy ? "Thinking…" : "AI explain", text };
+  }
+}
+
 export function migrateCoachSettings(settings) {
   const preset = AI_PRESETS[settings.preset];
   const previousDefaults = { openai: "gpt-4o-mini", deepseek: "deepseek-chat", gemini: "gemini-2.5-flash" };
