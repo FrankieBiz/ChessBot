@@ -153,6 +153,8 @@ export function parseReviewGame(pgn, archiveTimeControl) {
   const lichessRatings = readLichessRatings(headers);
   const played = [];
   const positions = [];
+  // How often each position (placement, side to move, castling, en passant) has occurred.
+  const repeats = new Map();
   for (let ply = 0; ply <= history.length; ply++) {
     let move = null;
     if (ply > 0) {
@@ -163,12 +165,24 @@ export function parseReviewGame(pgn, archiveTimeControl) {
       };
       played.push(uci);
     }
-    // Insufficient material ends the game at once (checkmate and stalemate leave no legal move to play anyway).
-    if (move && ply < history.length && game.isInsufficientMaterial()) {
-      throw new Error(`This PGN continues after the game ended in a draw by insufficient material after ` +
-        `${move.number}${move.color === "w" ? "." : "..."} ${move.san}.`);
-    }
     const fen = game.fen();
+    // Automatic draws end the game at once, like checkmate and stalemate (which leave no legal move anyway):
+    // insufficient material, the fifth occurrence of a position, and 75 moves by each side without a pawn move
+    // or capture. A claimable draw (threefold, 50 moves) can be played on.
+    const [placement, side, castling, enPassant, halfMoves] = fen.split(" ");
+    const seen = (repeats.get(`${placement} ${side} ${castling} ${enPassant}`) ?? 0) + 1;
+    repeats.set(`${placement} ${side} ${castling} ${enPassant}`, seen);
+    if (move && ply < history.length) {
+      const draw = game.isInsufficientMaterial() ? "a draw by insufficient material"
+        : seen >= 5 ? "fivefold repetition"
+          : Number(halfMoves) >= 150 && !game.isCheckmate() ? "the 75-move rule" : null;
+      if (draw) {
+        const ended = `${move.number}${move.color === "w" ? "." : "..."} ${move.san}`;
+        throw new Error(draw.startsWith("a draw")
+          ? `This PGN continues after the game ended in ${draw} after ${ended}.`
+          : `This PGN continues after the game was drawn by ${draw} after ${ended}.`);
+      }
+    }
     if (move && timeControl) clocks[move.color] = parseClockSeconds(comments.get(fen));
     positions.push({
       ply, fen, move,

@@ -370,8 +370,11 @@ test('a game longer than 1,200 plies is refused with a readable length message',
   assert.throws(() => parseReviewGame(knightShuffle(1300)), /too long to review \(650 moves\).*up to 600 moves/);
 });
 
-test('a 538-ply game, the longest recorded serious game, still parses', () => {
-  const { positions } = parseReviewGame(knightShuffle(538));
+test('a 538-ply game, the longest recorded serious game, still parses', async () => {
+  // A legal game with no fivefold repetition or 75-move draw (scripts/make-legal-game.mjs); a knight shuffle
+  // that long would now be refused as a fivefold repetition.
+  const { readFileSync } = await import('node:fs');
+  const { positions } = parseReviewGame(readFileSync(new URL('./fixtures/long-538.pgn', import.meta.url), 'utf8'));
   assert.equal(positions.length, 539);
   assert.equal(positions.at(-1).searchOptions.history.length, 538);
 });
@@ -434,4 +437,27 @@ test('tag text inside comments, and braces inside tag values, do not confuse the
   const commented = '[White "Alice"]\n[Black "Bob"]\n\n1. e4 {\n[White "Carol"]\n} e5 *';
   assert.equal(hasSeveralGames(commented), false);
   assert.equal(parseReviewGame(commented).headers.White, 'Alice');
+});
+
+const shuffleMoves = (plies) => knightShuffle(plies).replace(/ \*$/, '');
+
+test('a game that plays on after a fivefold repetition is refused', () => {
+  // The start position occurs for the fifth time after 16 plies of knight moves.
+  assert.throws(() => parseReviewGame(`${shuffleMoves(17)} *`), /continues after the game was drawn by fivefold repetition after 8\.\.\. Ng8/);
+});
+
+test('a game that ends in a fivefold repetition is accepted, with or without a draw result', () => {
+  assert.equal(parseReviewGame(`${shuffleMoves(16)} 1/2-1/2`).positions.length, 17);
+  assert.equal(parseReviewGame(`${shuffleMoves(16)} *`).positions.length, 17);
+  // Four occurrences are not an automatic draw.
+  assert.equal(parseReviewGame(`${shuffleMoves(13)} *`).positions.length, 14);
+});
+
+test('a game that plays on after the 75-move rule is refused, and one that ends there is accepted', () => {
+  // The half-move clock starts at 148, so two quiet moves reach 150 (75 moves by each side).
+  const setUp = '[SetUp "1"]\n[FEN "4k3/8/8/8/8/8/8/R3K3 w - - 148 80"]\n\n';
+  assert.throws(() => parseReviewGame(`${setUp}80. Ra2 Kd7 81. Ra3 *`), /continues after the game was drawn by the 75-move rule after 80\.\.\. Kd7/);
+  assert.equal(parseReviewGame(`${setUp}80. Ra2 Kd7 1/2-1/2`).positions.length, 3);
+  // A pawn move or capture resets the count.
+  assert.equal(parseReviewGame('[SetUp "1"]\n[FEN "4k3/p7/8/8/8/8/8/R3K3 b - - 148 80"]\n\n80... a6 81. Ra2 Kd7 82. Ra3 *').positions.length, 5);
 });
