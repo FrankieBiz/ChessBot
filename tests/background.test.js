@@ -1,0 +1,117 @@
+// Regression tests for the Chess.com lookup behind the ChessBot Review button. The real Chrome and Firefox
+// background scripts run in a vm with fake extension APIs, a fake fetch and a virtual clock: no network, no waiting.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import vm from "node:vm";
+import { readFileSync } from "node:fs";
+
+const ROOT = new URL("../", import.meta.url);
+const GAME_ID = "123456789";
+const FIREFOX_TEXT = "NetworkError when attempting to fetch resource.";
+const CHROME_TEXT = "Failed to fetch";
+// Header names a page may send cross-origin without a CORS preflight (Fetch spec "CORS-safelisted request-header").
+const SAFELISTED = new Set(["accept", "accept-language", "content-language", "content-type", "range"]);
+// Firefox stops an idle MV3 event page after 30 s, even with a fetch in flight.
+const EVENT_PAGE_LIMIT_MS = 30000;
+
+const json = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body, headers: new Map() });
+const game = { url: `https://www.chess.com/game/live/${GAME_ID}`, pgn: "1. e4 e5 *", white: { username: "AliceTest" }, black: { username: "BobTest" } };
+
+// Timers fire in due order once the microtask queue drains, and Date.now() jumps to each timer's due time.
+function virtualClock() {
+  const start = Date.UTC(2026, 11, 14, 12);
+  let now = start;
+  let seq = 0;
+  let pending = false;
+  const timers = [];
+  const pump = () => {
+    if (pending) return;
+    pending = true;
+    setImmediate(() => {
+      pending = false;
+      if (!timers.length) return;
+      timers.sort((a, b) => a.due - b.due || a.id - b.id);
+      const next = timers.shift();
+      now = Math.max(now, next.due);
+      next.fn();
+      if (timers.length) pump();
+    });
+  };
+  class FakeDate extends Date {
+    constructor(...args) {
+      super(...(args.length ? args : [now]));
+    }
+    static now() {
+      return now;
+    }
+  }
+  return {
+    Date: FakeDate,
+    elapsed: () => now - start,
+    setTimeout(fn, ms = 0) {
+      const id = ++seq;
+      timers.push({ id, due: now + Math.max(0, Number(ms) || 0), fn });
+      pump();
+      return id;
+    },
+    clearTimeout(id) {
+      const i = timers.findIndex((t) => t.id === id);
+      if (i >= 0) timers.splice(i, 1);
+    },
+  };
+}
+
+// A fetch that never answers, like a stalled connection; it only settles when its signal aborts.
+function stalledFetch(_url, opts = {}) {
+  return new Promise((_resolve, reject) => {
+    opts.signal?.addEventListener("abort", () => reject(opts.signal.reason ?? new DOMException("aborted", "AbortError")));
+  });
+}
+
+function loadBackground(variant, fetchImpl) {
+  const file = new URL(variant === "firefox" ? "browsers/firefox/background.js" : "background.js", ROOT);
+  const clock = virtualClock();
+  const listeners = {};
+  const calls = [];
+  const warnings = [];
+  const api = {
+    runtime: { onMessage: { addListener: (fn) => { listeners.message = fn; } }, getURL: (p) => p },
+    storage: { local: { get: async () => ({}), set: async () => {} } },
+    tabs: { create: async () => {} },
+    action: { onClicked: { addListener() {} } },
+  };
+  const context = vm.createContext({
+    console: { ...console, warn: (...args) => warnings.push(args), error: (...args) => warnings.push(args) },
+    URL, Math, JSON, Promise, Array, Set, Map, String, Number, Error, TypeError, SyntaxError, Boolean, Object, DOMException,
+    encodeURIComponent, AbortSignal, AbortController,
+    Date: clock.Date,
+    setTimeout: clock.setTimeout,
+    clearTimeout: clock.clearTimeout,
+    fetch: (url, opts = {}) => {
+      calls.push({ url: String(url), opts, at: clock.elapsed() });
+      return fetchImpl(url, opts, calls.length);
+    },
+    chrome: variant === "chrome" ? api : undefined,
+    browser: variant === "firefox" ? api : undefined,
+  });
+  vm.runInContext(readFileSync(file, "utf8"), context, { filename: file.pathname });
+  const open = (users = ["AliceTest"]) => new Promise((resolve) => {
+    const out = listeners.message({ type: "OPEN_GAME_REVIEW", gameId: GAME_ID, username: users[0], candidateUsernames: users }, {}, resolve);
+    if (out && typeof out.then === "function") out.then(resolve);
+  });
+  return { open, calls, warnings, elapsed: clock.elapsed };
+}
+
+for (const variant of ["chrome", "firefox"]) {
+  test(`${variant}: lookup requests carry only CORS-safelisted headers, so they work without the api.chess.com host permission`, async () => {
+    const bg = loadBackground(variant, async () => json(200, { games: [game] }));
+    const response = await bg.open();
+    assert.equal(response.ok, true);
+    assert.ok(bg.calls.length > 0);
+    for (const { opts } of bg.calls) {
+      for (const name of Object.keys(opts.headers ?? {})) {
+        assert.ok(SAFELISTED.has(name.toLowerCase()), `header "${name}" forces a preflight that api.chess.com rejects`);
+      }
+    }
+  });
+}

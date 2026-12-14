@@ -7,7 +7,6 @@
  */
 "use strict";
 
-const USER_AGENT = "ChessComLocalGameReview/1.1 (+https://github.com/local/chesscom-local-game-review)";
 const MAX_RETRIES = 6;
 const RETRY_DELAYS_MS = [0, 1500, 2500, 3500, 4500, 5000];
 
@@ -81,10 +80,8 @@ async function fetchMonthlyGames(username, year, month) {
 
   const res = await fetch(url, {
     method: "GET",
-    headers: {
-      Accept: "application/json",
-      "User-Agent": USER_AGENT,
-    },
+    // Only CORS-safelisted headers: any other header (such as User-Agent) forces a preflight that api.chess.com rejects.
+    headers: { Accept: "application/json" },
     cache: "no-store",
   });
 
@@ -108,10 +105,8 @@ async function fetchPlayerArchives(username) {
 
   const res = await fetch(url, {
     method: "GET",
-    headers: {
-      Accept: "application/json",
-      "User-Agent": USER_AGENT,
-    },
+    // Only CORS-safelisted headers: any other header (such as User-Agent) forces a preflight that api.chess.com rejects.
+    headers: { Accept: "application/json" },
     cache: "no-store",
   });
 
