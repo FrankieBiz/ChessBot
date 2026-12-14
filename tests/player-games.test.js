@@ -5,7 +5,7 @@ import { CLASSIFICATIONS } from "../engine.js";
 import {
   API_ROOT, ChessComError, avatarUrl, createChessComClient, flaggedMoveText, formatTimeControl, gameIdFromUrl, gameRow,
   initialsFor, isEligibleGame, normalizeUsername, pickFlaggedMove, pruneReviewIndex, resultForPlayer, reviewSummary,
-  selectRecentGames, tally,
+  selectRecentGames, tally, withRecentGame,
 } from "../player-games.js";
 
 const OPERA = "1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8# 1-0";
@@ -308,4 +308,13 @@ test("a row with a non-text time class keeps the list working and keeps the othe
   assert.deepEqual(result.games.map((row) => row.id), ["7003", "7004"]);
   assert.equal(result.games[0].timeClass, "");
   assert.equal(result.games[0].timeText, "");
+});
+
+test("withRecentGame puts a game that loaded first, once, and keeps fifteen", () => {
+  const recent = Array.from({ length: 15 }, (_, i) => ({ gameId: String(i + 1) }));
+  const next = withRecentGame(recent, { gameId: "99" });
+  assert.deepEqual(next.map((g) => g.gameId), ["99", ...recent.slice(0, 14).map((g) => g.gameId)]);
+  assert.deepEqual(withRecentGame(next, { gameId: "5" }).map((g) => g.gameId).slice(0, 2), ["5", "99"]);
+  assert.equal(withRecentGame(next, { gameId: "5" }).filter((g) => g.gameId === "5").length, 1);
+  assert.deepEqual(withRecentGame("junk", { gameId: "1" }).map((g) => g.gameId), ["1"]);
 });

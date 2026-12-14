@@ -249,6 +249,14 @@ export function tally(rows) {
   return counts;
 }
 
+export const RECENT_GAMES_LIMIT = 15;
+
+/** The recent-games list with `payload` first and no other copy of its game, at most RECENT_GAMES_LIMIT long. */
+export function withRecentGame(recent, payload, limit = RECENT_GAMES_LIMIT) {
+  const others = (Array.isArray(recent) ? recent : []).filter((game) => game?.gameId !== payload.gameId);
+  return [payload, ...others].slice(0, limit);
+}
+
 export class ChessComError extends Error {
   /** kind: "rate-limited" | "network" | "unavailable" | "http" */
   constructor(kind, message) {

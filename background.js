@@ -299,15 +299,10 @@ function buildGamePayload(game, gameId, primaryUsername, accountUsername = null)
 }
 
 async function saveGameToStorage(payload) {
-  const stored = await chrome.storage.local.get(["recentGames", "fallbackUsername"]);
-  const recent = Array.isArray(stored.recentGames) ? stored.recentGames : [];
-  const filtered = recent.filter((g) => g.gameId !== payload.gameId);
-  filtered.unshift(payload);
-
-  const updates = {
-    activeGame: payload,
-    recentGames: filtered.slice(0, 15),
-  };
+  const stored = await chrome.storage.local.get("fallbackUsername");
+  // The review page adds the game to the recent list once its PGN has loaded, so a game that can't be read
+  // never pushes a good one out of the list.
+  const updates = { activeGame: payload };
 
   // Auto-clean a stale invalid fallback username only when the signed-in account is known.
   if (stored.fallbackUsername && !isValidUsername(stored.fallbackUsername) && isValidUsername(payload.accountUsername)) {

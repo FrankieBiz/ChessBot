@@ -62,7 +62,7 @@ import { HUMAN_MOVE_MODEL } from "./human-move-data.js";
 import { STOCKFISH_WORKER_PATH } from "./vendor/stockfish/engine-config.js";
 import { MoveListSync } from "./move-list-sync.js";
 import {
-  ChessComError, TIME_CLASSES, createChessComClient, flaggedMoveText, initialsFor, normalizeUsername, pruneReviewIndex,
+  ChessComError, TIME_CLASSES, createChessComClient, withRecentGame, flaggedMoveText, initialsFor, normalizeUsername, pruneReviewIndex,
   reviewSummary, tally,
 } from "./player-games.js";
 
@@ -3947,6 +3947,8 @@ async function openPgnModal() {
           if (res.ok) {
             closePgnModal();
             runFullAnalysis();
+          } else {
+            showPgnError(res.error);
           }
         });
         frag.appendChild(item);
@@ -4573,6 +4575,7 @@ dom.downloadPgnBtn.addEventListener("click", () => {
 });
 
 async function bootstrap() {
+  let bootError = null;
   await loadSavedSettings();
   initBoard("w");
   applyWideLayout();
@@ -4613,10 +4616,14 @@ async function bootstrap() {
     if (stored && stored.activeGame && stored.activeGame.pgn) {
       const res = loadGameFromPayload(stored.activeGame);
       if (res.ok) {
+        rememberRecentGame(stored.activeGame);
         runFullAnalysis();
         if (missingGame) showTrainingNotice("That game is no longer saved for practice.");
         return;
       }
+      bootError = `Couldn't open the game from Chess.com. ${res.error}`;
+      // Show the problem once; the next visit starts clean instead of repeating it.
+      await extension.storage.local.remove("activeGame").catch(() => {});
     }
   } catch {
     // Ignore outside extension context
@@ -4624,8 +4631,24 @@ async function bootstrap() {
 
   dom.gameMetaSubtitle.textContent = "Finish a game on Chess.com or click Load PGN to begin";
   // With a known account, the review panel offers that account's games beside Load PGN; otherwise paste a PGN.
-  if (!knownAccount()) openPgnModal();
+  if (!knownAccount() || bootError) await openPgnModal();
+  if (bootError) showPgnError(bootError);
   if (missingGame) showTrainingNotice("That game is no longer saved for practice.");
+}
+
+/** Add a game that loaded to the Load PGN dialog's recent list. */
+async function rememberRecentGame(payload) {
+  try {
+    const stored = await extension.storage.local.get("recentGames");
+    await extension.storage.local.set({ recentGames: withRecentGame(stored.recentGames, payload) });
+  } catch (error) {
+    console.warn("ChessBot: could not update recent games", error);
+  }
+}
+
+function showPgnError(text) {
+  dom.pgnErrorBanner.textContent = text;
+  dom.pgnErrorBanner.classList.remove("hidden");
 }
 
 bootstrap();

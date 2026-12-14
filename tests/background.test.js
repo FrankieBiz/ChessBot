@@ -68,7 +68,10 @@ function stalledFetch(_url, opts = {}) {
   });
 }
 
-function loadBackground(variant, fetchImpl) {
+const pick = (data, keys) => structuredClone(keys == null ? data
+  : Object.fromEntries([].concat(keys).filter((key) => key in data).map((key) => [key, data[key]])));
+
+function loadBackground(variant, fetchImpl, stored = {}) {
   const file = new URL(variant === "firefox" ? "browsers/firefox/background.js" : "background.js", ROOT);
   const clock = virtualClock();
   const listeners = {};
@@ -77,7 +80,7 @@ function loadBackground(variant, fetchImpl) {
   const tabs = [];
   const api = {
     runtime: { onMessage: { addListener: (fn) => { listeners.message = fn; } }, getURL: (p) => p },
-    storage: { local: { get: async () => ({}), set: async () => {} } },
+    storage: { local: { get: async (keys) => pick(stored, keys), set: async (entries) => { Object.assign(stored, structuredClone(entries)); } } },
     tabs: { create: async (options) => { tabs.push(options); } },
     action: { onClicked: { addListener() {} } },
   };
@@ -108,7 +111,7 @@ function loadBackground(variant, fetchImpl) {
     const out = listeners.message({ type: "OPEN_GAME_REVIEW", gameId: GAME_ID, username: users[0], candidateUsernames: users }, {}, resolve);
     if (out && typeof out.then === "function") out.then(resolve);
   });
-  return { open, calls, warnings, tabs, elapsed: clock.elapsed };
+  return { open, calls, warnings, tabs, stored, elapsed: clock.elapsed };
 }
 
 for (const variant of ["chrome", "firefox"]) {
@@ -286,5 +289,16 @@ for (const variant of ["chrome", "firefox"]) {
     });
     const response = await bg.open();
     assert.equal(response.ok, true, response.error);
+  });
+}
+
+for (const variant of ["chrome", "firefox"]) {
+  test(`${variant}: an opened game becomes the active game but leaves the recent list for the review page to update`, async () => {
+    const recentGames = Array.from({ length: 15 }, (_, i) => ({ gameId: String(i + 1), pgn: "1. e4 *" }));
+    const bg = loadBackground(variant, async () => json(200, { games: [{ ...game, pgn: "1. e5 *" }] }), { recentGames });
+    const response = await bg.open();
+    assert.equal(response.ok, true);
+    assert.equal(bg.stored.activeGame.gameId, GAME_ID);
+    assert.deepEqual(bg.stored.recentGames, recentGames, "an unparsed game must not evict a recent one");
   });
 }
