@@ -119,7 +119,9 @@ export function resultForPlayer(game, username) {
     return { outcome: "loss", text: reason ? `Lost ${reason}` : "Lost" };
   }
   if (DRAW_CODES[mine]) return { outcome: "draw", text: DRAW_CODES[mine] };
-  return { outcome: "draw", text: "Drawn" };
+  if (DRAW_CODES[theirs]) return { outcome: "draw", text: DRAW_CODES[theirs] };
+  // A code Chess.com hasn't documented is not evidence of a draw.
+  return { outcome: null, text: "Result unknown" };
 }
 
 const CLASS_LABEL = { bullet: "Bullet", blitz: "Blitz", rapid: "Rapid", daily: "Daily" };
@@ -369,7 +371,10 @@ export function createChessComClient({
       const { data } = await getJson(url);
       read++;
       // One push per row: spreading a large month into a single call overflows the argument stack.
-      if (Array.isArray(data?.games)) for (const game of data.games) if (isEligibleGame(game)) collected.push(game);
+      // Only the player's own games count toward the limit; a month can list games they did not play.
+      if (Array.isArray(data?.games)) {
+        for (const game of data.games) if (isEligibleGame(game) && playerColor(game, user)) collected.push(game);
+      }
       if (selectRecentGames(collected, limit).length >= limit) break;
     }
     const games = selectRecentGames(collected, limit).map((game) => gameRow(game, user)).filter(Boolean);

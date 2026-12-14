@@ -246,3 +246,22 @@ test("every games request carries an abort signal by default", async () => {
   await client.recentGames("alice");
   assert.ok(signals.length > 0 && signals.every((signal) => signal instanceof AbortSignal));
 });
+
+test("an unrecognised result code is reported as unknown, not as a draw", () => {
+  const odd = game({ end: DEC_1, whiteResult: "oops", blackResult: "oops" });
+  assert.deepEqual(resultForPlayer(odd, "alice"), { outcome: null, text: "Result unknown" });
+  assert.equal(resultForPlayer(game({ end: DEC_1, whiteResult: "agreed", blackResult: "agreed" }), "alice").outcome, "draw");
+  assert.deepEqual(tally([gameRow(odd, "alice")]), { win: 0, draw: 0, loss: 0 });
+});
+
+test("games the player is not in are dropped before the limit, so the player's game still fills the list", async () => {
+  const mine = game({ id: 9001, end: DEC_1 + DAY });
+  const others = game({ id: 9002, end: DEC_1 + 2 * DAY, white: "carol", black: "bobby" });
+  const { fetch } = fakeApi({
+    [`${API_ROOT}alice/games/archives`]: { archives: [month("alice", 2026, 12)] },
+    [month("alice", 2026, 12)]: { games: [others, mine] },
+  });
+  const client = createChessComClient({ fetch, sleep: async () => {}, now: () => Date.UTC(2026, 11, 10) });
+  const result = await client.recentGames("alice", { limit: 1 });
+  assert.deepEqual(result.games.map((row) => row.id), ["9001"]);
+});
