@@ -132,6 +132,23 @@ test("a missing Practice deep link still falls back to the active game with a mi
   assert.deepEqual(loaded, ["active"]);
 });
 
+test("a Practice deep link whose storage read fails surfaces the error instead of opening the active game", async () => {
+  const activeArea = new MemoryArea({ activeGame: game("active", "1. d4 d5 *") });
+  const loaded = [];
+  const result = await openStartupGame({
+    requestedGame: "saved",
+    trainingArea: new MemoryArea(),
+    loadTraining: async () => { throw new Error("storage offline"); },
+    activeArea,
+    load: (payload) => { loaded.push(payload.gameId); return { ok: true }; },
+  });
+  assert.equal(result.status, "failed");
+  assert.equal(result.source, "practice");
+  assert.equal(result.missingGame, false);
+  assert.match(result.error, /storage offline/);
+  assert.deepEqual(loaded, []);
+});
+
 // Final review N5: an unexpected loader exception escaped startup recovery and a non-primitive rating threw.
 test("an unexpected exception from the loader is caught and turned into a visible startup failure", async () => {
   const activeArea = new MemoryArea({ activeGame: game("99") });

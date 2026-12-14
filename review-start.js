@@ -64,31 +64,38 @@ export async function openActiveGame({ area, load }) {
 export async function openStartupGame({ requestedGame, trainingArea, loadTraining, activeArea, load }) {
   let missingGame = false;
   if (requestedGame) {
+    let record;
     try {
-      const record = (await loadTraining(trainingArea)).games.get(requestedGame);
-      if (!record) {
-        missingGame = true;
-      } else {
-        const res = safeLoad(load, {
-          gameId: record.gameId,
-          pgn: record.pgn,
-          playedColor: record.color,
-          colorConfirmed: true,
-          timeClass: record.timeClass,
-          timeControl: record.timeControl,
-          endTime: record.endTime,
-          accuracies: record.chesscomAccuracy ?? null,
-        });
-        if (res.ok) return { status: "loaded", source: "practice", missingGame: false };
-        return {
-          status: "failed",
-          source: "practice",
-          missingGame: false,
-          error: `Couldn't open that saved practice game. ${res.error}`,
-        };
-      }
-    } catch {
-      // Fall back to the usual start if practice storage cannot be read.
+      record = (await loadTraining(trainingArea)).games.get(requestedGame);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return {
+        status: "failed",
+        source: "practice",
+        missingGame: false,
+        error: `Couldn't read saved practice games. ${message}`,
+      };
+    }
+    if (!record) {
+      missingGame = true;
+    } else {
+      const res = safeLoad(load, {
+        gameId: record.gameId,
+        pgn: record.pgn,
+        playedColor: record.color,
+        colorConfirmed: true,
+        timeClass: record.timeClass,
+        timeControl: record.timeControl,
+        endTime: record.endTime,
+        accuracies: record.chesscomAccuracy ?? null,
+      });
+      if (res.ok) return { status: "loaded", source: "practice", missingGame: false };
+      return {
+        status: "failed",
+        source: "practice",
+        missingGame: false,
+        error: `Couldn't open that saved practice game. ${res.error}`,
+      };
     }
   }
   const opened = await openActiveGame({ area: activeArea, load });
