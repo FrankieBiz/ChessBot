@@ -1350,6 +1350,9 @@ html, body {
   grid-template-columns: var(--move-num-w) minmax(0, 1fr) minmax(0, 1fr);
   align-items: center;
   gap: var(--s-1);
+  /* Rows off screen skip layout: on a 500-move game, each step otherwise laid out all 500 rows. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 32px;
 }
 
 .move-num {

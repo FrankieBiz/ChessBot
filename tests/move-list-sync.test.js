@@ -59,3 +59,14 @@ test("stepping through a 500-move game marks only the old and new move, not ever
   assert.deepEqual(marks.at(-1), [5, true]);
   assert.equal(marks.length, 2 + 2 * 199);
 });
+
+test("move rows off screen skip layout, so stepping a long game doesn't lay out every row", async () => {
+  // The CPU profile of 100 arrow steps on a 500-move game spent 2.4 s in the layout read that follows inserting
+  // the move's explanation into the list; rows below the fold need no layout for that.
+  const { readFileSync } = await import("node:fs");
+  const css = readFileSync(new URL("../review.css", import.meta.url), "utf8");
+  const rule = /\n\.move-row \{([^}]*)\}/.exec(css)?.[1] ?? "";
+  assert.match(rule, /content-visibility:\s*auto;/);
+  // The placeholder height matches the 32px row, so the scrollbar doesn't jump.
+  assert.match(rule, /contain-intrinsic-size:\s*auto 32px;/);
+});
