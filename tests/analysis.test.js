@@ -562,3 +562,11 @@ test('stalemate rejects decisive results and forced outcomes derive an effective
   const open = parseReviewGame('1. e4 e5 *');
   assert.equal(effectiveGameResult(open.headers, open.positions), '*');
 });
+
+test('sentinel selection falls back outside the BMP private-use block when all BMP sentinels are in use', () => {
+  const allBmpPrivateUse = Array.from({ length: 0xF8FF - 0xE000 + 1 }, (_, i) => String.fromCharCode(0xE000 + i)).join('');
+  const pgn = `[White "A\uE000B"]\n[Black "Al\\"ice"]\n\n1. e4 {${allBmpPrivateUse}} e5 *`;
+  const { headers } = parseReviewGame(pgn);
+  assert.equal(headers.White, 'A\uE000B');
+  assert.equal(headers.Black, 'Al"ice');
+});

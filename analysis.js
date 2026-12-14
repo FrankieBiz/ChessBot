@@ -60,11 +60,19 @@ export function terminalPosition(game, last = false, result, automaticDraw = fal
 // chess.js 1.4 cannot read an escaped quote inside a tag value and keeps escapes in the values it returns,
 // so escaped quotes travel through it as an unused private-use sentinel picked per input and every value is unescaped afterwards.
 function absentSentinel(text) {
-  for (let code = 0xE000; code <= 0xF8FF; code++) {
-    const ch = String.fromCharCode(code);
-    if (!text.includes(ch)) return ch;
+  if (!text.includes("\uE000")) return "\uE000";
+  const used = new Set();
+  for (const ch of text) {
+    const code = ch.codePointAt(0);
+    if ((code >= 0xE000 && code <= 0xF8FF) || (code >= 0xF0000 && code <= 0xFFFFD)) used.add(code);
   }
-  return "\uE000";
+  for (let code = 0xE000; code <= 0xF8FF; code++) {
+    if (!used.has(code)) return String.fromCharCode(code);
+  }
+  for (let code = 0xF0000; code <= 0xFFFFD; code++) {
+    if (!used.has(code)) return String.fromCodePoint(code);
+  }
+  throw new Error("Could not parse this PGN.");
 }
 
 const unescapeTag = (value, quote = '"') => {
