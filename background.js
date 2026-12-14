@@ -13,6 +13,8 @@ const REQUEST_TIMEOUT_MS = 8000;
 // Firefox stops an idle event page after 30 s even while a fetch is pending, so the whole lookup must end sooner.
 const LOOKUP_BUDGET_MS = 25000;
 const TIMEOUT_MESSAGE = "Chess.com took too long to answer. Check your connection, then click again.";
+const MAX_RETRY_AFTER_MS = 10000;
+const BUSY_MESSAGE = "Chess.com is busy and asked ChessBot to slow down. Wait a minute, then click again.";
 const NETWORK_MESSAGE = "Couldn't reach Chess.com. Check your connection, then click again.";
 const BAD_RESPONSE_MESSAGE = "Chess.com sent a response ChessBot couldn't read. Click again in a moment.";
 
@@ -78,7 +80,7 @@ function getRecentYearMonths() {
  * GET a Chess.com PubAPI URL with a timeout that also covers reading the body.
  * Returns { res, data } where data is the parsed JSON for an OK answer and null otherwise.
  */
-async function getChessCom(url, deadline) {
+async function requestChessCom(url, deadline) {
   const signal = AbortSignal.timeout(Math.max(1000, Math.min(REQUEST_TIMEOUT_MS, deadline - Date.now())));
   // The browser's own text ("Failed to fetch", JSON parser wording) goes to the console, not to the page.
   let stage = "connect";
@@ -100,6 +102,16 @@ async function getChessCom(url, deadline) {
   }
 }
 
+/** requestChessCom, asking once more after an HTTP 429 when its Retry-After fits inside the lookup's time. */
+async function getChessCom(url, deadline) {
+  const answer = await requestChessCom(url, deadline);
+  if (answer.res.status !== 429) return answer;
+  const wait = Number(answer.res.headers?.get?.("retry-after")) * 1000;
+  if (!(wait > 0 && wait <= MAX_RETRY_AFTER_MS && Date.now() + wait < deadline)) return answer;
+  await sleep(wait);
+  return requestChessCom(url, deadline);
+}
+
 async function fetchMonthlyGames(username, year, month, deadline) {
   const cleanUser = encodeURIComponent(username.trim().toLowerCase());
   const url = `https://api.chess.com/pub/player/${cleanUser}/games/${year}/${month}`;
@@ -109,6 +121,7 @@ async function fetchMonthlyGames(username, year, month, deadline) {
   if (res.status === 404) {
     return { status: 404, games: [] };
   }
+  if (res.status === 429) throw new Error(BUSY_MESSAGE);
   if (!res.ok) {
     throw new Error(`Chess.com returned HTTP ${res.status}. Click again in a moment.`);
   }
@@ -124,6 +137,7 @@ async function fetchPlayerArchives(username, deadline) {
 
   if (res.status === 404) return [];
   // An error answer is not a clean "no archives": it must not turn the result into "not found yet".
+  if (res.status === 429) throw new Error(BUSY_MESSAGE);
   if (!res.ok) throw new Error(`Chess.com returned HTTP ${res.status}. Click again in a moment.`);
   return Array.isArray(data?.archives) ? data.archives : [];
 }

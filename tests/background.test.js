@@ -224,3 +224,24 @@ for (const variant of ["chrome", "firefox"]) {
     assert.equal(bg.tabs.length, 1);
   });
 }
+
+for (const variant of ["chrome", "firefox"]) {
+  test(`${variant}: an HTTP 429 waits for Retry-After before asking again`, async () => {
+    const bg = loadBackground(variant, async (_url, _opts, n) => {
+      if (n === 1) return { ok: false, status: 429, json: async () => null, headers: new Map([["retry-after", "2"]]) };
+      return json(200, { games: [game] });
+    });
+    const response = await bg.open();
+    assert.equal(response.ok, true, response.error);
+    assert.equal(bg.calls.length, 2);
+    assert.equal(bg.calls[1].at, 2000, `asked again after ${bg.calls[1].at} ms`);
+  });
+
+  test(`${variant}: a Retry-After past the lookup budget is not waited for`, async () => {
+    const bg = loadBackground(variant, async () => ({ ok: false, status: 429, json: async () => null, headers: new Map([["retry-after", "120"]]) }));
+    const response = await bg.open();
+    assert.equal(response.ok, false);
+    assert.match(response.error, /busy|429/);
+    assert.ok(bg.elapsed() < EVENT_PAGE_LIMIT_MS);
+  });
+}
