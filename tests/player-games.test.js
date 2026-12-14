@@ -227,3 +227,22 @@ test("an archive entry on another host or for another player never reaches fetch
   assert.deepEqual(calls, [`${API_ROOT}alice/games/archives`, month("alice", 2026, 12)]);
   assert.deepEqual(result.games.map((row) => row.id), ["5151"]);
 });
+
+test("a stalled games request times out as a network error, so the panel offers Try again", { timeout: 3000 }, async () => {
+  const limits = [];
+  const fetch = (_url, opts = {}) => new Promise((_resolve, reject) => {
+    opts.signal?.addEventListener("abort", () => reject(opts.signal.reason));
+  });
+  const client = createChessComClient({ fetch, sleep: async () => {}, timeout: (ms) => { limits.push(ms); return AbortSignal.timeout(5); } });
+  await assert.rejects(client.recentGames("alice"), (error) => error instanceof ChessComError && error.kind === "network");
+  assert.ok(limits.length === 1 && limits[0] > 0 && limits[0] <= 15000, `timeout ${limits[0]} ms`);
+});
+
+test("every games request carries an abort signal by default", async () => {
+  const { fetch: serve } = fakeApi({ [`${API_ROOT}alice/games/archives`]: { archives: [] } });
+  const signals = [];
+  const fetch = (url, opts = {}) => { signals.push(opts.signal); return serve(url); };
+  const client = createChessComClient({ fetch, sleep: async () => {} });
+  await client.recentGames("alice");
+  assert.ok(signals.length > 0 && signals.every((signal) => signal instanceof AbortSignal));
+});

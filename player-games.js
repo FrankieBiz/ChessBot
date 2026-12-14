@@ -8,6 +8,8 @@ export const RECENT_LIMIT = 20;
 export const MAX_MONTHS = 24;
 const RETRY_DELAYS_MS = [1000, 2000, 4000];
 const FRESH_MS = 5 * 60 * 1000;
+// A stalled connection otherwise leaves "Loading games…" on screen forever.
+const REQUEST_TIMEOUT_MS = 15000;
 
 const USERNAME = /^[a-zA-Z0-9_-]{3,30}$/;
 
@@ -278,7 +280,12 @@ export function canonicalMonthUrl(entry, user) {
  * A PubAPI client: sequential JSON requests, a short-lived cache (past months are kept for the session, since a
  * finished month no longer changes), and backoff on HTTP 429 that honours Retry-After.
  */
-export function createChessComClient({ fetch = globalThis.fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = () => Date.now() } = {}) {
+export function createChessComClient({
+  fetch = globalThis.fetch,
+  sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
+  now = () => Date.now(),
+  timeout = (ms) => AbortSignal.timeout(ms),
+} = {}) {
   const cache = new Map();
 
   const isPastMonth = (url) => {
@@ -293,10 +300,13 @@ export function createChessComClient({ fetch = globalThis.fetch, sleep = (ms) =>
     if (hit && (hit.permanent || now() - hit.at < FRESH_MS)) return hit.value;
     for (let attempt = 0; ; attempt++) {
       let response;
+      // One signal covers the request and reading its body.
+      const signal = timeout(REQUEST_TIMEOUT_MS);
       try {
-        response = await fetch(url, { headers: { Accept: "application/json" } });
-      } catch {
-        throw new ChessComError("network", "Couldn't reach Chess.com.");
+        response = await fetch(url, { headers: { Accept: "application/json" }, signal });
+      } catch (error) {
+        console.warn("ChessBot: Chess.com request failed", url, error);
+        throw new ChessComError("network", signal.aborted ? "Chess.com took too long to answer." : "Couldn't reach Chess.com.");
       }
       if (response.status === 429) {
         if (attempt >= RETRY_DELAYS_MS.length) throw new ChessComError("rate-limited", "Chess.com is limiting requests right now.");
@@ -314,7 +324,9 @@ export function createChessComClient({ fetch = globalThis.fetch, sleep = (ms) =>
       let data;
       try {
         data = await response.json();
-      } catch {
+      } catch (error) {
+        console.warn("ChessBot: Chess.com response unreadable", url, error);
+        if (signal.aborted) throw new ChessComError("network", "Chess.com took too long to answer.");
         throw new ChessComError("http", "Chess.com sent a response ChessBot couldn't read.");
       }
       const value = { status: response.status, data };
