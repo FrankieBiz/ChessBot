@@ -13,6 +13,24 @@ export async function rememberRecentGame(area, payload) {
   }
 }
 
+/** Pick the first valid positive integer rating from primitive inputs (ignoring malformed objects). */
+export function recordedRating(gameRating, pgnRating) {
+  for (const [value, source] of [[gameRating, "Chess.com game record"], [pgnRating, "PGN Elo tag"]]) {
+    if (typeof value !== "number" && typeof value !== "string") continue;
+    const rating = Number(value);
+    if (Number.isSafeInteger(rating) && rating > 0) return { rating, ratingSource: source };
+  }
+  return { rating: null, ratingSource: "" };
+}
+
+function safeLoad(load, payload) {
+  try {
+    return load(payload);
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
 /**
  * Open the game the Chess.com button stored. `load(payload)` returns { ok, error }.
  * Returns { status: "none" }, { status: "loaded" }, or { status: "failed", error } with text for the Load PGN dialog.
@@ -29,7 +47,7 @@ export async function openActiveGame({ area, load }) {
   }
   const payload = stored?.activeGame;
   if (!payload?.pgn) return { status: "none" };
-  const res = load(payload);
+  const res = safeLoad(load, payload);
   if (res.ok) {
     await rememberRecentGame(area, payload);
     return { status: "loaded" };
@@ -51,7 +69,7 @@ export async function openStartupGame({ requestedGame, trainingArea, loadTrainin
       if (!record) {
         missingGame = true;
       } else {
-        const res = load({
+        const res = safeLoad(load, {
           gameId: record.gameId,
           pgn: record.pgn,
           playedColor: record.color,

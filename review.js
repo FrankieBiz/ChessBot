@@ -61,7 +61,7 @@ import {
 import { HUMAN_MOVE_MODEL } from "./human-move-data.js";
 import { STOCKFISH_WORKER_PATH } from "./vendor/stockfish/engine-config.js";
 import { MoveListSync } from "./move-list-sync.js";
-import { loadRecentGame, openStartupGame, practiceSaveNotice, stoppedReviewCard } from "./review-start.js";
+import { loadRecentGame, openStartupGame, practiceSaveNotice, recordedRating, stoppedReviewCard } from "./review-start.js";
 import {
   ChessComError, TIME_CLASSES, createChessComClient, flaggedMoveText, initialsFor, normalizeUsername, pruneReviewIndex,
   reviewSummary, tally,
@@ -857,14 +857,6 @@ function extractOpeningName(headers) {
     }
   }
   return headers.ECO ? `ECO ${headers.ECO}` : "";
-}
-
-function recordedRating(gameRating, pgnRating) {
-  for (const [value, source] of [[gameRating, "Chess.com game record"], [pgnRating, "PGN Elo tag"]]) {
-    const rating = Number(value);
-    if (Number.isSafeInteger(rating) && rating > 0) return { rating, ratingSource: source };
-  }
-  return { rating: null, ratingSource: "" };
 }
 
 /** Put a position on the board. Every position change goes through here so drawings and the threat follow it. */

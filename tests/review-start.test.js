@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  loadRecentGame, openActiveGame, openStartupGame, practiceSaveNotice, rememberRecentGame, stoppedReviewCard,
+  loadRecentGame, openActiveGame, openStartupGame, practiceSaveNotice, recordedRating, rememberRecentGame, stoppedReviewCard,
 } from "../review-start.js";
 import { TrainingTooLargeError } from "../training-store.js";
 
@@ -130,4 +130,22 @@ test("a missing Practice deep link still falls back to the active game with a mi
   });
   assert.deepEqual(result, { status: "loaded", source: "active", missingGame: true });
   assert.deepEqual(loaded, ["active"]);
+});
+
+// Final review N5: an unexpected loader exception escaped startup recovery and a non-primitive rating threw.
+test("an unexpected exception from the loader is caught and turned into a visible startup failure", async () => {
+  const activeArea = new MemoryArea({ activeGame: game("99") });
+  const result = await openActiveGame({
+    area: activeArea,
+    load: () => { throw new TypeError("Cannot convert object to primitive value"); },
+  });
+  assert.equal(result.status, "failed");
+  assert.match(result.error, /Cannot convert object to primitive value/);
+  assert.equal("activeGame" in activeArea.data, false);
+});
+
+test("recordedRating ignores non-primitive rating values such as { toString: 0 }", () => {
+  assert.deepEqual(recordedRating({ toString: 0 }, "1520"), { rating: 1520, ratingSource: "PGN Elo tag" });
+  assert.deepEqual(recordedRating({ toString: 0 }, { toString: 0 }), { rating: null, ratingSource: "" });
+  assert.deepEqual(recordedRating(1600, "1520"), { rating: 1600, ratingSource: "Chess.com game record" });
 });
