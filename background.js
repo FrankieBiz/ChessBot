@@ -171,7 +171,7 @@ function findGameById(games, gameId) {
   const suffix = `/${gameId}`;
   return (
     games.find((g) => {
-      if (!isWellFormedGame(g)) return false;
+      if (!isWellFormedGame(g) || !hasPgn(g)) return false;
       const cleanUrl = g.url.split("?")[0].replace(/\/+$/, "");
       return cleanUrl.endsWith(suffix);
     }) || null

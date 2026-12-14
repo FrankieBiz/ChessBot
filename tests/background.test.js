@@ -353,4 +353,17 @@ for (const variant of ["chrome", "firefox"]) {
     assert.match(response.error, /^Chess\.com is busy/);
     assert.equal(bg.calls.length, 1);
   });
+
+  // Final review N4: an earlier matching row with blank PGN masked a ready copy in the same month.
+  test(`${variant}: an empty matching row does not mask a later row with a ready PGN`, async () => {
+    const empty = { ...game, pgn: "   " };
+    const bg = loadBackground(variant, async (url) => {
+      if (url.endsWith("/games/archives")) return json(200, { archives: [] });
+      const games = url.includes("/2026/12") ? [empty, game] : [];
+      return json(200, { games });
+    });
+    const response = await bg.open(["AliceTest"]);
+    assert.equal(response.ok, true);
+    assert.equal(bg.stored.activeGame.pgn, "1. e4 e5 *");
+  });
 }
