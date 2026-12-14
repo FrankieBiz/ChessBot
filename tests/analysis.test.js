@@ -420,3 +420,10 @@ test('tag values that look like markup are shown as a neutral label, and ordinar
   assert.equal(displayTagText('', 'White'), 'White');
   assert.equal(displayTagText(undefined, 'Black'), 'Black');
 });
+
+test('a quote inside a single comment does not stop the next adjacent comments from merging', () => {
+  for (const pgn of ['1. e4 { comment " } e5 {a} {b} *', '1. e4 ; comment with " quote\ne5 {a} {b} *']) {
+    const { positions } = parseReviewGame(pgn);
+    assert.equal(positions.length, 3, pgn);
+  }
+});

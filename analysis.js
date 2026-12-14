@@ -110,7 +110,8 @@ export function parseReviewGame(pgn, archiveTimeControl) {
     return token.startsWith("%") ? "" : token;
   });
   // Lichess can emit adjacent draw-offer and clock comments for a single move.
-  const combined = withBraceComments.replace(/"(?:\\.|[^"\\])*"?|\{[^{}]*\}(?:\s*\{[^{}]*\})+/g,
+  // A single comment is matched too, so a quote inside it can't start a "tag value" that swallows the comments after it.
+  const combined = withBraceComments.replace(/"(?:\\.|[^"\\])*"?|\{[^{}]*\}(?:\s*\{[^{}]*\})*/g,
     (block) => block.startsWith("{") ? block.replace(/\}\s*\{/g, " ") : block);
   parser.loadPgn(combined);
   const headers = Object.fromEntries(Object.entries(parser.getHeaders()).map(([key, value]) => [key, readTagValue(value)]));
