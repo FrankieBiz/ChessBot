@@ -41,10 +41,11 @@ const DEEP_CHECK_MAX_DEPTH = 26;
 // The longest recorded serious game is 538 plies; 1,200 leaves room and keeps a tab far from its memory limit.
 export const MAX_REVIEW_PLIES = 1200;
 
-export function terminalPosition(game, last = false, result) {
+/** `automaticDraw`: the position is drawn by rule (fivefold repetition or the 75-move rule) whatever the result says. */
+export function terminalPosition(game, last = false, result, automaticDraw = false) {
   const mate = game.isCheckmate();
-  const draw = game.isStalemate() || game.isInsufficientMaterial() ||
-    (last && result === "1/2-1/2" && game.isDraw());
+  const draw = !mate && (game.isStalemate() || game.isInsufficientMaterial() || automaticDraw ||
+    (last && result === "1/2-1/2" && game.isDraw()));
   if (!mate && !draw) return null;
   const winner = mate ? (game.turn() === "b" ? 1 : -1) : 0;
   return {
@@ -217,16 +218,21 @@ export function parseReviewGame(pgn, archiveTimeControl) {
     const [placement, side, castling, enPassant, halfMoves] = fen.split(" ");
     const seen = (repeats.get(`${placement} ${side} ${castling} ${enPassant}`) ?? 0) + 1;
     repeats.set(`${placement} ${side} ${castling} ${enPassant}`, seen);
-    if (move && ply < history.length) {
-      const draw = game.isInsufficientMaterial() ? "a draw by insufficient material"
+    // Checkmate takes precedence: a mate on the 150th half-move still wins.
+    const automaticDraw = game.isCheckmate() ? null
+      : game.isInsufficientMaterial() ? "insufficient material"
         : seen >= 5 ? "fivefold repetition"
-          : Number(halfMoves) >= 150 && !game.isCheckmate() ? "the 75-move rule" : null;
-      if (draw) {
-        const ended = `${move.number}${move.color === "w" ? "." : "..."} ${move.san}`;
-        throw new Error(draw.startsWith("a draw")
-          ? `This PGN continues after the game ended in ${draw} after ${ended}.`
-          : `This PGN continues after the game was drawn by ${draw} after ${ended}.`);
-      }
+          : Number(halfMoves) >= 150 ? "the 75-move rule" : null;
+    if (automaticDraw && ply < history.length) {
+      if (!move) throw new Error(`This PGN starts from a position that is already drawn by ${automaticDraw}.`);
+      const ended = `${move.number}${move.color === "w" ? "." : "..."} ${move.san}`;
+      throw new Error(automaticDraw === "insufficient material"
+        ? `This PGN continues after the game ended in a draw by insufficient material after ${ended}.`
+        : `This PGN continues after the game was drawn by ${automaticDraw} after ${ended}.`);
+    }
+    if (automaticDraw && (headers.Result === "1-0" || headers.Result === "0-1")) {
+      throw new Error(`This PGN says ${headers.Result}, but the game ended in a draw by ${automaticDraw}. ` +
+        "Fix the Result and try again.");
     }
     if (move && timeControl) clocks[move.color] = parseClockSeconds(comments.get(fen));
     positions.push({
@@ -234,7 +240,7 @@ export function parseReviewGame(pgn, archiveTimeControl) {
       ...describePosition(game, fen),
       lichessRatings,
       searchOptions: { initialFen, history: played.slice() },
-      terminal: terminalPosition(game, ply === history.length, headers.Result),
+      terminal: terminalPosition(game, ply === history.length, headers.Result, Boolean(automaticDraw)),
       practicalContext: practicalSupported ? {
         ply, timeControl, whiteSeconds: clocks.w, blackSeconds: clocks.b,
       } : null,

@@ -494,3 +494,26 @@ test('tags are read as complete pairs, wherever the line breaks fall', async () 
   });
   assert.equal(readTags('[White "A"]\n1. e4 *\n\n[White "B"]\n1. d4 *').severalGames, true);
 });
+
+test('automatic draws score as draws: a decisive result is refused and an unfinished one is drawn', () => {
+  // Final review M2.
+  const rook = '[SetUp "1"]\n[FEN "4k3/8/8/8/8/8/8/R3K3 w - - 148 80"]\n\n';
+  assert.throws(() => parseReviewGame(`${rook}80. Ra2 Kd7 1-0`), /says 1-0, but the game ended in a draw by the 75-move rule/);
+  assert.throws(() => parseReviewGame(`${shuffleMoves(16)} 1-0`), /says 1-0, but the game ended in a draw by fivefold repetition/);
+  const unfinished = parseReviewGame(`${shuffleMoves(16)} *`).positions.at(-1);
+  assert.equal(unfinished.terminal?.winWhite, 50);
+  assert.equal(parseReviewGame(`${rook}80. Ra2 Kd7 *`).positions.at(-1).terminal?.winWhite, 50);
+});
+
+test('play from a position that is already an automatic draw is refused', () => {
+  assert.throws(() => parseReviewGame('[SetUp "1"]\n[FEN "4k3/8/8/8/8/8/8/R3K3 w - - 150 80"]\n\n80. Ra2 *'),
+    /starts from a position that is already drawn by the 75-move rule/);
+  assert.throws(() => parseReviewGame('[SetUp "1"]\n[FEN "4k3/8/8/8/8/8/8/4K3 w - - 0 1"]\n\n1. Kd2 *'),
+    /starts from a position that is already drawn by insufficient material/);
+});
+
+test('checkmate on the 150th half-move without a capture or pawn move still wins', () => {
+  const { positions, headers } = parseReviewGame('[SetUp "1"]\n[FEN "k7/8/1K6/8/8/8/8/7R w - - 149 80"]\n\n80. Rh8# 1-0');
+  assert.equal(headers.Result, '1-0');
+  assert.equal(positions.at(-1).terminal.winWhite, 100);
+});
