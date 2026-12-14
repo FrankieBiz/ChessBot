@@ -32,12 +32,19 @@ export function coachErrorMessage(error) {
   if (error instanceof CoachError) return error.message;
   if (error?.name === "TimeoutError" || error?.name === "AbortError") return "The AI provider took too long to answer.";
   if (error instanceof SyntaxError) return "The AI provider sent a response ChessBot couldn't read.";
-  // fetch rejects with a TypeError for a network failure and, with redirect: "error", for any redirect.
-  if (error instanceof TypeError) {
-    return "Couldn't reach the AI provider. Check your connection and the endpoint URL; " +
-      "ChessBot doesn't follow redirects, so use the provider's exact API address.";
-  }
   return "Something went wrong while asking the AI provider.";
+}
+
+/**
+ * The error to throw when fetch itself rejects. fetch rejects with a TypeError for a network failure and, with
+ * redirect: "error", for any redirect; a timeout keeps its own error. The original stays as `cause` for the console.
+ */
+export function coachFetchError(error) {
+  if (error?.name === "TimeoutError" || error?.name === "AbortError") return error;
+  const network = new CoachError("Couldn't reach the AI provider. Check your connection and the endpoint URL; " +
+    "ChessBot doesn't follow redirects, so use the provider's exact API address.");
+  network.cause = error;
+  return network;
 }
 
 export function migrateCoachSettings(settings) {

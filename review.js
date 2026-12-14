@@ -27,7 +27,7 @@ import {
 } from "./analysis.js";
 import { EnginePool, enginePoolSize } from "./engine-pool.js";
 import { runReview } from "./review-run.js";
-import { AI_PRESETS, CoachError, coachEndpoint, coachErrorMessage, coachReplyText, coachRequestBody, migrateCoachSettings } from "./coach-api.js";
+import { AI_PRESETS, CoachError, coachEndpoint, coachErrorMessage, coachFetchError, coachReplyText, coachRequestBody, migrateCoachSettings } from "./coach-api.js";
 import { coachEvidence } from "./coach-evidence.js";
 import { findTactic, reviewTactics } from "./motifs.js";
 import { captureGain, describeThreat, lineSteps, threatFen } from "./lines.js";
@@ -241,6 +241,8 @@ const state = {
   gameAccuracy: { w: null, b: null },
 
   coachCache: new Map(),
+  // The AI Coach request in flight: { ply, runId }, or null.
+  coachPending: null,
   humanForecasts: new Map(),
   humanForecastTried: new Set(),
   humanForecastBusy: false,
@@ -2718,7 +2720,10 @@ function renderCoachCard(ply) {
   }
 
   dom.explainMistakeBtn.classList.remove("hidden");
-  dom.explainMistakeBtn.textContent = "AI explain";
+  // The button belongs to the move shown: busy only while this move's own request is out.
+  const asking = state.coachPending?.ply === ply && state.coachPending.runId === state.analysisRunId;
+  dom.explainMistakeBtn.disabled = asking;
+  dom.explainMistakeBtn.textContent = asking ? "Thinking…" : "AI explain";
   dom.analysisDetails.classList.remove("hidden");
 
   // One primary action. The better move is offered only when Stockfish's choice differs from the game move.
@@ -3772,6 +3777,8 @@ async function explainCurrentMoveWithAi() {
   };
   const stillCurrent = () => state.analysisRunId === analysisRunId && state.currentPly === ply && state.aiSettings === settings;
 
+  const pending = { ply, runId: analysisRunId };
+  state.coachPending = pending;
   dom.explainMistakeBtn.disabled = true;
   dom.explainMistakeBtn.textContent = "Thinking…";
   dom.aiCoachOutput.classList.remove("hidden");
@@ -3792,6 +3799,8 @@ async function explainCurrentMoveWithAi() {
       redirect: "error",
       signal: AbortSignal.timeout(45000),
       body: JSON.stringify(coachRequestBody(settings, evidence)),
+    }).catch((error) => {
+      throw coachFetchError(error);
     });
     if (!res.ok) throw new CoachError(`Provider returned HTTP ${res.status}. Check the selected model and API key.`);
     const content = coachReplyText(await res.json());
@@ -3804,8 +3813,12 @@ async function explainCurrentMoveWithAi() {
     console.warn("ChessBot: AI Coach request failed", err);
     if (stillCurrent()) dom.aiCoachText.textContent = `AI Coach unavailable. ${coachErrorMessage(err)} See the local review above.`;
   } finally {
-    dom.explainMistakeBtn.disabled = false;
-    if (stillCurrent()) dom.explainMistakeBtn.textContent = "AI Explain";
+    if (state.coachPending === pending) state.coachPending = null;
+    // A request for a move the player has left must not unlock the button of the move now shown.
+    if (stillCurrent()) {
+      dom.explainMistakeBtn.disabled = false;
+      dom.explainMistakeBtn.textContent = "AI Explain";
+    }
   }
 }
 
