@@ -63,7 +63,25 @@ const readTagValue = (value) => typeof value === "string"
   ? value.replace(/\\(\\|\uE000)/g, "$1").replaceAll(TAG_QUOTE, '"')
   : value;
 
+/**
+ * True when tag pairs follow movetext: a second game in the same paste. Comments are skipped, so a clock such as
+ * `{[%clk 0:03:00]}` or a bracket inside a comment does not count.
+ */
+export function hasSeveralGames(pgn) {
+  const text = String(pgn).replace(/\{[^}]*\}?|;[^\r\n]*|^%[^\r\n]*/gm, " ");
+  let movetext = false;
+  for (const line of text.split(/\r?\n/)) {
+    if (/^\s*\[[A-Za-z0-9_]+\s+"/.test(line)) {
+      if (movetext) return true;
+    } else if (line.trim()) {
+      movetext = true;
+    }
+  }
+  return false;
+}
+
 export function parseReviewGame(pgn, archiveTimeControl) {
+  if (hasSeveralGames(pgn)) throw new Error("This PGN has several games. Paste one game at a time.");
   const parser = new Chess();
   // chess.js expects one comment per move. Keep braces in line comments as text.
   // The closing quote is optional so an unterminated quote is one linear match, not a rescan from every quote.

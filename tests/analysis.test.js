@@ -388,3 +388,9 @@ test('a checkmate with the matching result, and resignations and timeouts on ope
   assert.equal(parseReviewGame('1. e4 e5 2. Nf3 0-1').headers.Result, '0-1');
   assert.equal(parseReviewGame('1. e4 e5 2. Nf3 1/2-1/2').headers.Result, '1/2-1/2');
 });
+
+test('a paste with several games is refused with a readable message', () => {
+  const one = (white) => `[Event "Casual"]\n[White "${white}"]\n[Black "B"]\n[Result "1-0"]\n\n1. e4 {[%clk 0:03:00]} e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0\n`;
+  assert.throws(() => parseReviewGame(`${one('A')}\n${one('C')}`), /several games\. Paste one game at a time/);
+  assert.equal(parseReviewGame(one('A')).positions.length, 8);
+});
