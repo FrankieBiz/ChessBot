@@ -143,6 +143,11 @@ export function parseReviewGame(pgn, archiveTimeControl) {
       };
       played.push(uci);
     }
+    // Insufficient material ends the game at once (checkmate and stalemate leave no legal move to play anyway).
+    if (move && ply < history.length && game.isInsufficientMaterial()) {
+      throw new Error(`This PGN continues after the game ended in a draw by insufficient material after ` +
+        `${move.number}${move.color === "w" ? "." : "..."} ${move.san}.`);
+    }
     const fen = game.fen();
     if (move && timeControl) clocks[move.color] = parseClockSeconds(comments.get(fen));
     positions.push({

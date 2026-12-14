@@ -402,3 +402,11 @@ test('conflicting duplicate White or Black tags are refused, so the wrong side i
   // The same value twice is harmless.
   assert.equal(parseReviewGame('[White "Carol"]\n[White "Carol"]\n[Black "Alice"]' + body).headers.White, 'Carol');
 });
+
+test('moves after a draw by insufficient material are refused', () => {
+  const pgn = '[SetUp "1"]\n[FEN "7k/8/8/8/8/8/1r6/K7 w - - 0 1"]\n\n1. Kxb2 Kg8 *';
+  assert.throws(() => parseReviewGame(pgn), /ended in a draw by insufficient material after 1\. Kxb2/);
+  // Ending on the drawn position is fine, as is a claimable repetition that play continues past.
+  assert.equal(parseReviewGame('[SetUp "1"]\n[FEN "7k/8/8/8/8/8/1r6/K7 w - - 0 1"]\n\n1. Kxb2 1/2-1/2').positions.length, 2);
+  assert.equal(parseReviewGame('1. Nf3 Nf6 2. Ng1 Ng8 3. Nf3 Nf6 4. Ng1 Ng8 5. e4 *').positions.length, 10);
+});
