@@ -24,6 +24,8 @@ export class EnginePool {
     this.idle = [...this.engines];
     this.queue = [];
     this.closed = false;
+    // Set when the last engine could not start; every later task fails with it at once.
+    this.startError = null;
   }
 
   get size() {
@@ -36,6 +38,7 @@ export class EnginePool {
    */
   run(task, { priority = false } = {}) {
     if (this.closed) return Promise.reject(new Error("Analysis cancelled"));
+    if (this.startError) return Promise.reject(this.startError);
     return new Promise((resolve, reject) => {
       const job = { task, resolve, reject, priority };
       if (priority) {
@@ -67,15 +70,26 @@ export class EnginePool {
           if (!this.closed && this.engines.length > 1) {
             this.engines = this.engines.filter((other) => other !== engine);
             if (engine !== this.primary) engine.terminate?.();
-            this.queue.unshift(job);
+            this.requeue(job);
             this.pump();
             return;
           }
-          this.release(engine);
+          // The last engine can't start, so nothing queued can run: fail it all now instead of starting it again
+          // for every waiting task.
+          if (!this.closed) {
+            this.startError = error;
+            for (const waiting of this.queue.splice(0)) waiting.reject(error);
+          }
           job.reject(error);
         },
       );
     }
+  }
+
+  /** Put back a task whose engine failed to start: ahead of its own kind, still behind waiting priority tasks. */
+  requeue(job) {
+    const index = job.priority ? 0 : this.queue.findIndex((queued) => !queued.priority);
+    this.queue.splice(index < 0 ? this.queue.length : index, 0, job);
   }
 
   release(engine) {
