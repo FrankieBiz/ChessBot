@@ -80,6 +80,16 @@ export function hasSeveralGames(pgn) {
   return false;
 }
 
+/**
+ * A PGN tag value for display. A value that contains markup such as `<b>Alice</b>` shows `fallback` instead, so
+ * the page never shows literal HTML; the PGN itself keeps the original text.
+ */
+export function displayTagText(value, fallback = "") {
+  const text = typeof value === "string" ? value.trim() : "";
+  if (!text || /<\/?[A-Za-z][^<>]*>/.test(text)) return fallback;
+  return text;
+}
+
 export function parseReviewGame(pgn, archiveTimeControl) {
   if (hasSeveralGames(pgn)) throw new Error("This PGN has several games. Paste one game at a time.");
   // chess.js keeps the last of two player tags while other readers take the first, so the two would disagree on sides.

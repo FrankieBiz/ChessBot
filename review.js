@@ -23,7 +23,7 @@ import {
 } from "./coach.js";
 
 import {
-  analyzeGamePosition, compareRootMoves, deepCheckDecision, parseReviewGame, scoreDecision, terminalPosition,
+  analyzeGamePosition, compareRootMoves, deepCheckDecision, displayTagText, parseReviewGame, scoreDecision, terminalPosition,
 } from "./analysis.js";
 import { EnginePool, enginePoolSize } from "./engine-pool.js";
 import { runReview } from "./review-run.js";
@@ -1287,11 +1287,11 @@ function loadGameFromPayload(payload) {
   state.analysisRunId++;
   state.isAnalyzing = false;
 
-  const whiteName = payload.white?.username || headers.White || "White";
-  const blackName = payload.black?.username || headers.Black || "Black";
+  const whiteName = displayTagText(payload.white?.username || headers.White, "White");
+  const blackName = displayTagText(payload.black?.username || headers.Black, "Black");
   const result = headers.Result || "*";
   const bookMoves = findBookMoves(positions);
-  const opening = extractOpeningName(headers) || bookMoves.findLast((match) => match?.name)?.name || "";
+  const opening = displayTagText(extractOpeningName(headers)) || bookMoves.findLast((match) => match?.name)?.name || "";
   // Trust the signed-in account or saved username over the page's bottom player when choosing a side.
   const knownSide = confirmedSide({
     colorConfirmed: payload.colorConfirmed,

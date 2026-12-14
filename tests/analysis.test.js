@@ -410,3 +410,13 @@ test('moves after a draw by insufficient material are refused', () => {
   assert.equal(parseReviewGame('[SetUp "1"]\n[FEN "7k/8/8/8/8/8/1r6/K7 w - - 0 1"]\n\n1. Kxb2 1/2-1/2').positions.length, 2);
   assert.equal(parseReviewGame('1. Nf3 Nf6 2. Ng1 Ng8 3. Nf3 Nf6 4. Ng1 Ng8 5. e4 *').positions.length, 10);
 });
+
+test('tag values that look like markup are shown as a neutral label, and ordinary names are unchanged', async () => {
+  const { displayTagText } = await import('../analysis.js');
+  assert.equal(displayTagText('<b>Alice</b>', 'White'), 'White');
+  assert.equal(displayTagText('<script>window.cbMarker=1</script>', 'Black'), 'Black');
+  assert.equal(displayTagText('<i>Opening</i>', ''), '');
+  for (const name of ['Alice', 'אליס', 'محمد', 'Ωmega', 'Alice <3', 'a < b > c', 'R♚']) assert.equal(displayTagText(name, 'White'), name);
+  assert.equal(displayTagText('', 'White'), 'White');
+  assert.equal(displayTagText(undefined, 'Black'), 'Black');
+});
