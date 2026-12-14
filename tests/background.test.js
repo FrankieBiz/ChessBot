@@ -83,7 +83,15 @@ function loadBackground(variant, fetchImpl) {
   const context = vm.createContext({
     console: { ...console, warn: (...args) => warnings.push(args), error: (...args) => warnings.push(args) },
     URL, Math, JSON, Promise, Array, Set, Map, String, Number, Error, TypeError, SyntaxError, Boolean, Object, DOMException,
-    encodeURIComponent, AbortSignal, AbortController,
+    encodeURIComponent, AbortController,
+    // AbortSignal.timeout on the virtual clock, so a request timeout costs no real time.
+    AbortSignal: {
+      timeout(ms) {
+        const controller = new AbortController();
+        clock.setTimeout(() => controller.abort(new DOMException("The operation timed out.", "TimeoutError")), ms);
+        return controller.signal;
+      },
+    },
     Date: clock.Date,
     setTimeout: clock.setTimeout,
     clearTimeout: clock.clearTimeout,

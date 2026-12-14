@@ -82,9 +82,7 @@ function getRecentYearMonths() {
  * Returns { res, data } where data is the parsed JSON for an OK answer and null otherwise.
  */
 async function getChessCom(url, deadline) {
-  const controller = new AbortController();
-  const timeoutMs = Math.max(1000, Math.min(REQUEST_TIMEOUT_MS, deadline - Date.now()));
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const signal = AbortSignal.timeout(Math.max(1000, Math.min(REQUEST_TIMEOUT_MS, deadline - Date.now())));
   // The browser's own text ("Failed to fetch", JSON parser wording) goes to the console, not to the page.
   let stage = "connect";
   try {
@@ -93,17 +91,15 @@ async function getChessCom(url, deadline) {
       // Only CORS-safelisted headers: any other header (such as User-Agent) forces a preflight that api.chess.com rejects.
       headers: { Accept: "application/json" },
       cache: "no-store",
-      signal: controller.signal,
+      signal,
     });
     if (!res.ok) return { res, data: null };
     stage = "read";
     return { res, data: await res.json() };
   } catch (err) {
     console.warn(`ChessBot: Chess.com request failed (${stage})`, url, err);
-    if (controller.signal.aborted) throw new Error(TIMEOUT_MESSAGE);
+    if (signal.aborted) throw new Error(TIMEOUT_MESSAGE);
     throw new Error(stage === "read" ? BAD_RESPONSE_MESSAGE : NETWORK_MESSAGE);
-  } finally {
-    clearTimeout(timer);
   }
 }
 
