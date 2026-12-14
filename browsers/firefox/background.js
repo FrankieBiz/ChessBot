@@ -132,7 +132,8 @@ async function fetchMonthlyGames(username, year, month, deadline) {
     throw new Error(`Chess.com returned HTTP ${res.status}. Click again in a moment.`);
   }
 
-  return { status: res.status, games: Array.isArray(data?.games) ? data.games : [] };
+  if (!Array.isArray(data?.games)) throw new Error(BAD_RESPONSE_MESSAGE);
+  return { status: res.status, games: data.games };
 }
 
 /**
@@ -148,22 +149,38 @@ async function fetchPlayerArchives(username, deadline) {
   // An error answer is not a clean "no archives": it must not turn the result into "not found yet".
   if (res.status === 429) throw new Error(BUSY_MESSAGE);
   if (!res.ok) throw new Error(`Chess.com returned HTTP ${res.status}. Click again in a moment.`);
-  return Array.isArray(data?.archives) ? data.archives : [];
+  if (!Array.isArray(data?.archives)) throw new Error(BAD_RESPONSE_MESSAGE);
+  return data.archives.filter((entry) => typeof entry === "string");
 }
 
 /**
  * Match a Chess.com PubAPI game object against a numeric gameId.
  */
+// A row from Chess.com's own site, with both players named. Anything else is skipped, not trusted.
+function isWellFormedGame(g) {
+  if (!g || typeof g.url !== "string") return false;
+  if (typeof g.white?.username !== "string" || typeof g.black?.username !== "string") return false;
+  try {
+    const host = new URL(g.url).hostname;
+    return host === "chess.com" || host.endsWith(".chess.com");
+  } catch {
+    return false;
+  }
+}
+
 function findGameById(games, gameId) {
   const suffix = `/${gameId}`;
   return (
     games.find((g) => {
-      if (!g || !g.url) return false;
+      if (!isWellFormedGame(g)) return false;
       const cleanUrl = g.url.split("?")[0].replace(/\/+$/, "");
       return cleanUrl.endsWith(suffix);
     }) || null
   );
 }
+
+// A game is ready once Chess.com has its PGN text.
+const hasPgn = (game) => typeof game?.pgn === "string" && game.pgn.trim().length > 0;
 
 /**
  * Retrieve the game PGN & metadata across all valid candidate usernames with retry/backoff.
@@ -196,7 +213,7 @@ async function fetchGameWithRetry(candidateUsernames, gameId) {
         const curRes = await fetchMonthlyGames(user, cur.year, cur.month, deadline);
         reached = true;
         const matchCur = findGameById(curRes.games, gameId);
-        if (matchCur && matchCur.pgn) {
+        if (hasPgn(matchCur)) {
           return { game: matchCur, matchedUser: user };
         }
 
@@ -205,7 +222,7 @@ async function fetchGameWithRetry(candidateUsernames, gameId) {
           const prevRes = await fetchMonthlyGames(user, prev.year, prev.month, deadline);
           previousMonthRead.add(user);
           const matchPrev = findGameById(prevRes.games, gameId);
-          if (matchPrev && matchPrev.pgn) {
+          if (hasPgn(matchPrev)) {
             return { game: matchPrev, matchedUser: user };
           }
         }
@@ -237,7 +254,7 @@ async function fetchGameWithRetry(candidateUsernames, gameId) {
         if (!m) continue;
         const res = await fetchMonthlyGames(primaryUser, m[1], m[2], deadline);
         const match = findGameById(res.games, gameId);
-        if (match && match.pgn) {
+        if (hasPgn(match)) {
           return { game: match, matchedUser: primaryUser };
         }
       }
@@ -355,6 +372,9 @@ async function openGameReview(message) {
     }
 
     const { game, matchedUser } = await fetchGameWithRetry(candidates, gameId);
+    if (game.rules !== undefined && game.rules !== "chess") {
+      return { ok: false, error: `ChessBot reviews standard chess games only, and this game was played as ${game.rules}.` };
+    }
     const primaryUser = accountUsername || matchedUser || candidates[0];
     const payload = buildGamePayload(game, gameId, primaryUser, accountUsername);
     await saveGameToStorage(payload);

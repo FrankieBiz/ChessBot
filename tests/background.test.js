@@ -184,11 +184,11 @@ for (const variant of ["chrome", "firefox"]) {
     assert.ok(bg.warnings.length > 0, "parse error not logged");
   });
 
-  test(`${variant}: a JSON null body counts as no games instead of a property-access error`, async () => {
+  test(`${variant}: a JSON null body is an unreadable answer, not a property-access error`, async () => {
     const bg = loadBackground(variant, async () => json(200, null));
     const response = await bg.open();
     assert.equal(response.ok, false);
-    assert.match(response.error, /not found yet/);
+    assert.equal(response.error, "Chess.com sent a response ChessBot couldn't read. Click again in a moment.");
   });
 }
 
@@ -243,5 +243,48 @@ for (const variant of ["chrome", "firefox"]) {
     assert.equal(response.ok, false);
     assert.match(response.error, /busy|429/);
     assert.ok(bg.elapsed() < EVENT_PAGE_LIMIT_MS);
+  });
+}
+
+// Malformed rows from the adversarial report's N3 table. Each sits next to a valid row, which must still be found,
+// and alone, which must end in a readable message.
+const MALFORMED_ROWS = {
+  "url is a number": { ...game, url: 12 },
+  "white username is a number": { ...game, white: { username: 12 } },
+  "no players": { url: game.url, pgn: game.pgn },
+  "another host with the same ID": { ...game, url: `https://example.invalid/${GAME_ID}` },
+};
+
+for (const variant of ["chrome", "firefox"]) {
+  for (const [label, row] of Object.entries(MALFORMED_ROWS)) {
+    test(`${variant}: a malformed row (${label}) is skipped and its valid sibling still opens`, async () => {
+      const bg = loadBackground(variant, async () => json(200, { games: [row, game], archives: [] }));
+      const response = await bg.open();
+      assert.equal(response.ok, true, response.error);
+    });
+
+    test(`${variant}: a malformed row (${label}) alone ends in a readable message`, async () => {
+      const bg = loadBackground(variant, async () => json(200, { games: [row], archives: [] }));
+      const response = await bg.open();
+      assert.equal(response.ok, false);
+      assert.match(response.error, /^(Game #\d+ was not found yet|Chess\.com sent a response)/);
+    });
+  }
+
+  test(`${variant}: a chess960 game is refused with a readable message`, async () => {
+    const bg = loadBackground(variant, async () => json(200, { games: [{ ...game, rules: "chess960" }] }));
+    const response = await bg.open();
+    assert.equal(response.ok, false);
+    assert.equal(response.error, "ChessBot reviews standard chess games only, and this game was played as chess960.");
+  });
+
+  test(`${variant}: a null archive entry is skipped and the valid month after it is still read`, async () => {
+    const older = "https://api.chess.com/pub/player/alicetest/games/2026/06";
+    const bg = loadBackground(variant, async (url) => {
+      if (url.endsWith("/games/archives")) return json(200, { archives: [null, older] });
+      return json(200, { games: url === older ? [game] : [] });
+    });
+    const response = await bg.open();
+    assert.equal(response.ok, true, response.error);
   });
 }
