@@ -164,7 +164,11 @@ function playSound(kind = "move") {
 }
 
 // The move list is rebuilt for a new game or a finished review, and patched move by move while results arrive.
-const moveListSync = new MoveListSync({ rebuild: () => rebuildMoveList(), patch: (ply) => patchMoveCell(ply) });
+const moveListSync = new MoveListSync({
+  rebuild: () => rebuildMoveList(),
+  patch: (ply) => patchMoveCell(ply),
+  mark: (ply, active) => markMoveCell(ply, active),
+});
 
 const state = {
   // The message when Stockfish stopped mid-review, shown with a way to try again.
@@ -3127,7 +3131,7 @@ function patchMoveCell(ply) {
   const old = dom.moveList.querySelector(`.move-cell[data-ply="${ply}"]`);
   if (!old) return false;
   const cell = createMoveCell(ply);
-  if (ply === state.currentPly) {
+  if (ply === moveListSync.active) {
     cell.classList.add("active");
     cell.setAttribute("aria-current", "true");
   }
@@ -3272,28 +3276,32 @@ function createMoveCell(ply) {
   return btn;
 }
 
+function markMoveCell(ply, active) {
+  const cell = dom.moveList.querySelector(`.move-cell[data-ply="${ply}"]`);
+  if (!cell) return;
+  cell.classList.toggle("active", active);
+  if (active) cell.setAttribute("aria-current", "true");
+  else cell.removeAttribute("aria-current");
+}
+
 function highlightActiveMoveInList(ply) {
-  const cells = dom.moveList.querySelectorAll(".move-cell");
   renderMoveExpansion(ply);
-  cells.forEach((cell) => {
-    const isActive = Number(cell.dataset.ply) === ply;
-    cell.classList.toggle("active", isActive);
-    if (isActive) cell.setAttribute("aria-current", "true");
-    else cell.removeAttribute("aria-current");
-    if (isActive && wideQuery.matches) {
-      // The notation column scrolls on its own; the page never moves to follow it.
-      const scroller = cell.closest(".inspector-scroll");
-      if (scroller) {
-        const box = scroller.getBoundingClientRect();
-        const rect = cell.getBoundingClientRect();
-        const shift = rect.top < box.top ? rect.top - box.top - 8 : rect.bottom > box.bottom ? rect.bottom - box.bottom + 8 : 0;
-        if (shift) scroller.scrollBy({ top: shift, behavior: reducedMotion() ? "auto" : "smooth" });
-      }
-    } else if (isActive && state.activeTab === "moves") {
-      const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
-      cell.scrollIntoView({ block: "nearest", behavior: reduceMotion ? "auto" : "smooth" });
+  moveListSync.select(ply);
+  const cell = dom.moveList.querySelector(`.move-cell[data-ply="${ply}"]`);
+  if (!cell) return;
+  if (wideQuery.matches) {
+    // The notation column scrolls on its own; the page never moves to follow it.
+    const scroller = cell.closest(".inspector-scroll");
+    if (scroller) {
+      const box = scroller.getBoundingClientRect();
+      const rect = cell.getBoundingClientRect();
+      const shift = rect.top < box.top ? rect.top - box.top - 8 : rect.bottom > box.bottom ? rect.bottom - box.bottom + 8 : 0;
+      if (shift) scroller.scrollBy({ top: shift, behavior: reducedMotion() ? "auto" : "smooth" });
     }
-  });
+  } else if (state.activeTab === "moves") {
+    const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    cell.scrollIntoView({ block: "nearest", behavior: reduceMotion ? "auto" : "smooth" });
+  }
 }
 
 // Chart colors: White's side light, Black's side dark, the current move in orange.

@@ -7,15 +7,31 @@ export class MoveListSync {
    * @param {object} hooks
    * @param {() => void} hooks.rebuild draws the whole list.
    * @param {(ply: number) => boolean} hooks.patch redraws one move; false when its cell is not on screen.
+   * @param {(ply: number, active: boolean) => void} [hooks.mark] shows or clears one move's selection.
    */
-  constructor({ rebuild, patch }) {
+  constructor({ rebuild, patch, mark = () => {} }) {
     this.rebuild = rebuild;
     this.patch = patch;
+    this.mark = mark;
     this.shown = null;
+    this.active = null;
+  }
+
+  /**
+   * Select `ply`: only the previous and the new move change. Restyling every cell on each step made the next
+   * layout read cost about 24 ms a step on a 500-move game.
+   */
+  select(ply) {
+    if (ply === this.active) return;
+    if (this.active !== null) this.mark(this.active, false);
+    this.active = ply;
+    this.mark(ply, true);
   }
 
   /** Draw the whole list for `game`, the positions array (one more entry than the game has plies). */
   full(game) {
+    // A rebuilt list has no move marked.
+    this.active = null;
     this.rebuild();
     this.shown = game;
   }

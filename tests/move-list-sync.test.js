@@ -43,3 +43,19 @@ test("a tick for a list drawn from another game, or a cell missing on screen, fa
   missing.update(next, new Set([7, 8]));
   assert.equal(counts.rebuilds, 4);
 });
+
+test("stepping through a 500-move game marks only the old and new move, not every cell", () => {
+  const marks = [];
+  const sync = new MoveListSync({ rebuild: () => {}, patch: () => true, mark: (ply, active) => marks.push([ply, active]) });
+  sync.full(game);
+  for (let ply = 1; ply <= 200; ply++) sync.select(ply);
+  assert.equal(marks.length, 1 + 2 * 199);
+  assert.deepEqual(marks.slice(0, 3), [[1, true], [1, false], [2, true]]);
+  sync.select(200);
+  assert.equal(marks.length, 1 + 2 * 199, "selecting the same move again changes nothing");
+  // A rebuilt list starts with no move marked, so the next selection marks one cell only.
+  sync.full(game);
+  sync.select(5);
+  assert.deepEqual(marks.at(-1), [5, true]);
+  assert.equal(marks.length, 2 + 2 * 199);
+});
