@@ -899,3 +899,29 @@ test("a quota retry that fails partway leaves the five original games byte-for-b
   await assert.rejects(saveReview(webStorageArea(storage), review), /quota/i);
   assert.deepEqual(new Map([...storage.values].sort()), new Map([...before].sort()));
 });
+
+test("a mixed-size re-review whose retry fails leaves pruned and existing records intact", async () => {
+  const initial = { "training:version": "1" };
+  for (const [index, key] of ["a", "b", "c", "d", "e"].entries()) {
+    initial[`training:game:${key}`] = JSON.stringify({
+      gameKey: key, reviewedAt: index, pgn: "x".repeat(key === "e" ? 1500 : 300),
+    });
+  }
+  initial["training:card:e:1"] = JSON.stringify({
+    id: "e:1", gameKey: "e", note: "p".repeat(100), schedule: { step: 0, due: "2026-12-14", mastered: false },
+  });
+  const used = Object.entries(initial).reduce((sum, [key, value]) => sum + key.length + value.length, 0);
+  const capacity = used + 100 + "unrelated".length + 500;
+  initial.unrelated = "u".repeat(500);
+  const storage = quotaStorage(capacity, initial);
+  const before = new Map(storage.values);
+  const review = {
+    game: { gameKey: "e", reviewedAt: 4, pgn: "x".repeat(300) },
+    puzzles: [
+      { id: "e:1", gameKey: "e", note: "p".repeat(1600), schedule: { step: 0, due: "2026-12-14", mastered: false } },
+      { id: "e:2", gameKey: "e", note: "p".repeat(2000), schedule: { step: 0, due: "2026-12-14", mastered: false } },
+    ],
+  };
+  await assert.rejects(saveReview(webStorageArea(storage), review), /quota/i);
+  assert.deepEqual(new Map([...storage.values].sort()), new Map([...before].sort()));
+});

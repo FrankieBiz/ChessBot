@@ -134,11 +134,21 @@ async function saveReviewLocked(area, { game, puzzles, removedIds = [] }) {
   }
 }
 
+const jsonLength = (value) => JSON.stringify(value)?.length ?? 0;
+
 async function undoFailedSave(area, entries, previous, pruned) {
   try {
     const created = Object.keys(entries).filter((key) => !(key in previous));
     if (created.length) await area.remove(created);
-    if (Object.keys(previous).length) await area.set(previous);
+    // Restore shrinking replacements before growing ones so key-by-key Web Storage frees room before reusing it.
+    const shrinking = {};
+    const growing = {};
+    for (const [key, value] of Object.entries(previous)) {
+      if (jsonLength(value) <= jsonLength(entries[key])) shrinking[key] = value;
+      else growing[key] = value;
+    }
+    if (Object.keys(shrinking).length) await area.set(shrinking);
+    if (Object.keys(growing).length) await area.set(growing);
   } catch (undoError) {
     console.warn("ChessBot: could not undo a failed practice save", undoError);
   }
