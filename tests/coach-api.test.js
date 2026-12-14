@@ -30,3 +30,11 @@ test('requires HTTPS for remote providers and permits HTTP local inference', () 
   assert.throws(() => coachEndpoint('https://user:password@example.com/chat'));
   assert.equal(coachEndpoint('http://127.0.0.1:1234/chat').hostname, '127.0.0.1');
 });
+
+test('a provider reply whose content is not text is an incomplete explanation, not a TypeError', async () => {
+  const { coachReplyText, CoachError } = await import('../coach-api.js');
+  assert.equal(coachReplyText({ choices: [{ message: { content: '  Nf6 loses the queen.  ' } }] }), 'Nf6 loses the queen.');
+  for (const data of [{ choices: [{ message: { content: 17 } }] }, { choices: [] }, null, { choices: [{ message: { content: 'x' }, finish_reason: 'length' }] }]) {
+    assert.throws(() => coachReplyText(data), (error) => error instanceof CoachError && error.message === 'The provider returned an incomplete explanation.');
+  }
+});

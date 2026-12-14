@@ -5,6 +5,25 @@ export const AI_PRESETS = {
   custom: { endpoint: "", model: "" },
 };
 
+/** A failure whose message is already written for the player. */
+export class CoachError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "CoachError";
+  }
+}
+
+/** The explanation text from an OpenAI-style chat reply, or a CoachError when there is none. */
+export function coachReplyText(data) {
+  const choice = data?.choices?.[0];
+  const content = choice?.message?.content;
+  // A provider can send a number, an object or a cut-off reply; none of them is an explanation.
+  if (typeof content !== "string" || !content.trim() || choice.finish_reason === "length") {
+    throw new CoachError("The provider returned an incomplete explanation.");
+  }
+  return content.trim();
+}
+
 export function migrateCoachSettings(settings) {
   const preset = AI_PRESETS[settings.preset];
   const previousDefaults = { openai: "gpt-4o-mini", deepseek: "deepseek-chat", gemini: "gemini-2.5-flash" };
@@ -19,11 +38,11 @@ export function coachEndpoint(value) {
   try {
     url = new URL(value);
   } catch {
-    throw new Error("Enter a valid AI endpoint URL.");
+    throw new CoachError("Enter a valid AI endpoint URL.");
   }
   const loopback = url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname);
   if ((url.protocol !== "https:" && !loopback) || url.username || url.password) {
-    throw new Error("Use HTTPS or a localhost AI endpoint without embedded credentials.");
+    throw new CoachError("Use HTTPS or a localhost AI endpoint without embedded credentials.");
   }
   return url;
 }
@@ -31,7 +50,7 @@ export function coachEndpoint(value) {
 export function coachRequestBody(settings, evidence) {
   const { endpoint, model } = settings;
   const url = coachEndpoint(endpoint);
-  if (!model) throw new Error("Enter a model name in AI settings.");
+  if (!model) throw new CoachError("Enter a model name in AI settings.");
   let options = { max_tokens: 512 };
   if (url.hostname === "api.openai.com") {
     options = { max_completion_tokens: 1200 };

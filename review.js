@@ -27,7 +27,7 @@ import {
 } from "./analysis.js";
 import { EnginePool, enginePoolSize } from "./engine-pool.js";
 import { runReview } from "./review-run.js";
-import { AI_PRESETS, coachEndpoint, coachRequestBody, migrateCoachSettings } from "./coach-api.js";
+import { AI_PRESETS, CoachError, coachEndpoint, coachReplyText, coachRequestBody, migrateCoachSettings } from "./coach-api.js";
 import { coachEvidence } from "./coach-evidence.js";
 import { findTactic, reviewTactics } from "./motifs.js";
 import { captureGain, describeThreat, lineSteps, threatFen } from "./lines.js";
@@ -3773,7 +3773,7 @@ async function explainCurrentMoveWithAi() {
     const request = { origins: [`${url.protocol}//${url.hostname}/*`] };
     if (extension.runtime.getManifest().browser_specific_settings?.gecko) request.data_collection = ["websiteContent"];
     const allowed = await extension.permissions.request(request);
-    if (!allowed) throw new Error("Permission was declined for this provider.");
+    if (!allowed) throw new CoachError("Permission was declined for this provider.");
     if (!stillCurrent()) return;
 
     const headers = { "Content-Type": "application/json" };
@@ -3785,12 +3785,8 @@ async function explainCurrentMoveWithAi() {
       signal: AbortSignal.timeout(45000),
       body: JSON.stringify(coachRequestBody(settings, evidence)),
     });
-    if (!res.ok) throw new Error(`Provider returned HTTP ${res.status}. Check the selected model and API key.`);
-    const data = await res.json();
-    const content = data?.choices?.[0]?.message?.content?.trim();
-    if (!content || data.choices[0].finish_reason === "length") {
-      throw new Error("The provider returned an incomplete explanation.");
-    }
+    if (!res.ok) throw new CoachError(`Provider returned HTTP ${res.status}. Check the selected model and API key.`);
+    const content = coachReplyText(await res.json());
     // A deeper check may have regraded the move while the provider answered.
     if (state.analysisRunId === analysisRunId && state.aiSettings === settings && state.moveReviews[ply] === review) {
       state.coachCache.set(ply, content);
