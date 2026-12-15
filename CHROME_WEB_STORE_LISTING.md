@@ -51,7 +51,7 @@ Free, private Stockfish 19 chess game review. Move grades, tactical arrows & spa
   Offline Stockfish 19 chess analysis in Chrome. Move grades, plain-English explanations & daily mistake drills. 100% private.
   ```
 
-### 2C. Detailed Description (`<= 16,000 chars`, exact count: 3,521 chars)
+### 2C. Detailed Description (`<= 16,000 chars`, exact count: 3,528 chars)
 
 ```text
 Review every chess game for free with full-strength Stockfish 19 running locally in Chrome—no paywalls, no daily review caps, no account, and no data sent to ChessBot servers.
@@ -60,7 +60,7 @@ One click after a finished Chess.com game (or paste any PGN) gives you move-by-m
 
 WHY PLAYERS INSTALL CHESSBOT
 • Unlimited Free Game Reviews — Analyze blitz, rapid, bullet, or daily games at depth 12–20 (default 16) using bundled Stockfish 19 NNUE WebAssembly. Up to 4 local engine workers run in parallel, with automatic deeper checks on close calls and an on-demand Deep Check for any move.
-• 10 Move Grades & Chess.com-Compatible Accuracy — Every move is graded (Brilliant !!, Great !, Best ★, Excellent ✓, Good •, Book, Inaccuracy ?!, Mistake ?, Miss ×, or Blunder ??) alongside CAPS2-calibrated game accuracy, an advantage chart, a move-time chart, and clickable turning points.
+• 10 Move Grades & Game Accuracy — Every move is graded (Brilliant !!, Great !, Best ★, Excellent ✓, Good •, Book, Inaccuracy ?!, Mistake ?, Miss ×, or Blunder ??) alongside a game accuracy score that is ChessBot's own estimate, an advantage chart, a move-time chart, and clickable turning points.
 • Verified Plain-English Coaching & Named Tactics — Every Inaccuracy, Mistake, Miss, and Blunder explains what happened on the board (material lost, missed check, or stronger continuation) and names tactics—forks, pins, skewers, discovered attacks/checks, double checks, back-rank mates, checkmates, and hanging captures—only when Stockfish's line proves them.
 • Tactical Arrows & Customizable Board — Inspect opponent replies (with origin dots), best moves, and immediate threats (X), or draw your own arrows and square circles with right-click. Choose from 4 board themes (Tournament, Emerald, Slate, Walnut), 2 piece sets (Staunton, Staunty), standard or bold arrows, and a colour-blind-friendly arrow palette.
 • Turn Mistakes Into Gamified Spaced Practice — Your Mistakes, Misses, and Blunders queue automatically on a 1, 3, 7, 21, and 60-day schedule. Track today's ring, earn XP and levels, ink a 5-day scoresheet, build up to a ×1.5 momentum bonus, grow your tactic mastery Collection, and inspect your Weaknesses report—with zero streak loss or punishment if you miss a day.
@@ -100,7 +100,7 @@ All screenshots and promo tiles below were captured directly from the built `v3.
 | Upload Slot | File | Dimensions & Format | What It Proves |
 | --- | --- | --- | --- |
 | **Store Icon** | [`chrome-web-store/icon-128x128.png`](chrome-web-store/icon-128x128.png) | `128×128` RGBA PNG | Verified copy of `icons/icon-128.png` (96×96 green knight tile with 16 px padding). |
-| **Screenshot #1 (Hero)** | [`chrome-web-store/01-hero-game-review-1280x800.png`](chrome-web-store/01-hero-game-review-1280x800.png) | `1280×800` RGB PNG (no alpha) | Instant value in 1 second: Tournament board, eval bar, move grades, reply arrow, CAPS2 accuracy (`88.2` vs `97.3`), advantage chart, and turning point. |
+| **Screenshot #1 (Hero)** | [`chrome-web-store/01-hero-game-review-1280x800.png`](chrome-web-store/01-hero-game-review-1280x800.png) | `1280×800` RGB PNG (no alpha) | Instant value in 1 second: Tournament board, eval bar, move grades, reply arrow, game accuracy estimate (`88.2` vs `97.3`), advantage chart, and turning point. |
 | **Screenshot #2** | [`chrome-web-store/02-board-arrows-analysis-1280x800.png`](chrome-web-store/02-board-arrows-analysis-1280x800.png) | `1280×800` RGB PNG (no alpha) | Best-move arrow, dashed Threat (`X`) arrow + banner, MultiPV lines, named tactic reason, human find-rate forecast, and clock impact. |
 | **Screenshot #3** | [`chrome-web-store/03-puzzle-practice-gamified-1280x800.png`](chrome-web-store/03-puzzle-practice-gamified-1280x800.png) | `1280×800` RGB PNG (no alpha) | Gamified Practice page: daily Today ring (`2 of 5 reviewed`), Level & XP, 5-day scoresheet, `×1.3` momentum bonus, and extension-only practice rating. |
 | **Screenshot #4** | [`chrome-web-store/04-player-lookup-history-1280x800.png`](chrome-web-store/04-player-lookup-history-1280x800.png) | `1280×800` RGB PNG (no alpha) | One-click Chess.com player lookup panel with Bullet/Blitz/Rapid/Daily filters, results in words, and reviewed game accuracy badges. |
@@ -166,8 +166,9 @@ Reviews finished chess games locally in the browser using bundled Stockfish 19 W
 
 - **Developer Data Collection**: ChessBot has **no developer backend, no accounts, no analytics, and no telemetry**. Zero data is transmitted to the ChessBot developers.
 - **Data Usage Checkboxes**:
-  - **Website content**: Check **Yes** if disclosing that `content.js` reads the active Chess.com finished-game URL and player usernames on user click to fetch that game from `api.chess.com`, and that optional user-triggered **AI explain** sends only the selected chess position and Stockfish lines to the user's chosen AI provider endpoint. Do **not** check financial/payment, health, authentication, personal communications, location, or web history (ChessBot does not collect or read any of those).
-  - **User-entered configuration**: Note clearly in [`PRIVACY.md`](PRIVACY.md) that the optional AI Coach API key is stored unencrypted in `chrome.storage.local` on the user's device and sent only to the endpoint the user configured when they click **AI explain**.
+  - **Website content**: Check **Yes** if disclosing that `content.js` reads the active Chess.com finished-game URL and player usernames on user click to fetch that game from `api.chess.com`, and that optional user-triggered **AI explain** sends only the selected chess position and Stockfish lines to the user's chosen AI provider endpoint. Do **not** check financial/payment, health, personal communications, location, or web history (ChessBot does not collect or read any of those).
+  - **Authentication information**: Check **Yes**. The optional AI Coach API key the user enters is stored unencrypted in `chrome.storage.local` on the user's device and sent only to the endpoint the user configured when they click **AI explain**. [`PRIVACY.md`](PRIVACY.md) states this.
+  - **Owner check:** Google's documentation does not list the dashboard checkbox labels. Its [User Data FAQ](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq) names "Authentication information (such as logins, password, and authentication cookies)" as user data, but the exact labels **Authentication information** and **Website content** were not confirmed. Match them to the checkboxes in the dashboard before submitting.
 - **Required CWS Certifications** (check all 3 if applicable):
   1. **I do not sell or transfer user data to third parties**, outside of the approved use cases (user-initiated Chess.com public API lookups and user-configured BYOK AI Coach requests).
   2. **I do not use or transfer user data for purposes that are unrelated to my item's single purpose.**
