@@ -23,7 +23,7 @@
   "dependencies": {
     "chess.js": "1.4.0",
     "cm-chessboard": "8.15.8",
-    "stockfish": "19.0.1"
+    "stockfish": "19.0.2"
   },
   "engines": {
     "node": ">=24"
