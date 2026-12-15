@@ -3367,18 +3367,22 @@ function renderEvalGraph() {
   const step = W / (n - 1);
   const xFor = (ply) => ply * step;
 
-  // Phase divisions, labelled at the top like a scoresheet's sections.
+  // Phase divisions, labelled like a scoresheet's sections. The labels sit along the bottom edge and are drawn over
+  // the series: White's ivory fill and bars only ever rise above the centre line, so a label always reads on a dark
+  // ground. Near the right edge a label sits to the left of its line.
   const divisions = phaseDivisions(state.positions);
+  const phaseLabels = [];
   for (const [phase, ply] of [["Middlegame", divisions.middlegame], ["Endgame", divisions.endgame]]) {
     if (ply === null) continue;
     const x = xFor(ply);
     frag.appendChild(createSvgEl("line", {
       x1: x, y1: 0, x2: x, y2: H, stroke: CHART.division, "stroke-width": 1, "stroke-dasharray": "3 3",
     }));
-    const label = createSvgEl("text", { x: Math.min(x + 4, W - 4), y: 13, fill: CHART.label, "font-size": 13,
-      "text-anchor": x + 60 > W ? "end" : "start", class: "chart-label" });
+    const leftOfLine = x + 80 > W;
+    const label = createSvgEl("text", { x: leftOfLine ? x - 4 : x + 4, y: H - 6, fill: CHART.label, "font-size": 13,
+      "text-anchor": leftOfLine ? "end" : "start", class: "chart-label" });
     label.textContent = phase;
-    frag.appendChild(label);
+    phaseLabels.push(label);
   }
 
   let points;
@@ -3410,6 +3414,7 @@ function renderEvalGraph() {
       }));
     }
   }
+  frag.append(...phaseLabels);
 
   // The current move.
   const current = Math.min(state.currentPly, n - 1);

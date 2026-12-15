@@ -4,6 +4,14 @@ All notable changes to ChessBot are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed
+
+- **The board sits centred in its frame on desktop.** At 1200 px and wider the board overflowed its frame's right padding by 4 px. On Practice an empty rail track also pushed the board right. The frame now has 16 px of padding on every side, and Practice's board reaches its 576 px size on a laptop.
+- **The review fits a laptop window.** The board's height budget now counts the shortcut row, so the page no longer scrolls by a few pixels and the row is no longer cut off at the bottom of the window.
+- **The Advantage chart's phase labels are readable.** "Middlegame" and "Endgame" now sit along the bottom of the chart, over the series, instead of under White's ivory fill.
+- **Long player names show in full in Game accuracy.** Between 981 and 1199 px each player has their own row, as on wider screens, so a name is no longer cut to its first letter.
+- **The focus ring on Depth and Daily puzzles goes round the whole control,** instead of squeezing between the field and the control's border.
+
 ## [3.13.0] - 2026-12-14
 
 This release fixes Chess.com lookups in Firefox, hardens network timeouts and retries, and keeps PGN parsing, Stockfish workers, Practice storage, AI Coach requests, and long game reviews reliable under heavy or malformed input.

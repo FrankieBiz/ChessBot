@@ -99,6 +99,16 @@
   }
 }
 
+/* From 1200px review.css sizes the board from the window (--board-size). Practice keeps its own budget: the frame
+   holds only the rank gutter and the board, and the column holds only the frame (no player strips, transport or
+   shortcut row), so the board reaches its 576px cap on a laptop and the frame fills the column. */
+@media (min-width: 1200px) {
+  .page-practice { --board-chrome-x: calc(2 * (var(--s-4) + 1px) + 16px + var(--s-1)); }
+  .page-practice .board-column {
+    --board-fit: calc(100dvh - var(--chrome-top) - 2 * var(--s-6) - 2px - 2 * var(--s-4) - 16px);
+  }
+}
+
 /* ── The scoresheet: today's ring, level, five practice days ─────────────────────────────────────── */
 /* Thin rules and aligned figures, like a tournament scoresheet. Status is always in words; marks are decoration. */
 .ring-row {
