@@ -359,9 +359,10 @@ Weights in use are 400, 500, 600 and 700, plus 800 on two small badges (`.pv-ran
 - **Spacing scale:** `--s-1` 4, `--s-2` 8, `--s-3` 12, `--s-4` 16, `--s-5` 20, `--s-6` 24 and `--s-8` 32 px. There is no `--s-7`. Use the tokens; some older rules still carry literal values off the scale, such as a 14 px gap in the drills panel.
 - **Page:** `--gutter` 24 px, `--content-max` 1320 px. Controls are `--control-h`, 32 px tall. At 600 px and below, or with a coarse pointer, buttons, chips and link buttons are at least 44 px tall, and icon and close buttons 44 by 44.
 - **Board first.** The board is sized first and the panels fit around it. It is the largest element on the page, and nothing overlaps a piece.
-- **Desktop, 1200 px and wider:** three columns, notation, board and inspector. Notation is 192 to 240 px, the inspector 368 to 432 px, and the board is capped at 720 px. `--content-max` widens to fit all three.
+- **Desktop, 1200 px and wider:** three columns, notation, board and inspector. Notation is 192 to 240 px, the inspector 368 to 432 px, and the board is capped at 720 px. `--content-max` widens to fit all three. The board also shrinks to the window height (`--board-fit`), so both player strips, the transport and the shortcut row stay on screen without scrolling the page. The board frame keeps its 16 px padding on every side (`--board-chrome-x` counts the padding, border, rail, rank gutter and gaps).
+- **Side-column inspector (981 px and wider):** Game accuracy lists one player per row, so a long name is never cut to an ellipsis.
 - **Below 980 px:** the panels stack under the board. Further adjustments at 600 and 360 px.
-- **Practice page:** board and panel side by side from 981 px, with a 576 px board cap.
+- **Practice page:** board and panel side by side from 981 px, with a 576 px board cap. From 1200 px it has its own height budget (only the frame and the board), so the board reaches the cap on a laptop.
 
 ## Elevation & Depth
 
@@ -401,7 +402,7 @@ Every pressable control shares one interaction vocabulary (CHANGELOG 3.9).
 | Hover | One neutral step: `--surface-hover` fill or a small white fill, a stronger border, or text brightening to `--text` | Only inside `@media (hover: hover) and (pointer: fine)`. Never moves layout. Never on cards or rows that do nothing. Not on disabled controls |
 | Pressed | `transform: scale(0.98)` over `--dur-fast`, sometimes with a darker fill step | Removed under reduced motion and on disabled controls |
 | Selected (`.active`, `aria-pressed="true"`) | Accent border or underline, accent tint fill | A persistent look that never reads as pressed |
-| Focus | `:focus-visible`: 2 px solid `--accent-bright`, offset 2 px | Offset `-2px` (inside) on tabs, tight rows and menu items; `0` on form fields |
+| Focus | `:focus-visible`: 2 px solid `--accent-bright`, offset 2 px | Offset `-2px` (inside) on tabs, tight rows and menu items; `0` on form fields. Depth and Daily puzzles (a bare select or field inside one bordered control) take the ring on the whole control |
 | Disabled | `opacity: 0.38`, `cursor: not-allowed` | No hover change, no press |
 | Loading | Static skeleton rows with the list's geometry and a line of text saying what is happening. No shimmer. | The review shows a 4 px progress track filled with `--accent`, moved with `scaleX`. The Chess.com button shows a 15 px spinner, `cursor: wait` and `opacity: 0.78` |
 | Error | A tinted block: danger at 10 to 12% fill and 35 to 50% border, text `#fca5a5` | Games list: title in `#ec8a87`. Chess.com button status: `#d93835` with a tinted fill. Say what went wrong and what to do next |

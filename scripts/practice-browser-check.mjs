@@ -672,6 +672,32 @@ check("minor 11: at 390 px the count and side sit visibly above the board withou
   });
 });
 
+check("desktop: the board sits centred in its frame and the page fits a laptop window", () => {
+  // The frame's left edge to the rail (or the rank gutter on Practice), and the board's right edge to the frame's.
+  const measure = `const frame = document.querySelector(".board-frame").getBoundingClientRect();
+    const board = document.getElementById("boardThemeWrap").getBoundingClientRect();
+    const first = document.querySelector(".board-grid > :not(:empty)").getBoundingClientRect();
+    return { left: Math.round(first.left - frame.left), right: Math.round(frame.right - board.right),
+      board: Math.round(board.width), scrolls: document.documentElement.scrollHeight > innerHeight };`;
+  const results = {};
+  for (const [width, height] of [[1440, 900], [1280, 800]]) {
+    ab("set", "viewport", String(width), String(height));
+    load({ ...base, ...cards(fork), "practice:progress": progress });
+    results[`practice ${width}`] = evaluate(measure);
+    // No game is needed: the review lays out its empty board the same way. Its board size follows the window height.
+    ab("open", `${url}/review.html`);
+    wait(800);
+    results[`review ${width}`] = evaluate(measure);
+    delete results[`review ${width}`].board;
+  }
+  ab("set", "viewport", "1440", "900");
+  const centred = { left: 17, right: 17, scrolls: false };
+  assert.deepEqual(results, {
+    "practice 1440": { ...centred, board: 576 }, "review 1440": centred,
+    "practice 1280": { ...centred, board: 576 }, "review 1280": centred,
+  });
+});
+
 check("Today minor: a limit filled in another tab removes the 10 XP offer without a click", () => {
   load({ ...base, ...cards(fork, reviewedToday), "practice:settings": { dailyCap: 2 }, "practice:progress": progress });
   assert.match(text("ruleText"), /10 XP/);

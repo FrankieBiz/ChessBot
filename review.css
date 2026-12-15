@@ -367,9 +367,14 @@ html, body {
 }
 
 /* Keyboard focus stays visible on every control, including ones that hide the default outline. */
-:focus-visible,
-.depth-control select:focus-visible,
-.cap-input:focus-visible {
+:focus-visible {
+  outline: 2px solid var(--accent-bright);
+  outline-offset: 2px;
+}
+
+/* Depth and Daily puzzles are one bordered control around a bare select or field: the ring goes round the whole
+   control, on its own corners, instead of squeezing between the field and the control's border. */
+.depth-control:has(:focus-visible) {
   outline: 2px solid var(--accent-bright);
   outline-offset: 2px;
 }
@@ -714,6 +719,7 @@ html, body {
   background: rgba(129, 182, 76, 0.1);
 }
 
+/* One 20px line: the desktop board budget (--board-fit) counts it as var(--lh-body). */
 .shortcut-bar {
   display: flex;
   align-items: center;
@@ -721,6 +727,7 @@ html, body {
   gap: 14px;
   flex-wrap: wrap;
   font-size: 12px;
+  line-height: var(--lh-body);
   color: var(--text-muted);
 }
 
@@ -2981,8 +2988,9 @@ a.btn {
     --notation-w: clamp(192px, calc(192px + (100vw - 1280px) * 0.2), 240px);
     --inspector-w: clamp(368px, calc(368px + (100vw - 1280px) * 0.2), 432px);
     --board-cap: 720px;
-    /* The frame around the board: padding, border, the rail, the rank gutter and their gaps. */
-    --board-chrome-x: 62px;
+    /* The frame around the board: padding and border on each side, the 8px rail, the 16px rank gutter and the two
+       4px gaps between them (66px). Any less and the board overflows the frame's right padding. */
+    --board-chrome-x: calc(2 * (var(--s-4) + 1px) + 8px + 16px + 2 * var(--s-1));
     --chrome-top: 52px;
     --content-max: calc(var(--notation-w) + var(--inspector-w) + var(--board-cap) + var(--board-chrome-x) + 2 * var(--s-6) + 2 * var(--gutter));
   }
@@ -3012,12 +3020,12 @@ a.btn {
 
   .inspector { max-height: none; min-height: 0; }
 
-  /* The board takes what is left in the centre, capped, and shrinks to the window height so both player strips
-     and the transport stay on screen. */
+  /* The board takes what is left in the centre, capped, and shrinks to the window height so both player strips,
+     the transport and the shortcut row stay on screen without scrolling the page. */
   .board-column {
     container-type: inline-size;
     min-height: 0;
-    --board-fit: calc(100dvh - var(--chrome-top) - 2 * var(--s-6) - 2px - 2 * var(--s-4) - 2 * 32px - 2 * var(--s-2) - 16px - var(--s-3) - 40px);
+    --board-fit: calc(100dvh - var(--chrome-top) - 2 * var(--s-6) - 2px - 2 * var(--s-4) - 2 * 32px - 2 * var(--s-2) - 16px - var(--s-3) - 40px - var(--s-3) - var(--lh-body));
     --board-size: max(240px, min(var(--board-cap), var(--board-fit), calc(100cqw - var(--board-chrome-x))));
   }
 
@@ -3027,8 +3035,13 @@ a.btn {
     align-self: center;
   }
 
-  .board-grid,
-  .board-grid.no-rail { grid-template-columns: var(--rail-w) var(--coord-w) var(--board-size); }
+  /* The hints take the column's full width, still centred under the board, so a small board on a short window
+     never wraps them onto a second line that the board budget does not count. */
+  .board-column > .shortcut-bar { width: auto; align-self: stretch; }
+
+  .board-grid { grid-template-columns: var(--rail-w) var(--coord-w) var(--board-size); }
+  /* Practice has no rail: no empty track for it, so the board sits centred in its frame. */
+  .board-grid.no-rail { grid-template-columns: var(--coord-w) var(--board-size); }
   .board-container-wrap { width: var(--board-size); max-width: none; }
 
   /* Notation: a compact scoresheet in the narrow column. Equal move columns keep every grade glyph aligned. */
@@ -3047,9 +3060,13 @@ a.btn {
   }
   .notation-column .move-cell > span:first-child { overflow: hidden; text-overflow: ellipsis; }
   .notation-column .move-cell .grade-icon { width: 14px; height: 14px; }
+}
 
-  /* The inspector column is narrow: one player per accuracy row, so a handle never shrinks to an ellipsis. */
+/* Whenever the inspector is a side column (981px and wider) it is under 500px wide: one player per accuracy row, so a
+   handle never shrinks to an ellipsis. The next section's rule closes the list, so the last row has none of its own. */
+@media (min-width: 981px) {
   .accuracy-line { grid-template-columns: minmax(0, 1fr); gap: var(--s-2); }
+  .accuracy-player:last-child { padding-bottom: 0; border-bottom: 0; }
 }
 
 
