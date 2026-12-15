@@ -239,34 +239,47 @@ async function fetchGameWithRetry(candidateUsernames, gameId) {
     }
   }
 
-  if (Date.now() < deadline) {
+  // Older months, up to six per player, from each player's archive list. Every request is tried on its own, so one
+  // failed month or list does not end the search. Their errors are reported only when nothing older could be read.
+  const checked = new Set(recentMonths.map((m) => `${m.year}/${m.month}`));
+  const olderKeys = [];
+  let olderRead = false;
+  const askOlder = async (key, request) => {
+    olderKeys.push(key);
     try {
-      const primaryUser = users[0];
-      const archives = await ask("archives", () => fetchPlayerArchives(primaryUser, deadline));
-      const checked = new Set(recentMonths.map((m) => `${m.year}/${m.month}`));
-      const olderArchives = archives
-        .slice()
-        .reverse()
-        .filter((u) => {
-          const m = u.match(/\/(\d{4})\/(\d{2})$/);
-          return m && !checked.has(`${m[1]}/${m[2]}`);
-        })
-        .slice(0, 6);
-
-      for (const archiveUrl of olderArchives) {
-        if (Date.now() >= deadline) break;
-        const m = archiveUrl.match(/\/(\d{4})\/(\d{2})$/);
-        if (!m) continue;
-        const res = await ask(archiveUrl, () => fetchMonthlyGames(primaryUser, m[1], m[2], deadline));
-        const match = findGameById(res.games, gameId);
-        if (hasPgn(match)) {
-          return { game: match, matchedUser: primaryUser };
-        }
-      }
+      return await ask(key, request);
     } catch (err) {
       // Recorded in failures.
       if (err instanceof RateLimitError) throw err;
+      return null;
     }
+  };
+  for (const user of users) {
+    if (Date.now() >= deadline) break;
+    const archives = await askOlder(`${user} archives`, () => fetchPlayerArchives(user, deadline));
+    if (!archives) continue;
+    const olderMonths = archives
+      .slice()
+      .reverse()
+      .map((u) => u.match(/\/(\d{4})\/(\d{2})$/))
+      .filter((m) => m && !checked.has(`${m[1]}/${m[2]}`))
+      .slice(0, 6);
+    // A list with nothing older is a complete answer for this player.
+    if (olderMonths.length === 0) olderRead = true;
+
+    for (const [, year, month] of olderMonths) {
+      if (Date.now() >= deadline) break;
+      const res = await askOlder(`${user} ${year}/${month}`, () => fetchMonthlyGames(user, year, month, deadline));
+      if (!res) continue;
+      olderRead = true;
+      const match = findGameById(res.games, gameId);
+      if (hasPgn(match)) {
+        return { game: match, matchedUser: user };
+      }
+    }
+  }
+  if (olderRead) {
+    for (const key of olderKeys) failures.delete(key);
   }
 
   if (failures.size) {

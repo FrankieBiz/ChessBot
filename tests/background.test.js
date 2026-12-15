@@ -367,3 +367,56 @@ for (const variant of ["chrome", "firefox"]) {
     assert.equal(bg.stored.activeGame.pgn, "1. e4 e5 *");
   });
 }
+
+// Audit 2026-12-15: one try wrapped the whole older-month search, so one failed month ended it, and only the first
+// player's archive list was read.
+for (const variant of ["chrome", "firefox"]) {
+  const archiveList = (user, months) => months.map((m) => `https://api.chess.com/pub/player/${user}/games/${m}`);
+  const failed = (status) => ({ ok: false, status, json: async () => null, headers: new Map() });
+
+  test(`${variant}: an HTTP 500 for one older month does not stop the search, and a later month's game still opens`, async () => {
+    const bg = loadBackground(variant, async (url) => {
+      if (url.endsWith("/games/archives")) return json(200, { archives: archiveList("alicetest", ["2026/06", "2026/07", "2026/08"]) });
+      if (url.endsWith("/2026/08")) return failed(500);
+      return json(200, { games: url.endsWith("/2026/06") ? [game] : [] });
+    });
+    const response = await bg.open();
+    assert.equal(response.ok, true, response.error);
+    const urls = bg.calls.map((call) => call.url);
+    assert.ok(urls.findIndex((u) => u.endsWith("/2026/06")) > urls.findIndex((u) => u.endsWith("/2026/08")));
+  });
+
+  test(`${variant}: an HTTP 500 for one older month among clean ones reports "not found yet"`, async () => {
+    const bg = loadBackground(variant, async (url) => {
+      if (url.endsWith("/games/archives")) return json(200, { archives: archiveList("alicetest", ["2026/06", "2026/07", "2026/08"]) });
+      if (url.endsWith("/2026/07")) return failed(500);
+      return json(200, { games: [] });
+    });
+    const response = await bg.open();
+    assert.equal(response.ok, false);
+    assert.match(response.error, /not found yet/);
+    assert.ok(bg.calls.some((call) => call.url.endsWith("/2026/06")), "the month after the failed one was not read");
+  });
+
+  test(`${variant}: an HTTP 500 for every older month is still reported when nothing older could be read`, async () => {
+    const bg = loadBackground(variant, async (url) => {
+      if (url.endsWith("/games/archives")) return json(200, { archives: archiveList("alicetest", ["2026/06", "2026/07"]) });
+      if (url.endsWith("/2026/06") || url.endsWith("/2026/07")) return failed(500);
+      return json(200, { games: [] });
+    });
+    const response = await bg.open();
+    assert.equal(response.ok, false);
+    assert.equal(response.error, "Chess.com returned HTTP 500. Click again in a moment.");
+  });
+
+  test(`${variant}: a failed archive list for the first player does not stop the second player's older months`, async () => {
+    const bg = loadBackground(variant, async (url) => {
+      if (url.includes("/alicetest/games/archives")) return failed(500);
+      if (url.includes("/bobtest/games/archives")) return json(200, { archives: archiveList("bobtest", ["2026/05"]) });
+      return json(200, { games: url.includes("/bobtest/games/2026/05") ? [game] : [] });
+    });
+    const response = await bg.open(["AliceTest", "BobTest"]);
+    assert.equal(response.ok, true, response.error);
+    assert.equal(bg.stored.activeGame.username, "BobTest");
+  });
+}
