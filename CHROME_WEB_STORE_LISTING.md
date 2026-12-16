@@ -1,15 +1,15 @@
-# Chrome Web Store Listing Kit — ChessBot v3.13.0
+# Chrome Web Store Listing Kit — ChessBot v3.14.0
 
-Everything needed to publish **ChessBot: Offline Game Review (`v3.13.0`)** on the Chrome Web Store, grounded 100% in the shipped `v3.13.0` codebase, [`browsers/chrome/manifest.json`](browsers/chrome/manifest.json), [`PRIVACY.md`](PRIVACY.md), and [`CHANGELOG.md`](CHANGELOG.md).
+Everything needed to publish **ChessBot: Offline Game Review (`v3.14.0`)** on the Chrome Web Store, grounded 100% in the shipped `v3.14.0` codebase, [`browsers/chrome/manifest.json`](browsers/chrome/manifest.json), [`PRIVACY.md`](PRIVACY.md), and [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
-## 1. Quick Upload Checklist (`v3.13.0`)
+## 1. Quick Upload Checklist (`v3.14.0`)
 
 1. **Download the Chrome release package** (`76.31 MiB`):
-   - From the [`v3.13.0` GitHub Release](https://github.com/FrankieBiz/ChessBot/releases/tag/v3.13.0), download **`chessbot-chrome-v3.13.0.zip`** (or build locally with `npm ci && npm run build`, which outputs `dist/chessbot-chrome-v3.13.0.zip`).
+   - From the [`v3.14.0` GitHub Release](https://github.com/FrankieBiz/ChessBot/releases/tag/v3.14.0), download **`chessbot-chrome-v3.14.0.zip`** (or build locally with `npm ci && npm run build`, which outputs `dist/chessbot-chrome-v3.14.0.zip`).
 2. **Upload in Chrome Web Store Developer Dashboard**:
-   - Open [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devconsole) → **New Item** (or **Package → Upload new package**) → upload `chessbot-chrome-v3.13.0.zip`.
+   - Open [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devconsole) → **New Item** (or **Package → Upload new package**) → upload `chessbot-chrome-v3.14.0.zip`.
 3. **Store Listing tab**:
    - Paste **Summary** (Section 2B) and **Detailed Description** (Section 2C).
    - Set **Category** (`Games`), **Language** (`English`), and **Homepage / Support / Privacy Policy URLs** (Section 2D).
@@ -18,7 +18,7 @@ Everything needed to publish **ChessBot: Offline Game Review (`v3.13.0`)** on th
    - Paste the **Single Purpose**, **Permission Justifications**, **Remote Code (`No`)**, and **Data Usage Disclosures** from Section 4.
    - Set **Privacy Policy URL** to `https://github.com/FrankieBiz/ChessBot/blob/main/PRIVACY.md`.
 5. **Release Notes & Submit**:
-   - Paste the **What's New in 3.13.0** block (Section 5) when updating an existing listing, verify all tabs show green checkmarks, and click **Submit for Review**.
+   - Paste the **What's New in 3.14.0** block (Section 5) when updating an existing listing, verify all tabs show green checkmarks, and click **Submit for Review**.
 
 ---
 
@@ -28,7 +28,7 @@ Everything needed to publish **ChessBot: Offline Game Review (`v3.13.0`)** on th
 
 | Field | Value | Exact Length | Notes |
 | --- | --- | --- | --- |
-| **Extension Name** (from `manifest.json`) | `ChessBot: Offline Game Review` | **29 / 75 chars** | Matches `browsers/chrome/manifest.json` `"name"`. **Do not change in dashboard without bumping `manifest.json`** — keeping this exact name preserves 100% compatibility with `chessbot-chrome-v3.13.0.zip`. |
+| **Extension Name** (from `manifest.json`) | `ChessBot: Offline Game Review` | **29 / 75 chars** | Matches `browsers/chrome/manifest.json` `"name"`. **Do not change in dashboard without bumping `manifest.json`** — keeping this exact name preserves 100% compatibility with `chessbot-chrome-v3.14.0.zip`. |
 
 ### 2B. Summary / Short Description (`<= 132 chars`)
 
@@ -89,7 +89,7 @@ ChessBot is an independent open-source project and is not affiliated with or end
 | **Language** | `English` | Matches all UI copy (`review.html`, `practice.html`, `content.js`). |
 | **Homepage URL** | `https://github.com/FrankieBiz/ChessBot` | Official repository homepage. |
 | **Support URL** | `https://github.com/FrankieBiz/ChessBot/issues` | Matches `package.json` `bugs.url` and the in-app **Report a problem** link. |
-| **Privacy Policy URL** | `https://github.com/FrankieBiz/ChessBot/blob/main/PRIVACY.md` | Published policy covering `v3.10.0` through `v3.13.0`. |
+| **Privacy Policy URL** | `https://github.com/FrankieBiz/ChessBot/blob/main/PRIVACY.md` | Published policy covering `v3.10.0` through `v3.14.0`. |
 
 ---
 
@@ -176,9 +176,23 @@ Reviews finished chess games locally in the browser using bundled Stockfish 19 W
 
 ---
 
-## 5. Release Notes ("What's New in 3.13.0")
+## 5. Release Notes ("What's New in 3.14.0")
 
-Copy-paste into the Chrome Web Store **What's new** field for `v3.13.0`:
+Copy-paste into the Chrome Web Store **What's new** field for `v3.14.0`:
+
+```text
+ChessBot 3.14.0 makes Chess.com lookups more reliable and tidies the desktop layout:
+
+• More reliable Chess.com lookups: One failed month, such as an HTTP 500, no longer ends the search of older months. Each month is tried on its own, every candidate player's archive list is read, and an error shows only when nothing older could be read.
+• A centred board on desktop: From 1200 px wide the board sits centred in its frame, Practice's board reaches its full 576 px on a laptop, and the review fits a laptop window with the shortcut row in view.
+• Clearer charts and names: The Advantage chart's Middlegame and Endgame labels sit along the bottom, where they stay readable, and long player names show in full in Game accuracy.
+• Keyboard focus: The focus ring on Depth and Daily puzzles goes round the whole control.
+• Stockfish.js 19.0.2: The bundled engine package is updated from 19.0.1 to 19.0.2.
+```
+
+### Previous release: What's New in 3.13.0
+
+For reference, the block used for `v3.13.0`:
 
 ```text
 ChessBot 3.13.0 hardens network lookups, PGN parsing, Stockfish engine recovery, and Practice storage:
