@@ -4,13 +4,29 @@ All notable changes to ChessBot are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+## [3.14.0] - 2026-12-16
+
+This release keeps Chess.com lookups searching older months when one month fails, fits and centres the board on desktop, and updates the bundled Stockfish.js package to 19.0.2. The repository also gains a Chrome Web Store listing kit.
+
+### Added
+
+- **A Chrome Web Store listing kit.** [CHROME_WEB_STORE_LISTING.md](CHROME_WEB_STORE_LISTING.md) and the `chrome-web-store/` folder hold the store copy, the privacy and data-use answers, five screenshots, two promo tiles and the store icon. The data-use answers list the AI API key under Authentication information, and the listing describes game accuracy as ChessBot's own estimate.
+
+### Changed
+
+- **Stockfish.js 19.0.2.** The bundled engine package is updated from Stockfish.js 19.0.1 to 19.0.2, and the engine's `SOURCE.txt` in the extension now points to the 19.0.2 source.
+- **Dependency checks.** Dependabot now checks the npm packages monthly as well as the GitHub Actions, and CI uses `actions/checkout` v7 and `actions/upload-artifact` v7.
+
 ### Fixed
 
+- **Chess.com lookups keep searching older months past a failed month.** One error used to end the whole older-month search, so a single HTTP 500 showed the server error even when a later month held the game, and only the first player's archive list was read. Each archive list and month is now requested on its own, every candidate player's archive list is read (up to six older months each, inside the same 25 s budget), and older-month errors are reported only when nothing older could be read. An HTTP 429 still stops the lookup at once. This fixes the older-month HTTP 500 known issue from 3.13.0.
 - **The board sits centred in its frame on desktop.** At 1200 px and wider the board overflowed its frame's right padding by 4 px. On Practice an empty rail track also pushed the board right. The frame now has 16 px of padding on every side, and Practice's board reaches its 576 px size on a laptop.
 - **The review fits a laptop window.** The board's height budget now counts the shortcut row, so the page no longer scrolls by a few pixels and the row is no longer cut off at the bottom of the window.
 - **The Advantage chart's phase labels are readable.** "Middlegame" and "Endgame" now sit along the bottom of the chart, over the series, instead of under White's ivory fill.
 - **Long player names show in full in Game accuracy.** Between 981 and 1199 px each player has their own row, as on wider screens, so a name is no longer cut to its first letter.
 - **The focus ring on Depth and Daily puzzles goes round the whole control,** instead of squeezing between the field and the control's border.
+
+**Known issues.** The other three known issues listed for 3.13.0 (`N6`, `M3` and the `analysis.js:203` spread `RangeError`) are not addressed in this release.
 
 ## [3.13.0] - 2026-12-14
 
@@ -305,7 +321,8 @@ Versions 3.5.0, 3.6.0, and 3.7.0 were never released on their own. This release 
 
 This is the first version in this repository. Earlier releases (3.1 and 3.2) were developed before version control. It includes local Stockfish 19 review, move grades, Lichess-style accuracy, Decision Quality, the built-in coach with optional AI explanations, the Mistakes trainer, clock-aware practical impact, and the cohort difficulty model.
 
-[Unreleased]: https://github.com/FrankieBiz/ChessBot/compare/v3.13.0...HEAD
+[Unreleased]: https://github.com/FrankieBiz/ChessBot/compare/v3.14.0...HEAD
+[3.14.0]: https://github.com/FrankieBiz/ChessBot/compare/v3.13.0...v3.14.0
 [3.13.0]: https://github.com/FrankieBiz/ChessBot/compare/v3.12.0...v3.13.0
 [3.12.0]: https://github.com/FrankieBiz/ChessBot/compare/v3.11.0...v3.12.0
 [3.11.0]: https://github.com/FrankieBiz/ChessBot/compare/v3.10.1...v3.11.0

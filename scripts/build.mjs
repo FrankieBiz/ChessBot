@@ -37,7 +37,7 @@ if (process.argv[2] === "--test") {
       cp(at("node_modules", "stockfish", "Copying.txt"), join(engineDir, "COPYING.txt")),
       ...["js", "wasm"].map((ext) => cp(at("node_modules", "stockfish", "bin", `${engineBase}.${ext}`), join(engineDir, `${engineBase}.${ext}`))),
       writeFile(join(engineDir, "engine-config.js"), `export const STOCKFISH_WORKER_PATH = "./vendor/stockfish/${engineBase}.js";\n`),
-      writeFile(join(engineDir, "SOURCE.txt"), "Stockfish.js 19.0.1 corresponding source and build scripts\nhttps://github.com/nmrugg/stockfish.js/tree/v19.0.1\n"),
+      writeFile(join(engineDir, "SOURCE.txt"), "Stockfish.js 19.0.2 corresponding source and build scripts\nhttps://github.com/nmrugg/stockfish.js/tree/v19.0.2\n"),
     ]);
     if (browser === "firefox") {
       await cp(at("browsers", browser, "background.js"), join(stage, "background.js"));
