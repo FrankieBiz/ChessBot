@@ -95,7 +95,7 @@ ChessBot is an independent open-source project and is not affiliated with or end
 
 ## 3. Visual Assets Gallery & Upload Map
 
-All screenshots and promo tiles below were captured directly from the built `v3.13.0` Chrome extension (`dist/chrome/`) running Stockfish 19 WASM, formatted to exact Chrome Web Store pixel dimensions and **24-bit RGB PNG (no alpha channel)** (`icon-128x128.png` retains its required RGBA transparency).
+Screenshots #1 and #3 were re-captured from the built `v3.14.0` Chrome extension (`dist/chrome/`). Screenshots #2, #4 and #5 and both promo tiles still show the built `v3.13.0` extension: nothing in #2, #4 or #5 changed in 3.14.0 apart from a 3 px narrower board in #2 and #4, and the marquee tile's badge reads `v3.13.0`. All run Stockfish 19 WASM and are formatted to exact Chrome Web Store pixel dimensions and **24-bit RGB PNG (no alpha channel)** (`icon-128x128.png` retains its required RGBA transparency).
 
 | Upload Slot | File | Dimensions & Format | What It Proves |
 | --- | --- | --- | --- |
