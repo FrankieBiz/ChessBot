@@ -95,7 +95,7 @@ ChessBot is an independent open-source project and is not affiliated with or end
 
 ## 3. Visual Assets Gallery & Upload Map
 
-Screenshots #1 and #3 were re-captured from the built `v3.14.0` Chrome extension (`dist/chrome/`). Screenshots #2, #4 and #5 and both promo tiles still show the built `v3.13.0` extension: nothing in #2, #4 or #5 changed in 3.14.0 apart from a 3 px narrower board in #2 and #4, and the marquee tile's badge reads `v3.13.0`. All run Stockfish 19 WASM and are formatted to exact Chrome Web Store pixel dimensions and **24-bit RGB PNG (no alpha channel)** (`icon-128x128.png` retains its required RGBA transparency).
+All five screenshots were captured from the built `v3.14.0` Chrome extension (`dist/chrome/`) running Stockfish 19 WASM. Both promo tiles match `v3.14.0`: the marquee tile was rebuilt from `v3.14.0` captures of the review and Practice pages and its badge reads `v3.14.0`, and the small tile shows no version label and no UI that changed in 3.14.0, so it is unchanged. The AI Coach reply in #5 is a sample provider reply served by a local test server; the request and the way the app shows the reply are the shipped code. All assets are formatted to exact Chrome Web Store pixel dimensions and **24-bit RGB PNG (no alpha channel)** (`icon-128x128.png` retains its required RGBA transparency).
 
 | Upload Slot | File | Dimensions & Format | What It Proves |
 | --- | --- | --- | --- |
@@ -104,9 +104,9 @@ Screenshots #1 and #3 were re-captured from the built `v3.14.0` Chrome extension
 | **Screenshot #2** | [`chrome-web-store/02-board-arrows-analysis-1280x800.png`](chrome-web-store/02-board-arrows-analysis-1280x800.png) | `1280×800` RGB PNG (no alpha) | Best-move arrow, dashed Threat (`X`) arrow + banner, MultiPV lines, named tactic reason, human find-rate forecast, and clock impact. |
 | **Screenshot #3** | [`chrome-web-store/03-puzzle-practice-gamified-1280x800.png`](chrome-web-store/03-puzzle-practice-gamified-1280x800.png) | `1280×800` RGB PNG (no alpha) | Gamified Practice page with the board centred in its frame: Puzzle 1 of 3 is a real puzzle from the `v3.14.0` review at depth 16 (`6. d3`, graded Miss, vs knightowl), plus the daily Today ring (`2 of 5 reviewed`), Level & XP, 5-day scoresheet, `×1.3` momentum bonus, and extension-only practice rating. |
 | **Screenshot #4** | [`chrome-web-store/04-player-lookup-history-1280x800.png`](chrome-web-store/04-player-lookup-history-1280x800.png) | `1280×800` RGB PNG (no alpha) | One-click Chess.com player lookup panel with Bullet/Blitz/Rapid/Daily filters, results in words, and reviewed game accuracy badges. |
-| **Screenshot #5** | [`chrome-web-store/05-custom-board-ai-coach-1280x800.png`](chrome-web-store/05-custom-board-ai-coach-1280x800.png) | `1280×800` RGB PNG (no alpha) | Walnut theme, Staunty pieces, bold colour-blind-friendly arrows, Settings & AI Coach drawer, and plain-English BYOK AI Coach reply. |
+| **Screenshot #5** | [`chrome-web-store/05-custom-board-ai-coach-1280x800.png`](chrome-web-store/05-custom-board-ai-coach-1280x800.png) | `1280×800` RGB PNG (no alpha) | Walnut theme, Staunty pieces, bold colour-blind-friendly arrows, Settings & AI Coach drawer, and a plain-English BYOK AI Coach reply (a sample provider reply). |
 | **Small Promo Tile** | [`chrome-web-store/promo-small-440x280.png`](chrome-web-store/promo-small-440x280.png) | `440×280` RGB PNG (no alpha) | High-contrast search/grid tile with ChessBot mark, `"Free Stockfish 19 Game Review"` hook, and crisp Tournament board/grade motif. |
-| **Marquee Promo Tile** | [`chrome-web-store/promo-marquee-1400x560.png`](chrome-web-store/promo-marquee-1400x560.png) | `1400×560` RGB PNG (no alpha) | Featured placement tile combining the Review UI, Practice Today ring/scoresheet, and zero-paywall positioning. |
+| **Marquee Promo Tile** | [`chrome-web-store/promo-marquee-1400x560.png`](chrome-web-store/promo-marquee-1400x560.png) | `1400×560` RGB PNG (no alpha) | Featured placement tile combining the `v3.14.0` Review UI, Practice Today ring/scoresheet, a `v3.14.0` badge, and zero-paywall positioning. |
 
 ### Inline Previews
 
