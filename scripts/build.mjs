@@ -10,9 +10,12 @@ const { version } = JSON.parse(await readFile(at("package.json"), "utf8"));
 const chessModule = at("node_modules", "chess.js", "dist", "esm", "chess.js");
 const engineBase = "stockfish-19-single";
 
+const { version: stockfishVersion } = JSON.parse(await readFile(at("node_modules", "stockfish", "package.json"), "utf8"));
 const { size: engineBytes } = await stat(at("node_modules", "stockfish", "bin", `${engineBase}.wasm`));
 // The page fetches the .wasm file; the worker imports the script. Both paths are relative to the extension's root.
 const engineConfig = `export const STOCKFISH = ${JSON.stringify({
+  // Names the engine that made a cached review, so another build of Stockfish never reuses it.
+  id: `${engineBase}@${stockfishVersion}`,
   script: `./vendor/stockfish/${engineBase}.js`,
   wasm: `./vendor/stockfish/${engineBase}.wasm`,
   bytes: engineBytes,
@@ -27,7 +30,7 @@ async function copyChess(vendor) {
 if (process.argv[2] === "--test") {
   await copyChess(at("vendor"));
 } else {
-  const files = ["analysis.js", "annotated-pgn.js", "background.js", "board-keyboard.js", "board-prefs.js", "board-setup.js", "board-shapes.js", "calibration-data.js", "coach-api.js", "coach-evidence.js", "coach-reasons.js", "coach.js", "content.css", "content.js", "decision-quality.js", "deck.js", "difficulty-data.js", "difficulty-model.js", "drills.js", "engine-pool.js", "engine-source.js", "engine-worker.js", "engine.js", "eval-chart.js", "grade-icons.js", "human-move-data.js", "human-move-model.js", "icons", "lines.js", "motifs.js", "move-list-sync.js", "opening-book-data.js", "opening-book.js", "opening-explorer-data.js", "opening-explorer.js", "performance-data.js", "performance.js", "player-games.js", "practical-model.js", "practice.css", "practice.html", "practice.js", "progress.js", "report.js", "review-guide.js", "review-run.js", "review-start.js", "review.css", "review.html", "review.js", "tactics.js", "training-store.js", "variation.js", "weakness.js"];
+  const files = ["analysis.js", "annotated-pgn.js", "background.js", "board-keyboard.js", "board-prefs.js", "board-setup.js", "board-shapes.js", "calibration-data.js", "coach-api.js", "coach-evidence.js", "coach-reasons.js", "coach.js", "content.css", "content.js", "decision-quality.js", "deck.js", "difficulty-data.js", "difficulty-model.js", "drills.js", "engine-pool.js", "engine-source.js", "engine-worker.js", "engine.js", "eval-chart.js", "grade-icons.js", "human-move-data.js", "human-move-model.js", "icons", "lines.js", "motifs.js", "move-list-sync.js", "opening-book-data.js", "opening-book.js", "opening-explorer-data.js", "opening-explorer.js", "performance-data.js", "performance.js", "player-games.js", "practical-model.js", "practice.css", "practice.html", "practice.js", "progress.js", "report.js", "review-cache.js", "review-guide.js", "review-run.js", "review-start.js", "review.css", "review.html", "review.js", "tactics.js", "training-store.js", "variation.js", "weakness.js"];
   await Promise.all(browsers.map(async (browser) => {
     const stage = at("dist", browser);
     const vendor = join(stage, "vendor");

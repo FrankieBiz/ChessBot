@@ -27,6 +27,7 @@ import {
 } from "./analysis.js";
 import { EnginePool, enginePoolSize } from "./engine-pool.js";
 import { runReview } from "./review-run.js";
+import { createReviewCache, snapshotReview } from "./review-cache.js";
 import { AI_PRESETS, CoachError, CoachRequests, coachEndpoint, coachErrorMessage, coachFetchError, coachReplyText, coachRequestBody, migrateCoachSettings } from "./coach-api.js";
 import { coachEvidence } from "./coach-evidence.js";
 import { findTactic, reviewTactics } from "./motifs.js";
@@ -266,6 +267,7 @@ function reducedMotion() {
 let board = null;
 // Every engine on this page runs one shared copy of Stockfish.
 const stockfish = new StockfishSource(STOCKFISH);
+const reviewCache = createReviewCache();
 let engine = null;
 let enginePool = null;
 
@@ -2039,7 +2041,58 @@ function setProgress(percent) {
   dom.progressFill.style.transform = `scaleX(${(Math.max(0, Math.min(100, percent)) / 100).toFixed(3)})`;
 }
 
-async function runFullAnalysis() {
+/** The key a review is cached under: the same identity Practice uses for the game. */
+function currentGameKey() {
+  const { initialFen, history } = state.positions.at(-1).searchOptions;
+  return gameKeyFor({ gameId: state.gameMeta?.gameId, initialFen, history });
+}
+
+/** Work out one move's grade, reasons and lines from Stockfish's results. */
+function rescoreMove(ply) {
+  const comparison = state.comparisons[ply];
+  if (!comparison) return;
+  const before = state.positions[ply - 1];
+  const pos = state.positions[ply];
+  // Miss depends on the opponent's previous loss, so a move is scored again when that loss changes.
+  const prevOpponentWinLoss = state.moveReviews[ply - 1]?.winLoss ?? 0;
+  const { root } = comparison;
+  const review = scoreDecision(before, pos, comparison, prevOpponentWinLoss);
+  const book = bookForReview(pos.terminal ? null : state.bookMoves[ply], review);
+  state.moveReviews[ply] = {
+    ...review,
+    provisional: state.pendingPlies.has(ply),
+    book,
+    peerDifficulty: peerDecisionPrediction(before, state.initialRoots[ply - 1], pos.move.color),
+    coachReply: coachEvidence(pos, review),
+    tactics: reviewTactics({
+      fenEarlier: state.positions[ply - 2]?.fen, fenBefore: before.fen, fenAfter: pos.fen, playedUci: pos.move.uci, grade: review.classification.key,
+      playedPv: review.playedPv, bestPv: root.pv,
+    }),
+    reasons: ["inaccuracy", "mistake", "miss", "blunder"].includes(review.classification.key) ? explainError({
+      fenEarlier: state.positions[ply - 2]?.fen, fenBefore: before.fen, fenAfter: pos.fen,
+      previousUci: before.move?.uci, previousCaptured: before.move?.captured, playedUci: pos.move.uci,
+      playedPv: review.playedPv, bestPv: root.pv, color: pos.move.color, phase: before.phase, winLoss: review.winLoss,
+    }) : null,
+    bestSan: pvToSan(before.fen, root.pv, 1),
+    pvSan: pvToSan(before.fen, root.pv),
+    pvEvalStr: formatEval(root.eval),
+    secondPvSan: pvToSan(before.fen, root.secondPv, 5),
+    secondEvalStr: root.secondEval ? formatEval(root.secondEval) : "",
+    playedPvSan: pvToSan(before.fen, review.playedPv),
+  };
+  state.coachCache.delete(ply);
+}
+
+/** Fill the page from a stored review. Everything but Stockfish's own results is worked out again. */
+function restoreReview(snapshot) {
+  state.comparisons = snapshot.comparisons;
+  state.initialRoots = snapshot.initialRoots;
+  state.evals = snapshot.evals;
+  for (let ply = 1; ply < state.positions.length; ply++) rescoreMove(ply);
+}
+
+/** Review the loaded game, from the cache when it has this game at this depth or deeper. `fresh` always searches. */
+async function runFullAnalysis({ fresh = false } = {}) {
   if (!state.positions.length || state.isAnalyzing) return;
 
   const runId = ++state.analysisRunId;
@@ -2052,10 +2105,8 @@ async function runFullAnalysis() {
   cancelDeepCheck();
   state.deepChecks.clear();
   clearPerformanceContext();
-  dom.progressBarWrap.classList.remove("hidden");
+  dom.progressBarWrap.classList.add("hidden");
   dom.reportErrorLink.classList.add("hidden");
-  setProgress(0);
-  dom.progressLabel.textContent = "Loading Stockfish 19…";
   dom.reanalyzeBtn.disabled = true;
   state.evals.fill(null);
   state.moveReviews.fill(null);
@@ -2127,50 +2178,20 @@ async function runFullAnalysis() {
       touched.clear();
     }, 100);
   };
-  const rescore = (ply) => {
-    const comparison = state.comparisons[ply];
-    if (!comparison) return;
-    const before = state.positions[ply - 1];
-    const pos = state.positions[ply];
-    // Miss depends on the opponent's previous loss, so a move is scored again when that loss changes.
-    const prevOpponentWinLoss = state.moveReviews[ply - 1]?.winLoss ?? 0;
-    const { root } = comparison;
-    const review = scoreDecision(before, pos, comparison, prevOpponentWinLoss);
-    const book = bookForReview(pos.terminal ? null : state.bookMoves[ply], review);
-    state.moveReviews[ply] = {
-      ...review,
-      provisional: state.pendingPlies.has(ply),
-      book,
-      peerDifficulty: peerDecisionPrediction(before, state.initialRoots[ply - 1], pos.move.color),
-      coachReply: coachEvidence(pos, review),
-      tactics: reviewTactics({
-        fenEarlier: state.positions[ply - 2]?.fen, fenBefore: before.fen, fenAfter: pos.fen, playedUci: pos.move.uci, grade: review.classification.key,
-        playedPv: review.playedPv, bestPv: root.pv,
-      }),
-      reasons: ["inaccuracy", "mistake", "miss", "blunder"].includes(review.classification.key) ? explainError({
-        fenEarlier: state.positions[ply - 2]?.fen, fenBefore: before.fen, fenAfter: pos.fen,
-        previousUci: before.move?.uci, previousCaptured: before.move?.captured, playedUci: pos.move.uci,
-        playedPv: review.playedPv, bestPv: root.pv, color: pos.move.color, phase: before.phase, winLoss: review.winLoss,
-      }) : null,
-      bestSan: pvToSan(before.fen, root.pv, 1),
-      pvSan: pvToSan(before.fen, root.pv),
-      pvEvalStr: formatEval(root.eval),
-      secondPvSan: pvToSan(before.fen, root.secondPv, 5),
-      secondEvalStr: root.secondEval ? formatEval(root.secondEval) : "",
-      playedPvSan: pvToSan(before.fen, review.playedPv),
-    };
-    state.coachCache.delete(ply);
-  };
   const setComparison = (ply, comparison) => {
     state.comparisons[ply] = comparison;
     state.evals[ply - 1] = comparison.root;
-    rescore(ply);
-    rescore(ply + 1);
+    rescoreMove(ply);
+    rescoreMove(ply + 1);
     queueRender(ply - 1, ply, ply + 1);
   };
 
-  try {
-    engine ??= new StockfishEngine(stockfish);
+  // The depth the finished review was searched at: a cached review can be deeper than asked for.
+  let reviewDepth = depth;
+  const searchGame = async () => {
+    dom.progressBarWrap.classList.remove("hidden");
+    setProgress(0);
+    dom.progressLabel.textContent = "Loading Stockfish 19…";
     const size = enginePoolSize({ cores: navigator.hardwareConcurrency, memoryGB: navigator.deviceMemory });
     pool = enginePool = new EnginePool(() => new StockfishEngine(stockfish), size, engine);
     showProgress();
@@ -2203,7 +2224,6 @@ async function runFullAnalysis() {
 
     pool.close();
     if (enginePool === pool) enginePool = null;
-    state.isAnalyzing = false;
     setProgress(100);
     dom.progressLabel.textContent = "Stockfish 19 review complete";
     setTimeout(() => {
@@ -2211,10 +2231,33 @@ async function runFullAnalysis() {
         dom.progressBarWrap.classList.add("hidden");
       }
     }, 1200);
+  };
+
+  try {
+    engine ??= new StockfishEngine(stockfish);
+    const gameKey = await currentGameKey();
+    const cached = fresh ? null : await reviewCache.get(gameKey, { positions: state.positions, depth, engine: STOCKFISH.id });
+    if (stale()) return;
+    if (cached) {
+      restoreReview(cached);
+      reviewDepth = cached.depth;
+      // Nothing was searched, so start the engine now for the threat view, variations and drills.
+      engine.init().then(() => {
+        if (!stale() && state.currentPly > 0) requestHumanForecast(state.currentPly);
+      }, () => {});
+    } else {
+      await searchGame();
+      if (stale()) return;
+      void reviewCache.put(gameKey, snapshotReview({
+        positions: state.positions, comparisons: state.comparisons, initialRoots: state.initialRoots, evals: state.evals,
+        depth, engine: STOCKFISH.id,
+      }));
+    }
+    state.isAnalyzing = false;
 
     refreshInvitation();
     updateScoreboard();
-    renderPeerPerformance(depth);
+    renderPeerPerformance(reviewDepth);
     renderEvalGraph();
     renderMoveList();
     renderKeyMoments();
@@ -2227,7 +2270,7 @@ async function runFullAnalysis() {
       goToPly(state.currentPly, false);
     }
     // One after the other: the practice save may prune to make room, and the index write must not take that room.
-    recordReviewedGame(runId, depth).then(() => recordReviewIndex(runId, depth));
+    recordReviewedGame(runId, reviewDepth).then(() => recordReviewIndex(runId, reviewDepth));
   } catch (err) {
     if (runId !== state.analysisRunId) return;
     pool?.abort();
@@ -4096,11 +4139,7 @@ dom.snapBackBtn.addEventListener("click", exitVariation);
 
 dom.retryAnalysisBtn.addEventListener("click", () => runFullAnalysis());
 
-dom.reanalyzeBtn.addEventListener("click", () => {
-  if (state.positions.length) {
-    runFullAnalysis();
-  }
-});
+dom.reanalyzeBtn.addEventListener("click", () => runFullAnalysis({ fresh: true }));
 
 document.addEventListener("keydown", (ev) => {
   const tag = (ev.target && ev.target.tagName) || "";
