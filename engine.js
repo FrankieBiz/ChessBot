@@ -1,6 +1,7 @@
 // Move scoring and the Stockfish UCI worker transport.
 
 import { Chess } from "./vendor/chess.js/chess.js";
+import { STOCKFISH_LOAD_FAILED } from "./engine-source.js";
 
 export const CLASSIFICATIONS = {
   brilliant:  { key: "brilliant",  label: "Brilliant",  symbol: "!!", color: "#26c6da" },
@@ -311,13 +312,13 @@ export function summarizeLines(lines, turn) {
 
 const MAX_SEARCH_NODES = 4_000_000;
 const INIT_TIMEOUT_MS = 20000;
-const STOCKFISH_LOAD_FAILED = "Stockfish could not be loaded. Reload the page and try again.";
 
 export class IncompleteStockfishSearch extends Error {}
 
 export class StockfishEngine {
-  constructor(workerPath) {
-    this.workerPath = workerPath;
+  /** @param {string|{start: () => Promise<Worker>}} source a worker script's path, or a StockfishSource that starts workers. */
+  constructor(source) {
+    this.source = source;
     this.worker = null;
     this.ready = false;
     this.initPromise = null;
@@ -329,13 +330,44 @@ export class StockfishEngine {
   init() {
     if (this.ready) return Promise.resolve();
     if (this.initPromise) return this.initPromise;
+    if (typeof this.source !== "string") {
+      this.initPromise = this.startFromSource();
+      return this.initPromise;
+    }
     try {
-      this.worker = new Worker(this.workerPath);
+      return this.connect(new Worker(this.source));
     } catch (error) {
       return Promise.reject(new Error(`Could not start Stockfish: ${error.message}`));
     }
+  }
 
-    const worker = this.worker;
+  /** Wait for the shared engine, then connect. terminate() ends the wait at once, however long the download takes. */
+  async startFromSource() {
+    const { generation } = this;
+    let worker;
+    try {
+      worker = await new Promise((resolve, reject) => {
+        this.request = { onLine: () => {}, reject };
+        this.source.start().then((started) => {
+          if (generation === this.generation) resolve(started);
+          else started.terminate();
+        }, reject);
+      });
+    } catch (error) {
+      if (generation === this.generation) this.terminate(error);
+      throw error;
+    }
+    if (generation !== this.generation) {
+      worker.terminate();
+      throw new Error("Analysis cancelled");
+    }
+    this.request = null;
+    return this.connect(worker);
+  }
+
+  /** Attach to a new worker and complete the UCI handshake. */
+  connect(worker) {
+    this.worker = worker;
     worker.onmessage = ({ data }) => {
       if (this.worker !== worker) return;
       for (const line of String(data).split(/\r?\n/)) this.request?.onLine(line.trim());

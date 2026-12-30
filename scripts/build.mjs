@@ -1,4 +1,4 @@
-import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,6 +10,15 @@ const { version } = JSON.parse(await readFile(at("package.json"), "utf8"));
 const chessModule = at("node_modules", "chess.js", "dist", "esm", "chess.js");
 const engineBase = "stockfish-19-single";
 
+const { size: engineBytes } = await stat(at("node_modules", "stockfish", "bin", `${engineBase}.wasm`));
+// The page fetches the .wasm file; the worker imports the script. Both paths are relative to the extension's root.
+const engineConfig = `export const STOCKFISH = ${JSON.stringify({
+  script: `./vendor/stockfish/${engineBase}.js`,
+  wasm: `./vendor/stockfish/${engineBase}.wasm`,
+  bytes: engineBytes,
+  bootstrap: "./engine-worker.js",
+}, null, 2)};\n`;
+
 async function copyChess(vendor) {
   await mkdir(join(vendor, "chess.js"), { recursive: true });
   await cp(chessModule, join(vendor, "chess.js", "chess.js"));
@@ -18,7 +27,7 @@ async function copyChess(vendor) {
 if (process.argv[2] === "--test") {
   await copyChess(at("vendor"));
 } else {
-  const files = ["analysis.js", "annotated-pgn.js", "background.js", "board-keyboard.js", "board-prefs.js", "board-setup.js", "board-shapes.js", "calibration-data.js", "coach-api.js", "coach-evidence.js", "coach-reasons.js", "coach.js", "content.css", "content.js", "decision-quality.js", "deck.js", "difficulty-data.js", "difficulty-model.js", "drills.js", "engine-pool.js", "engine.js", "eval-chart.js", "grade-icons.js", "human-move-data.js", "human-move-model.js", "icons", "lines.js", "motifs.js", "move-list-sync.js", "opening-book-data.js", "opening-book.js", "opening-explorer-data.js", "opening-explorer.js", "performance-data.js", "performance.js", "player-games.js", "practical-model.js", "practice.css", "practice.html", "practice.js", "progress.js", "report.js", "review-guide.js", "review-run.js", "review-start.js", "review.css", "review.html", "review.js", "tactics.js", "training-store.js", "variation.js", "weakness.js"];
+  const files = ["analysis.js", "annotated-pgn.js", "background.js", "board-keyboard.js", "board-prefs.js", "board-setup.js", "board-shapes.js", "calibration-data.js", "coach-api.js", "coach-evidence.js", "coach-reasons.js", "coach.js", "content.css", "content.js", "decision-quality.js", "deck.js", "difficulty-data.js", "difficulty-model.js", "drills.js", "engine-pool.js", "engine-source.js", "engine-worker.js", "engine.js", "eval-chart.js", "grade-icons.js", "human-move-data.js", "human-move-model.js", "icons", "lines.js", "motifs.js", "move-list-sync.js", "opening-book-data.js", "opening-book.js", "opening-explorer-data.js", "opening-explorer.js", "performance-data.js", "performance.js", "player-games.js", "practical-model.js", "practice.css", "practice.html", "practice.js", "progress.js", "report.js", "review-guide.js", "review-run.js", "review-start.js", "review.css", "review.html", "review.js", "tactics.js", "training-store.js", "variation.js", "weakness.js"];
   await Promise.all(browsers.map(async (browser) => {
     const stage = at("dist", browser);
     const vendor = join(stage, "vendor");
@@ -36,7 +45,7 @@ if (process.argv[2] === "--test") {
       cp(at("node_modules", "cm-chessboard", "LICENSE"), join(vendor, "cm-chessboard", "LICENSE")),
       cp(at("node_modules", "stockfish", "Copying.txt"), join(engineDir, "COPYING.txt")),
       ...["js", "wasm"].map((ext) => cp(at("node_modules", "stockfish", "bin", `${engineBase}.${ext}`), join(engineDir, `${engineBase}.${ext}`))),
-      writeFile(join(engineDir, "engine-config.js"), `export const STOCKFISH_WORKER_PATH = "./vendor/stockfish/${engineBase}.js";\n`),
+      writeFile(join(engineDir, "engine-config.js"), engineConfig),
       writeFile(join(engineDir, "SOURCE.txt"), "Stockfish.js 19.0.2 corresponding source and build scripts\nhttps://github.com/nmrugg/stockfish.js/tree/v19.0.2\n"),
     ]);
     if (browser === "firefox") {

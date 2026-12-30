@@ -59,7 +59,8 @@ import {
   HUMAN_MOVE_SEARCH_DEPTH, candidateCpScores, candidateScores, forecastHumanMoves, humanContext, moveFeatureRows,
 } from "./human-move-model.js";
 import { HUMAN_MOVE_MODEL } from "./human-move-data.js";
-import { STOCKFISH_WORKER_PATH } from "./vendor/stockfish/engine-config.js";
+import { StockfishSource } from "./engine-source.js";
+import { STOCKFISH } from "./vendor/stockfish/engine-config.js";
 import { MoveListSync } from "./move-list-sync.js";
 import { loadRecentGame, openStartupGame, practiceSaveNotice, recordedRating, stoppedReviewCard } from "./review-start.js";
 import {
@@ -263,6 +264,8 @@ function reducedMotion() {
 }
 
 let board = null;
+// Every engine on this page runs one shared copy of Stockfish.
+const stockfish = new StockfishSource(STOCKFISH);
 let engine = null;
 let enginePool = null;
 
@@ -2167,9 +2170,9 @@ async function runFullAnalysis() {
   };
 
   try {
-    engine ??= new StockfishEngine(STOCKFISH_WORKER_PATH);
+    engine ??= new StockfishEngine(stockfish);
     const size = enginePoolSize({ cores: navigator.hardwareConcurrency, memoryGB: navigator.deviceMemory });
-    pool = enginePool = new EnginePool(() => new StockfishEngine(STOCKFISH_WORKER_PATH), size, engine);
+    pool = enginePool = new EnginePool(() => new StockfishEngine(stockfish), size, engine);
     showProgress();
 
     await runReview({
@@ -2460,7 +2463,7 @@ async function checkCurrentDecision() {
   const before = state.positions[ply - 1];
   const after = state.positions[ply];
   const previousLoss = state.moveReviews[ply - 1]?.winLoss ?? 0;
-  const check = { ply, worker: new StockfishEngine(STOCKFISH_WORKER_PATH) };
+  const check = { ply, worker: new StockfishEngine(stockfish) };
   state.deepCheck = check;
   renderDeepCheck(ply);
   try {

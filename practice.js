@@ -27,7 +27,8 @@ import {
 } from "./progress.js";
 import { EASY_FIND_CHANCE, PHASES, reportFilter, weaknessReport } from "./weakness.js";
 import { PUZZLE_PREFIX, TrainingVersionError, loadTraining, saveResult, saveSettings, webStorageArea, withPracticeLock } from "./training-store.js";
-import { STOCKFISH_WORKER_PATH } from "./vendor/stockfish/engine-config.js";
+import { StockfishSource } from "./engine-source.js";
+import { STOCKFISH } from "./vendor/stockfish/engine-config.js";
 
 const extension = globalThis.browser ?? globalThis.chrome;
 const area = extension?.storage?.local ?? webStorageArea(globalThis.localStorage);
@@ -234,7 +235,7 @@ const shortDate = (iso) => {
 async function readyEngine() {
   if (engineFailed) return null;
   try {
-    engine ??= new StockfishEngine(STOCKFISH_WORKER_PATH);
+    engine ??= new StockfishEngine(new StockfishSource(STOCKFISH));
     await engine.init();
     return engine;
   } catch {
