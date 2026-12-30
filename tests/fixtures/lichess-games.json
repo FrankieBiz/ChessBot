@@ -1,0 +1,172 @@
+{
+ "draw": {
+  "id": "GaMe0002",
+  "rated": true,
+  "variant": "standard",
+  "speed": "blitz",
+  "perf": "blitz",
+  "createdAt": 1514505150384,
+  "lastMoveAt": 1514505592843,
+  "status": "draw",
+  "source": "arena",
+  "players": {
+   "white": {
+    "user": {
+     "name": "Player1",
+     "id": "player1"
+    },
+    "rating": 2389,
+    "ratingDiff": 4
+   },
+   "black": {
+    "user": {
+     "name": "Player2",
+     "id": "player2"
+    },
+    "rating": 2498,
+    "ratingDiff": -4
+   }
+  },
+  "opening": {
+   "eco": "D31",
+   "name": "Semi-Slav Defense: Marshall Gambit",
+   "ply": 7
+  },
+  "moves": "d4 d5 c4 c6 Nc3 e6 e4 Nd7 exd5 cxd5 cxd5 exd5 Nxd5 Nb6 Bb5+ Bd7 Qe2+ Ne7 Nxb6 Qxb6 Bxd7+ Kxd7 Nf3 Qa6 Ne5+ Ke8 Qf3 f6 Nd3 Qc6 Qe2 Kf7 O-O Kg8 Bd2 Re8 Rac1 Nf5 Be3 Qe6 Rfe1 g6 b3 Bd6 Qd2 Kf7 Bf4 Qd7 Bxd6 Nxd6 Nc5 Rxe1+ Rxe1 Qc6 f3 Re8 Rxe8 Nxe8 Kf2 Nc7 Qb4 b6 Qc4+ Nd5 Nd3 Qe6 Nb4 Ne7 Qxe6+ Kxe6 Ke3 Kd6 g3 h6 Kd3 h5 Nc2 Kd5 a3 Nc6 Ne3+ Kd6 h4 Nd8 g4 Ne6 Ke4 Ng7 Nc4+ Ke6 d5+ Kd7 a4 g5 gxh5 Nxh5 hxg5 fxg5 Kf5 Nf4 Ne3 Nh3 Kg4 Ng1 Nc4 Kc7 Nd2 Kd6 Kxg5 Kxd5 f4 Nh3+ Kg4 Nf2+ Kf3 Nd3 Ke3 Nc5 Kf3 Ke6 Ke3 Kf5 Kd4 Ne6+ Kc4",
+  "pgn": "[Event \"2017 Winter Marathon\"]\n[Site \"https://lichess.org/game/GaMe0002\"]\n[Date \"2017.12.28\"]\n[Round \"-\"]\n[White \"Player1\"]\n[Black \"Player2\"]\n[Result \"1/2-1/2\"]\n[GameId \"GaMe0002\"]\n[UTCDate \"2017.12.28\"]\n[UTCTime \"23:52:30\"]\n[WhiteElo \"2389\"]\n[BlackElo \"2498\"]\n[WhiteRatingDiff \"+4\"]\n[BlackRatingDiff \"-4\"]\n[WhiteTitle \"LM\"]\n[WhiteBerserk \"true\"]\n[Variant \"Standard\"]\n[TimeControl \"300+3\"]\n[ECO \"D31\"]\n[Opening \"Semi-Slav Defense: Marshall Gambit\"]\n[Termination \"Normal\"]\n\n1. d4 { [%clk 0:02:30] } 1... d5 { [%clk 0:05:00] } 2. c4 { [%clk 0:02:29] } 2... c6 { [%clk 0:05:03] } 3. Nc3 { [%clk 0:02:29] } 3... e6 { [%clk 0:05:06] } 4. e4 { [%clk 0:02:28] } 4... Nd7 { [%clk 0:05:08] } 5. exd5 { [%clk 0:02:27] } 5... cxd5 { [%clk 0:05:09] } 6. cxd5 { [%clk 0:02:27] } 6... exd5 { [%clk 0:05:12] } 7. Nxd5 { [%clk 0:02:27] } 7... Nb6 { [%clk 0:05:11] } 8. Bb5+ { [%clk 0:02:25] } 8... Bd7 { [%clk 0:05:12] } 9. Qe2+ { [%clk 0:02:24] } 9... Ne7 { [%clk 0:05:13] } 10. Nxb6 { [%clk 0:02:18] } 10... Qxb6 { [%clk 0:05:08] } 11. Bxd7+ { [%clk 0:02:17] } 11... Kxd7 { [%clk 0:05:09] } 12. Nf3 { [%clk 0:02:17] } 12... Qa6 { [%clk 0:05:07] } 13. Ne5+ { [%clk 0:02:15] } 13... Ke8 { [%clk 0:05:06] } 14. Qf3 { [%clk 0:02:14] } 14... f6 { [%clk 0:05:06] } 15. Nd3 { [%clk 0:02:12] } 15... Qc6 { [%clk 0:05:08] } 16. Qe2 { [%clk 0:02:10] } 16... Kf7 { [%clk 0:05:07] } 17. O-O { [%clk 0:02:09] } 17... Kg8 { [%clk 0:05:06] } 18. Bd2 { [%clk 0:02:04] } 18... Re8 { [%clk 0:05:07] } 19. Rac1 { [%clk 0:02:03] } 19... Nf5 { [%clk 0:05:05] } 20. Be3 { [%clk 0:01:53] } 20... Qe6 { [%clk 0:05:03] } 21. Rfe1 { [%clk 0:01:43] } 21... g6 { [%clk 0:05:02] } 22. b3 { [%clk 0:01:37] } 22... Bd6 { [%clk 0:05:00] } 23. Qd2 { [%clk 0:01:32] } 23... Kf7 { [%clk 0:04:56] } 24. Bf4 { [%clk 0:01:27] } 24... Qd7 { [%clk 0:04:51] } 25. Bxd6 { [%clk 0:01:24] } 25... Nxd6 { [%clk 0:04:51] } 26. Nc5 { [%clk 0:01:23] } 26... Rxe1+ { [%clk 0:04:51] } 27. Rxe1 { [%clk 0:01:21] } 27... Qc6 { [%clk 0:04:49] } 28. f3 { [%clk 0:01:17] } 28... Re8 { [%clk 0:04:50] } 29. Rxe8 { [%clk 0:01:16] } 29... Nxe8 { [%clk 0:04:49] } 30. Kf2 { [%clk 0:01:13] } 30... Nc7 { [%clk 0:04:51] } 31. Qb4 { [%clk 0:01:08] } 31... b6 { [%clk 0:04:50] } 32. Qc4+ { [%clk 0:01:07] } 32... Nd5 { [%clk 0:04:49] } 33. Nd3 { [%clk 0:01:05] } 33... Qe6 { [%clk 0:04:51] } 34. Nb4 { [%clk 0:00:59] } 34... Ne7 { [%clk 0:04:50] } 35. Qxe6+ { [%clk 0:00:55] } 35... Kxe6 { [%clk 0:04:52] } 36. Ke3 { [%clk 0:00:55] } 36... Kd6 { [%clk 0:04:29] } 37. g3 { [%clk 0:00:52] } 37... h6 { [%clk 0:04:26] } 38. Kd3 { [%clk 0:00:51] } 38... h5 { [%clk 0:04:24] } 39. Nc2 { [%clk 0:00:51] } 39... Kd5 { [%clk 0:04:16] } 40. a3 { [%clk 0:00:51] } 40... Nc6 { [%clk 0:04:10] } 41. Ne3+ { [%clk 0:00:50] } 41... Kd6 { [%clk 0:04:12] } 42. h4 { [%clk 0:00:49] } 42... Nd8 { [%clk 0:04:10] } 43. g4 { [%clk 0:00:48] } 43... Ne6 { [%clk 0:04:04] } 44. Ke4 { [%clk 0:00:42] } 44... Ng7 { [%clk 0:04:02] } 45. Nc4+ { [%clk 0:00:38] } 45... Ke6 { [%clk 0:04:01] } 46. d5+ { [%clk 0:00:38] } 46... Kd7 { [%clk 0:04:00] } 47. a4 { [%clk 0:00:38] } 47... g5 { [%clk 0:03:50] } 48. gxh5 { [%clk 0:00:34] } 48... Nxh5 { [%clk 0:03:49] } 49. hxg5 { [%clk 0:00:33] } 49... fxg5 { [%clk 0:03:51] } 50. Kf5 { [%clk 0:00:33] } 50... Nf4 { [%clk 0:03:49] } 51. Ne3 { [%clk 0:00:32] } 51... Nh3 { [%clk 0:03:26] } 52. Kg4 { [%clk 0:00:31] } 52... Ng1 { [%clk 0:03:26] } 53. Nc4 { [%clk 0:00:30] } 53... Kc7 { [%clk 0:03:22] } 54. Nd2 { [%clk 0:00:28] } 54... Kd6 { [%clk 0:03:20] } 55. Kxg5 { [%clk 0:00:27] } 55... Kxd5 { [%clk 0:03:22] } 56. f4 { [%clk 0:00:27] } 56... Nh3+ { [%clk 0:03:14] } 57. Kg4 { [%clk 0:00:25] } 57... Nf2+ { [%clk 0:03:02] } 58. Kf3 { [%clk 0:00:24] } 58... Nd3 { [%clk 0:03:04] } 59. Ke3 { [%clk 0:00:24] } 59... Nc5 { [%clk 0:03:06] } 60. Kf3 { [%clk 0:00:21] } 60... Ke6 { [%clk 0:03:05] } 61. Ke3 { [%clk 0:00:18] } 61... Kf5 { [%clk 0:03:06] } 62. Kd4 { [%clk 0:00:17] } 62... Ne6+ { [%clk 0:03:08] } 63. Kc4 { [%clk 0:00:16] } 1/2-1/2\n\n\n",
+  "arenaTour": {
+   "id": "winter17",
+   "name": "2017 Winter Marathon"
+  },
+  "clock": {
+   "initial": 300,
+   "increment": 3,
+   "totalTime": 420
+  },
+  "division": {
+   "middle": 22,
+   "end": 53
+  }
+ },
+ "correspondence": {
+  "id": "GaMe0004",
+  "rated": false,
+  "variant": "standard",
+  "speed": "correspondence",
+  "perf": "correspondence",
+  "createdAt": 1792433704272,
+  "lastMoveAt": 1792434419140,
+  "status": "resign",
+  "source": "friend",
+  "players": {
+   "white": {
+    "user": {
+     "name": "Player3",
+     "id": "player3"
+    },
+    "rating": 1500,
+    "provisional": true
+   },
+   "black": {
+    "user": {
+     "name": "Player4",
+     "id": "player4"
+    },
+    "rating": 1265,
+    "provisional": true
+   }
+  },
+  "winner": "white",
+  "opening": {
+   "eco": "A41",
+   "name": "Old Indian Defense",
+   "ply": 3
+  },
+  "moves": "d4 d6 c4 Nd7 Nc3 c6 Nf3 Qc7 Bf4 e5 dxe5 dxe5 Bg3 Be7 e3 Ngf6 Be2 Nh5 O-O Nxg3 fxg3 Nf6 Qc2 Be6 Ne4 Nxe4 Qxe4 O-O Nxe5 f5 Qd4 Rad8 Qc3 Bf6 Qa3 Bxe5 Rab1 Bd6 Qxa7 Ra8 Qd4 Rfd8 Rfd1 Bxg3 Qc3 Bxh2+ Kh1 Bg3 Bf3 Qe7 Kg1 Qh4 Kf1 Qh1+ Ke2 Rxd1 Rxd1 Qh4 a3 Kf8 Qb4+ Kf7 Qxb7+ Kg6 Qxa8 Bxc4+ Kd2 Bd5 Bxd5 cxd5 Qxd5 Qg5 Qe6+ Kh5 Rh1+ Kg4 Qc4+ f4 exf4 Bxf4+ Ke2 Qd8 Qe6+ Kg5 Rh3 Qd2+ Kf1 Qd1+ Qe1 Qd3+ Rxd3",
+  "pgn": "[Event \"casual correspondence game\"]\n[Site \"https://lichess.org/game/GaMe0004\"]\n[Date \"2026.10.19\"]\n[Round \"-\"]\n[White \"Player3\"]\n[Black \"Player4\"]\n[Result \"1-0\"]\n[GameId \"GaMe0004\"]\n[UTCDate \"2026.10.19\"]\n[UTCTime \"18:15:04\"]\n[WhiteElo \"1500\"]\n[BlackElo \"1265\"]\n[Variant \"Standard\"]\n[TimeControl \"-\"]\n[ECO \"A41\"]\n[Opening \"Old Indian Defense\"]\n[Termination \"Normal\"]\n\n1. d4 d6 2. c4 Nd7 3. Nc3 c6 4. Nf3 Qc7 5. Bf4 e5 6. dxe5 dxe5 7. Bg3 Be7 8. e3 Ngf6 9. Be2 Nh5 10. O-O Nxg3 11. fxg3 Nf6 12. Qc2 Be6 13. Ne4 Nxe4 14. Qxe4 O-O 15. Nxe5 f5 16. Qd4 Rad8 17. Qc3 Bf6 18. Qa3 Bxe5 19. Rab1 Bd6 20. Qxa7 Ra8 21. Qd4 Rfd8 22. Rfd1 Bxg3 23. Qc3 Bxh2+ 24. Kh1 Bg3 25. Bf3 Qe7 26. Kg1 Qh4 27. Kf1 Qh1+ 28. Ke2 Rxd1 29. Rxd1 Qh4 30. a3 Kf8 31. Qb4+ Kf7 32. Qxb7+ Kg6 33. Qxa8 Bxc4+ 34. Kd2 Bd5 35. Bxd5 cxd5 36. Qxd5 Qg5 37. Qe6+ Kh5 38. Rh1+ Kg4 39. Qc4+ f4 40. exf4 Bxf4+ 41. Ke2 Qd8 42. Qe6+ Kg5 43. Rh3 Qd2+ 44. Kf1 Qd1+ 45. Qe1 Qd3+ 46. Rxd3 1-0\n\n\n"
+ },
+ "liveComputer": {
+  "id": "GaMe0005",
+  "rated": false,
+  "variant": "standard",
+  "speed": "rapid",
+  "perf": "rapid",
+  "createdAt": 1798662393102,
+  "lastMoveAt": 1798662807172,
+  "status": "started",
+  "source": "ai",
+  "players": {
+   "white": {
+    "aiLevel": 5
+   },
+   "black": {
+    "user": {
+     "name": "Player5",
+     "id": "player5"
+    },
+    "rating": 2191
+   }
+  },
+  "opening": {
+   "eco": "B22",
+   "name": "Sicilian Defense: Alapin Variation",
+   "ply": 3
+  },
+  "moves": "e4 c5 c3 Nc6 d4 d5 e5 a6 Nf3 cxd4 cxd4 Bg4 Be3 e6 Be2 Qb6 O-O Qxb2 Nbd2 Bb4 h3 Bf5 Nb3 Bc2 Qc1 Qxc1 Raxc1 Bxb3 axb3 Nge7 h4 h5 g3 Nf5 Rfd1 Rc8 Bf4 Kd7 Kg2 Be7 Rb1 Nb4 Bd2 Nc2 Bc1 Rc6 Bf4 Rhc8 Kh3 Na3 Bd3 Nxb1 Bxb1 Rc3 Bd3 Rxb3 Bxf5 exf5 Ne1 b5 Bd2 Rc4 Be3 a5 Nd3 Rxd3 Rxd3 b4 Rd2 b3 Rd1 a4 Rb1 Rc2 Kh2 b2 Bg5 Bxg5 hxg5 a3 g4 Rc1",
+  "pgn": "[Event \"casual rapid game\"]\n[Site \"https://lichess.org/game/GaMe0005\"]\n[Date \"2026.12.30\"]\n[Round \"-\"]\n[White \"lichess AI level 5\"]\n[Black \"Player5\"]\n[Result \"*\"]\n[GameId \"GaMe0005\"]\n[UTCDate \"2026.12.30\"]\n[UTCTime \"20:26:33\"]\n[WhiteElo \"?\"]\n[BlackElo \"2191\"]\n[Variant \"Standard\"]\n[TimeControl \"600+0\"]\n[ECO \"B22\"]\n[Opening \"Sicilian Defense: Alapin Variation\"]\n[Termination \"Unterminated\"]\n\n1. e4 { [%clk 0:10:00] } 1... c5 { [%clk 0:10:00] } 2. c3 { [%clk 0:09:58] } 2... Nc6 { [%clk 0:09:53] } 3. d4 { [%clk 0:09:54] } 3... d5 { [%clk 0:09:50] } 4. e5 { [%clk 0:09:53] } 4... a6 { [%clk 0:09:46] } 5. Nf3 { [%clk 0:09:49] } 5... cxd4 { [%clk 0:09:43] } 6. cxd4 { [%clk 0:09:45] } 6... Bg4 { [%clk 0:09:39] } 7. Be3 { [%clk 0:09:40] } 7... e6 { [%clk 0:09:35] } 8. Be2 { [%clk 0:09:33] } 8... Qb6 { [%clk 0:09:31] } 9. O-O { [%clk 0:09:29] } 9... Qxb2 { [%clk 0:09:27] } 10. Nbd2 { [%clk 0:09:24] } 10... Bb4 { [%clk 0:09:20] } 11. h3 { [%clk 0:09:19] } 11... Bf5 { [%clk 0:09:15] } 12. Nb3 { [%clk 0:09:15] } 12... Bc2 { [%clk 0:09:11] } 13. Qc1 { [%clk 0:09:11] } 13... Qxc1 { [%clk 0:09:07] } 14. Raxc1 { [%clk 0:09:06] } 14... Bxb3 { [%clk 0:09:04] } 15. axb3 { [%clk 0:09:02] } 15... Nge7 { [%clk 0:08:34] } 16. h4 { [%clk 0:08:56] } 16... h5 { [%clk 0:08:28] } 17. g3 { [%clk 0:08:52] } 17... Nf5 { [%clk 0:08:24] } 18. Rfd1 { [%clk 0:08:47] } 18... Rc8 { [%clk 0:07:50] } 19. Bf4 { [%clk 0:08:43] } 19... Kd7 { [%clk 0:07:46] } 20. Kg2 { [%clk 0:08:39] } 20... Be7 { [%clk 0:07:42] } 21. Rb1 { [%clk 0:08:33] } 21... Nb4 { [%clk 0:07:37] } 22. Bd2 { [%clk 0:08:27] } 22... Nc2 { [%clk 0:07:33] } 23. Bc1 { [%clk 0:08:22] } 23... Rc6 { [%clk 0:07:29] } 24. Bf4 { [%clk 0:08:18] } 24... Rhc8 { [%clk 0:07:25] } 25. Kh3 { [%clk 0:08:14] } 25... Na3 { [%clk 0:07:20] } 26. Bd3 { [%clk 0:08:10] } 26... Nxb1 { [%clk 0:07:16] } 27. Bxb1 { [%clk 0:08:07] } 27... Rc3 { [%clk 0:07:10] } 28. Bd3 { [%clk 0:08:03] } 28... Rxb3 { [%clk 0:07:04] } 29. Bxf5 { [%clk 0:07:58] } 29... exf5 { [%clk 0:07:01] } 30. Ne1 { [%clk 0:07:55] } 30... b5 { [%clk 0:06:56] } 31. Bd2 { [%clk 0:07:50] } 31... Rc4 { [%clk 0:06:50] } 32. Be3 { [%clk 0:07:47] } 32... a5 { [%clk 0:06:45] } 33. Nd3 { [%clk 0:07:43] } 33... Rxd3 { [%clk 0:06:41] } 34. Rxd3 { [%clk 0:07:41] } 34... b4 { [%clk 0:06:40] } 35. Rd2 { [%clk 0:07:36] } 35... b3 { [%clk 0:06:36] } 36. Rd1 { [%clk 0:07:33] } 36... a4 { [%clk 0:06:31] } 37. Rb1 { [%clk 0:07:29] } 37... Rc2 { [%clk 0:06:25] } 38. Kh2 { [%clk 0:07:26] } 38... b2 { [%clk 0:06:18] } 39. Bg5 { [%clk 0:07:25] } 39... Bxg5 { [%clk 0:06:12] } 40. hxg5 { [%clk 0:07:22] } 40... a3 { [%clk 0:06:11] } 41. g4 { [%clk 0:07:19] } 41... Rc1 { [%clk 0:06:09] } *\n\n\n",
+  "clock": {
+   "initial": 600,
+   "increment": 0,
+   "totalTime": 600
+  },
+  "division": {
+   "middle": 20,
+   "end": 58
+  }
+ },
+ "liveThreeCheck": {
+  "id": "GaMe0007",
+  "rated": true,
+  "variant": "threeCheck",
+  "speed": "bullet",
+  "perf": "threeCheck",
+  "createdAt": 1798662674784,
+  "lastMoveAt": 1798662809674,
+  "status": "stalemate",
+  "source": "lobby",
+  "players": {
+   "white": {
+    "user": {
+     "name": "Player6",
+     "id": "player6"
+    },
+    "rating": 2156,
+    "ratingDiff": 2
+   },
+   "black": {
+    "user": {
+     "name": "Player7",
+     "id": "player7"
+    },
+    "rating": 2298,
+    "ratingDiff": -2
+   }
+  },
+  "opening": {
+   "eco": "C00",
+   "name": "French Defense: Queen's Knight",
+   "ply": 3
+  },
+  "moves": "Nc3 e6 e4 Ne7 Nf3 Ng6 d4 Bb4 Bd2 Nc6 Bd3 Nh4 Nxh4 Qxh4 O-O Nxd4 Kh1 O-O e5 f5 Be3 b6 Bxd4 Bb7 f3 Qxd4 Ne2 Qh4 Ng3 Be7 Qe1 Qh6 Ne2 Bh4 Qc1 f4 Be4 Bxe4 fxe4 f3 Qxh6 fxg2+ Kxg2 gxh6 Rxf8+ Rxf8 Rf1 Rxf1 Kxf1 d6 Ng3 Bxg3 exd6 cxd6 hxg3 e5 Kg2 Kf7 Kf1 h5 c4 Kg6 c5 bxc5 b3 Kg5 Kg2 Kg4 Kg1 h4 Kh1 Kxg3 a4 h3 Kg1 h2+ Kh1 Kf3 b4 Kxe4 bxc5 dxc5 a5 c4 a6 c3 Kxh2 c2 Kh3 c1=Q Kg4 Qe3 Kh5 Qf4",
+  "pgn": "[Event \"rated variant:threeCheck game\"]\n[Site \"https://lichess.org/game/GaMe0007\"]\n[Date \"2026.12.30\"]\n[Round \"-\"]\n[White \"Player6\"]\n[Black \"Player7\"]\n[Result \"1/2-1/2\"]\n[GameId \"GaMe0007\"]\n[UTCDate \"2026.12.30\"]\n[UTCTime \"20:31:14\"]\n[WhiteElo \"2156\"]\n[BlackElo \"2298\"]\n[WhiteRatingDiff \"+2\"]\n[BlackRatingDiff \"-2\"]\n[Variant \"Three-check\"]\n[TimeControl \"60+0\"]\n[ECO \"C00\"]\n[Opening \"French Defense: Queen's Knight\"]\n[Termination \"Normal\"]\n\n1. Nc3 { [%clk 0:01:00] } 1... e6 { [%clk 0:01:00] } 2. e4 { [%clk 0:00:59] } 2... Ne7 { [%clk 0:00:59] } 3. Nf3 { [%clk 0:00:59] } 3... Ng6 { [%clk 0:00:59] } 4. d4 { [%clk 0:00:57] } 4... Bb4 { [%clk 0:00:58] } 5. Bd2 { [%clk 0:00:56] } 5... Nc6 { [%clk 0:00:58] } 6. Bd3 { [%clk 0:00:52] } 6... Nh4 { [%clk 0:00:56] } 7. Nxh4 { [%clk 0:00:51] } 7... Qxh4 { [%clk 0:00:56] } 8. O-O { [%clk 0:00:50] } 8... Nxd4 { [%clk 0:00:56] } 9. Kh1 { [%clk 0:00:45] } 9... O-O { [%clk 0:00:49] } 10. e5 { [%clk 0:00:41] } 10... f5 { [%clk 0:00:45] } 11. Be3 { [%clk 0:00:36] } 11... b6 { [%clk 0:00:40] } 12. Bxd4 { [%clk 0:00:35] } 12... Bb7 { [%clk 0:00:35] } 13. f3 { [%clk 0:00:32] } 13... Qxd4 { [%clk 0:00:32] } 14. Ne2 { [%clk 0:00:31] } 14... Qh4 { [%clk 0:00:29] } 15. Ng3 { [%clk 0:00:29] } 15... Be7 { [%clk 0:00:23] } 16. Qe1 { [%clk 0:00:26] } 16... Qh6 { [%clk 0:00:23] } 17. Ne2 { [%clk 0:00:21] } 17... Bh4 { [%clk 0:00:22] } 18. Qc1 { [%clk 0:00:15] } 18... f4 { [%clk 0:00:21] } 19. Be4 { [%clk 0:00:13] } 19... Bxe4 { [%clk 0:00:19] } 20. fxe4 { [%clk 0:00:13] } 20... f3 { [%clk 0:00:18] } 21. Qxh6 { [%clk 0:00:12] } 21... fxg2+ { [%clk 0:00:16] } 22. Kxg2 { [%clk 0:00:09] } 22... gxh6 { [%clk 0:00:13] } 23. Rxf8+ { [%clk 0:00:07] } 23... Rxf8 { [%clk 0:00:13] } 24. Rf1 { [%clk 0:00:06] } 24... Rxf1 { [%clk 0:00:13] } 25. Kxf1 { [%clk 0:00:06] } 25... d6 { [%clk 0:00:12] } 26. Ng3 { [%clk 0:00:05] } 26... Bxg3 { [%clk 0:00:11] } 27. exd6 { [%clk 0:00:05] } 27... cxd6 { [%clk 0:00:10] } 28. hxg3 { [%clk 0:00:05] } 28... e5 { [%clk 0:00:09] } 29. Kg2 { [%clk 0:00:05] } 29... Kf7 { [%clk 0:00:09] } 30. Kf1 { [%clk 0:00:05] } 30... h5 { [%clk 0:00:08] } 31. c4 { [%clk 0:00:05] } 31... Kg6 { [%clk 0:00:08] } 32. c5 { [%clk 0:00:05] } 32... bxc5 { [%clk 0:00:07] } 33. b3 { [%clk 0:00:05] } 33... Kg5 { [%clk 0:00:07] } 34. Kg2 { [%clk 0:00:04] } 34... Kg4 { [%clk 0:00:06] } 35. Kg1 { [%clk 0:00:04] } 35... h4 { [%clk 0:00:06] } 36. Kh1 { [%clk 0:00:04] } 36... Kxg3 { [%clk 0:00:05] } 37. a4 { [%clk 0:00:04] } 37... h3 { [%clk 0:00:05] } 38. Kg1 { [%clk 0:00:04] } 38... h2+ { [%clk 0:00:05] } 39. Kh1 { [%clk 0:00:04] } 39... Kf3 { [%clk 0:00:04] } 40. b4 { [%clk 0:00:04] } 40... Kxe4 { [%clk 0:00:04] } 41. bxc5 { [%clk 0:00:03] } 41... dxc5 { [%clk 0:00:04] } 42. a5 { [%clk 0:00:03] } 42... c4 { [%clk 0:00:04] } 43. a6 { [%clk 0:00:03] } 43... c3 { [%clk 0:00:04] } 44. Kxh2 { [%clk 0:00:02] } 44... c2 { [%clk 0:00:04] } 45. Kh3 { [%clk 0:00:02] } 45... c1=Q { [%clk 0:00:04] } 46. Kg4 { [%clk 0:00:01] } 46... Qe3 { [%clk 0:00:04] } 47. Kh5 { [%clk 0:00:01] } 47... Qf4 { [%clk 0:00:04] } 1/2-1/2\n\n\n",
+  "clock": {
+   "initial": 60,
+   "increment": 0,
+   "totalTime": 60
+  },
+  "division": {
+   "middle": 24,
+   "end": 44
+  }
+ }
+}
