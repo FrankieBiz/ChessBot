@@ -348,7 +348,9 @@ test('Deep Check corroborates praise from two distinct deeper depths', async () 
 test('an unterminated quoted tag with escaped quotes is rejected in linear time', () => {
   const pgn = '1. e4 e5 ' + '"\\'.repeat(128000);
   const start = performance.now();
-  assert.throws(() => parseReviewGame(pgn), (err) => err.name === 'SyntaxError' && /^Expected .* but "\\"" found\.$/.test(err.message));
+  // The page shows plain words; the parser's own error is kept for the console.
+  assert.throws(() => parseReviewGame(pgn), ({ message, cause }) => /^ChessBot couldn't read this PGN\./.test(message) &&
+    cause.name === 'SyntaxError' && /^Expected .* but "\\"" found\.$/.test(cause.message));
   const ms = performance.now() - start;
   assert.ok(ms < 2000, `parsing took ${Math.round(ms)} ms`);
 });

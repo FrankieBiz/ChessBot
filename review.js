@@ -63,6 +63,7 @@ import { HUMAN_MOVE_MODEL } from "./human-move-data.js";
 import { StockfishSource } from "./engine-source.js";
 import { STOCKFISH } from "./vendor/stockfish/engine-config.js";
 import { MoveListSync } from "./move-list-sync.js";
+import { pgnErrorText } from "./pgn-errors.js";
 import { loadRecentGame, openStartupGame, practiceSaveNotice, recordedRating, stoppedReviewCard } from "./review-start.js";
 import {
   ChessComError, TIME_CLASSES, createChessComClient, flaggedMoveText, initialsFor, normalizeUsername, pruneReviewIndex,
@@ -1274,7 +1275,7 @@ function loadGameFromPayload(payload) {
   try {
     game = parseReviewGame(payload.pgn, payload.timeControl);
   } catch (err) {
-    return { ok: false, error: `Could not parse PGN: ${err.message}` };
+    return { ok: false, error: pgnErrorText(err) };
   }
   const { headers, positions } = game;
   state.gameHeaders = headers;
