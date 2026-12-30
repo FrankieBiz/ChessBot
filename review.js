@@ -3522,7 +3522,7 @@ function showChartHover(ply) {
   if (state.chartMode === "times") {
     const seconds = chartTimes()?.[ply];
     const color = position.move?.color;
-    const left = color && position.practicalContext?.[color === "w" ? "whiteSeconds" : "blackSeconds"];
+    const left = color && position.clock?.[color === "w" ? "whiteSeconds" : "blackSeconds"];
     detail = ply ? `${formatSeconds(seconds)}${Number.isFinite(left) ? ` · ${formatSeconds(left)} left` : ""}` : "";
   } else {
     detail = state.evals[ply] ? formatEval(state.evals[ply].eval) : "…";
@@ -4591,7 +4591,7 @@ function buildAnnotatedPgn() {
       number: position.move.number,
       nag: grade ? GRADE_NAG[grade] : undefined,
       eval: after,
-      clock: position.practicalContext?.[position.move.color === "w" ? "whiteSeconds" : "blackSeconds"],
+      clock: position.clock?.[position.move.color === "w" ? "whiteSeconds" : "blackSeconds"],
       comment: comment ? `${swingText(state.evals[ply - 1]?.eval, after)} ${comment}` : "",
       variation: comment ? lineSteps(before.fen, state.evals[ply - 1]?.pv, 8) : null,
     });

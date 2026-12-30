@@ -12,7 +12,7 @@ import {
 import {
   PgnError, UNREADABLE_PGN, explainParseError, noMovesError, pastedTextError, scanMoves, severalGamesError, tooLongError, variantError,
 } from "./pgn-errors.js";
-import { parseClockSeconds, parseTimeControl, practicalImpact } from "./practical-model.js";
+import { clockControl, parseClockSeconds, parseTimeControl, practicalImpact } from "./practical-model.js";
 import { estimateDifficulty, readLichessRatings } from "./difficulty-model.js";
 import { detectMissedMate } from "./tactics.js";
 
@@ -268,9 +268,10 @@ export function parseReviewGame(pgn, archiveTimeControl) {
   const timeControl = parseTimeControl(rawTimeControl);
   const practicalSupported = initialFen === DEFAULT_POSITION && (!rawTimeControl || timeControl) &&
     headers.WhiteTitle !== "BOT" && headers.BlackTitle !== "BOT";
-  const comments = practicalSupported && timeControl
-    ? new Map(parser.getComments().map(({ fen, comment }) => [fen, comment]))
-    : new Map();
+  const comments = new Map(parser.getComments().map(({ fen, comment }) => [fen, comment]));
+  // Recorded clocks belong to every game that has them. Only the prediction models are limited to timeControl.
+  const seconds = history.map(({ after }) => parseClockSeconds(comments.get(after)));
+  const control = seconds.some(Number.isFinite) ? clockControl(rawTimeControl, seconds) : null;
   const clocks = { w: null, b: null };
   const lichessRatings = readLichessRatings(headers);
   const played = [];
@@ -312,15 +313,16 @@ export function parseReviewGame(pgn, archiveTimeControl) {
       throw new PgnError("conflict", `This PGN says ${badDrawResult}, but the game ended in a draw by ${automaticDraw}. ` +
         "Fix the Result and try again.");
     }
-    if (move && timeControl) clocks[move.color] = parseClockSeconds(comments.get(fen));
+    if (move) clocks[move.color] = seconds[ply - 1];
     positions.push({
       ply, fen, move,
       ...describePosition(game, fen),
       lichessRatings,
       searchOptions: { initialFen, history: played.slice() },
       terminal: terminalPosition(game, ply === history.length, headers.Result, Boolean(automaticDraw)),
+      clock: control ? { ...control, whiteSeconds: clocks.w, blackSeconds: clocks.b } : null,
       practicalContext: practicalSupported ? {
-        ply, timeControl, whiteSeconds: clocks.w, blackSeconds: clocks.b,
+        ply, timeControl, whiteSeconds: timeControl ? clocks.w : null, blackSeconds: timeControl ? clocks.b : null,
       } : null,
     });
   }
