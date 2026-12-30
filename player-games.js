@@ -308,9 +308,9 @@ export function createChessComClient({
   };
 
   /** `isValid(data)` checks an OK answer's shape before it is cached; a wrong shape is an unreadable answer. */
-  async function getJson(url, isValid = () => true) {
+  async function getJson(url, isValid = () => true, { fresh = false } = {}) {
     const hit = cache.get(url);
-    if (hit && (hit.permanent || now() - hit.at < FRESH_MS)) return hit.value;
+    if (hit && !fresh && (hit.permanent || now() - hit.at < FRESH_MS)) return hit.value;
     for (let attempt = 0; ; attempt++) {
       let response;
       // One signal covers the request and reading its body.
@@ -361,6 +361,25 @@ export function createChessComClient({
     return { username: data.username ?? user, avatar: avatarUrl(data.avatar), name: typeof data.name === "string" ? data.name : "" };
   }
 
+  /** Every game in one month of a player's public archive, as Chess.com lists them. `fresh` skips the cache. */
+  async function month(username, year, monthNumber, { fresh = false } = {}) {
+    const user = normalizeUsername(username);
+    if (!user) return [];
+    const url = `${API_ROOT}${encodeURIComponent(user)}/games/${year}/${String(monthNumber).padStart(2, "0")}`;
+    const { data } = await getJson(url, (body) => Array.isArray(body?.games), { fresh });
+    return data?.games ?? [];
+  }
+
+  /** The months a player has public games in, newest first: [{ year, month }]. */
+  async function archiveMonths(username) {
+    const user = normalizeUsername(username);
+    if (!user) return [];
+    const { data } = await getJson(`${API_ROOT}${encodeURIComponent(user)}/games/archives`, (body) => Array.isArray(body?.archives));
+    return (data?.archives ?? []).map((entry) => canonicalMonthUrl(entry, user)).filter(Boolean)
+      .map((url) => ({ year: Number(monthOf(url)[1]), month: Number(monthOf(url)[2]) }))
+      .sort((a, b) => b.year * 12 + b.month - (a.year * 12 + a.month));
+  }
+
   /**
    * The latest `limit` eligible games, newest first: { status: "ok", games, months } or { status: "unavailable" }.
    * Months are read newest first and the walk stops once `limit` eligible games are in hand.
@@ -396,5 +415,5 @@ export function createChessComClient({
     return { status: "ok", games, months: read };
   }
 
-  return { getJson, profile, recentGames, clear: () => cache.clear() };
+  return { getJson, profile, month, archiveMonths, recentGames, clear: () => cache.clear() };
 }

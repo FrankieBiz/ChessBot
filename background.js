@@ -1,423 +1,115 @@
 /**
- * ChessBot — Chrome MV3 Service Worker (background.js)
+ * ChessBot background script, for Chrome (service worker) and Firefox (event page).
  *
- * Queries Chess.com's official PubAPI across candidate player usernames with
- * automatic retry/backoff, month-boundary & archive fallback, stores the game
- * in chrome.storage.local, and opens review.html in a new extension tab.
+ * It never fetches a game. A click stores what to open under its own key and opens the review page, which finds the
+ * game where the player can see it happening. A key per click means two clicks never open the same game twice.
  */
 "use strict";
 
-const MAX_RETRIES = 4;
-const RETRY_DELAYS_MS = [0, 1500, 3000, 4500];
-const REQUEST_TIMEOUT_MS = 8000;
-// Firefox stops an idle event page after 30 s even while a fetch is pending, so the whole lookup must end sooner.
-const LOOKUP_BUDGET_MS = 25000;
-const TIMEOUT_MESSAGE = "Chess.com took too long to answer. Check your connection, then click again.";
-const MAX_RETRY_AFTER_MS = 10000;
-const BUSY_MESSAGE = "Chess.com is busy and asked ChessBot to slow down. Wait a minute, then click again.";
-const NETWORK_MESSAGE = "Couldn't reach Chess.com. Check your connection, then click again.";
-const BAD_RESPONSE_MESSAGE = "Chess.com sent a response ChessBot couldn't read. Click again in a moment.";
+const api = globalThis.browser ?? globalThis.chrome;
 
-const RESERVED_USERNAMES = new Set([
-  "profile",
-  "settings",
-  "friends",
-  "clubs",
-  "home",
-  "play",
-  "messages",
-  "login",
-  "register",
-  "upgrade",
-  "membership",
-  "notifications",
-  "puzzles",
-  "learn",
-  "watch",
-  "news",
-  "social",
-  "more",
-  "stats",
-  "games",
-  "archive",
-  "member",
-  "members",
-  "undefined",
-  "null",
-]);
+const OPEN_PREFIX = "open:";
+const LICHESS_ORIGIN = "https://lichess.org/*";
+const LICHESS_BUTTON = {
+  id: "chessbot-lichess", matches: [LICHESS_ORIGIN], js: ["content-lichess.js"], css: ["content.css"], runAt: "document_idle",
+};
 
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
+// Lichess pages whose address looks like a game's: eight letters.
+const LICHESS_PAGES = new Set(["analysis", "practice", "training", "streamer", "timeline", "variants", "features", "insights"]);
 
-function pad2(n) {
-  return String(n).padStart(2, "0");
-}
+const text = (value, limit = 200) => (typeof value === "string" ? value.trim().slice(0, limit) : "");
 
-function isValidUsername(name) {
-  if (!name || typeof name !== "string") return false;
-  const trimmed = name.trim();
-  if (!/^[a-zA-Z0-9_-]{3,30}$/.test(trimmed)) return false;
-  return !RESERVED_USERNAMES.has(trimmed.toLowerCase());
-}
-
-function getRecentYearMonths() {
-  const now = new Date();
-  const curYear = now.getUTCFullYear();
-  const curMonth = now.getUTCMonth() + 1;
-
-  const prevDate = new Date(Date.UTC(curYear, curMonth - 2, 1));
-  const prevYear = prevDate.getUTCFullYear();
-  const prevMonth = prevDate.getUTCMonth() + 1;
-
-  return [
-    { year: curYear, month: pad2(curMonth) },
-    { year: prevYear, month: pad2(prevMonth) },
-  ];
-}
-
-/**
- * GET a Chess.com PubAPI URL with a timeout that also covers reading the body.
- * Returns { res, data } where data is the parsed JSON for an OK answer and null otherwise.
- */
-async function requestChessCom(url, deadline) {
-  const signal = AbortSignal.timeout(Math.max(1000, Math.min(REQUEST_TIMEOUT_MS, deadline - Date.now())));
-  // The browser's own text ("Failed to fetch", JSON parser wording) goes to the console, not to the page.
-  let stage = "connect";
-  try {
-    const res = await fetch(url, {
-      method: "GET",
-      // Only CORS-safelisted headers: any other header (such as User-Agent) forces a preflight that api.chess.com rejects.
-      headers: { Accept: "application/json" },
-      cache: "no-store",
-      signal,
-    });
-    if (!res.ok) return { res, data: null };
-    stage = "read";
-    return { res, data: await res.json() };
-  } catch (err) {
-    console.warn(`ChessBot: Chess.com request failed (${stage})`, url, err);
-    if (signal.aborted) throw new Error(TIMEOUT_MESSAGE);
-    throw new Error(stage === "read" ? BAD_RESPONSE_MESSAGE : NETWORK_MESSAGE);
+/** Store a request for the review page and open it. The page removes the key once it has read it. */
+async function openReview(request) {
+  if (!request) {
+    await api.tabs.create({ url: api.runtime.getURL("review.html") });
+    return;
   }
+  const id = crypto.randomUUID();
+  await api.storage.local.set({ [`${OPEN_PREFIX}${id}`]: { ...request, at: Date.now() } });
+  await api.tabs.create({ url: api.runtime.getURL(`review.html?open=${id}`) });
 }
 
-/** Chess.com asked ChessBot to slow down: the whole lookup stops, since every further request would be early. */
-class RateLimitError extends Error {
-  constructor() {
-    super(BUSY_MESSAGE);
-    this.name = "RateLimitError";
-  }
+/** What the page needs to find a game: which site, which game and, for Chess.com, whose archives to look in. */
+function gameRequest(message) {
+  const gameId = text(String(message?.gameId ?? ""), 20);
+  if (message?.site === "lichess") return /^[a-zA-Z0-9]{8}$/.test(gameId) ? { site: "lichess", gameId, account: text(message.account) } : null;
+  if (!/^\d+$/.test(gameId)) return null;
+  const players = [message.username, ...(Array.isArray(message.candidateUsernames) ? message.candidateUsernames : [])]
+    .map((name) => text(name)).filter(Boolean);
+  return { site: "chesscom", gameId, players: [...new Set(players)].slice(0, 6), account: text(message.accountUsername) };
 }
 
-/**
- * requestChessCom, waiting out an HTTP 429 once when its Retry-After fits inside the lookup's time. A 429 that
- * can't be waited out (no Retry-After, too long, or a second 429) throws RateLimitError.
- */
-async function getChessCom(url, deadline) {
-  const answer = await requestChessCom(url, deadline);
-  if (answer.res.status !== 429) return answer;
-  const wait = Number(answer.res.headers?.get?.("retry-after")) * 1000;
-  if (!(wait > 0 && wait <= MAX_RETRY_AFTER_MS && Date.now() + wait < deadline)) throw new RateLimitError();
-  await sleep(wait);
-  const retried = await requestChessCom(url, deadline);
-  if (retried.res.status === 429) throw new RateLimitError();
-  return retried;
-}
-
-async function fetchMonthlyGames(username, year, month, deadline) {
-  const cleanUser = encodeURIComponent(username.trim().toLowerCase());
-  const url = `https://api.chess.com/pub/player/${cleanUser}/games/${year}/${month}`;
-
-  const { res, data } = await getChessCom(url, deadline);
-
-  if (res.status === 404) {
-    return { status: 404, games: [] };
-  }
-  if (!res.ok) {
-    throw new Error(`Chess.com returned HTTP ${res.status}. Click again in a moment.`);
-  }
-
-  if (!Array.isArray(data?.games)) throw new Error(BAD_RESPONSE_MESSAGE);
-  return { status: res.status, games: data.games };
-}
-
-async function fetchPlayerArchives(username, deadline) {
-  const cleanUser = encodeURIComponent(username.trim().toLowerCase());
-  const url = `https://api.chess.com/pub/player/${cleanUser}/games/archives`;
-
-  const { res, data } = await getChessCom(url, deadline);
-
-  if (res.status === 404) return [];
-  // An error answer is not a clean "no archives": it must not turn the result into "not found yet".
-  if (!res.ok) throw new Error(`Chess.com returned HTTP ${res.status}. Click again in a moment.`);
-  if (!Array.isArray(data?.archives)) throw new Error(BAD_RESPONSE_MESSAGE);
-  return data.archives.filter((entry) => typeof entry === "string");
-}
-
-// A row from Chess.com's own site, with both players named. Anything else is skipped, not trusted.
-function isWellFormedGame(g) {
-  if (!g || typeof g.url !== "string") return false;
-  if (typeof g.white?.username !== "string" || typeof g.black?.username !== "string") return false;
-  try {
-    const host = new URL(g.url).hostname;
-    return host === "chess.com" || host.endsWith(".chess.com");
-  } catch {
+api.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (message?.type !== "OPEN_GAME_REVIEW") return false;
+  const request = gameRequest(message);
+  if (!request) {
+    sendResponse({ ok: false, error: "ChessBot couldn't tell which game this is." });
     return false;
   }
-}
-
-function findGameById(games, gameId) {
-  const suffix = `/${gameId}`;
-  return (
-    games.find((g) => {
-      if (!isWellFormedGame(g) || !hasPgn(g)) return false;
-      const cleanUrl = g.url.split("?")[0].replace(/\/+$/, "");
-      return cleanUrl.endsWith(suffix);
-    }) || null
-  );
-}
-
-// A game is ready once Chess.com has its PGN text.
-const hasPgn = (game) => typeof game?.pgn === "string" && game.pgn.trim().length > 0;
-
-async function fetchGameWithRetry(candidateUsernames, gameId) {
-  const users = candidateUsernames.filter(isValidUsername);
-  if (users.length === 0) {
-    throw new Error("Could not detect a valid Chess.com username on this page.");
-  }
-
-  const recentMonths = getRecentYearMonths();
-  const deadline = Date.now() + LOOKUP_BUDGET_MS;
-  // Each request that could hold the game, by key, while its latest answer is an error. A later clean answer to the
-  // same request clears it, so "not found yet" is only said when every month that was asked answered cleanly.
-  const failures = new Map();
-  const ask = async (key, request) => {
-    try {
-      const value = await request();
-      failures.delete(key);
-      return value;
-    } catch (err) {
-      failures.delete(key);
-      failures.set(key, err);
-      throw err;
-    }
-  };
-  // The previous month is read once per player, on the first attempt that gets that far.
-  const previousMonthRead = new Set();
-
-  for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
-    const delay = RETRY_DELAYS_MS[attempt] ?? 3000;
-    if (Date.now() + delay >= deadline) break;
-    if (delay > 0) {
-      await sleep(delay);
-    }
-
-    for (const user of users) {
-      if (Date.now() >= deadline) break;
-      try {
-        const cur = recentMonths[0];
-        const curRes = await ask(`${user} current`, () => fetchMonthlyGames(user, cur.year, cur.month, deadline));
-        const matchCur = findGameById(curRes.games, gameId);
-        if (hasPgn(matchCur)) {
-          return { game: matchCur, matchedUser: user };
-        }
-
-        if (!previousMonthRead.has(user)) {
-          const prev = recentMonths[1];
-          const prevRes = await ask(`${user} previous`, () => fetchMonthlyGames(user, prev.year, prev.month, deadline));
-          previousMonthRead.add(user);
-          const matchPrev = findGameById(prevRes.games, gameId);
-          if (hasPgn(matchPrev)) {
-            return { game: matchPrev, matchedUser: user };
-          }
-        }
-      } catch (err) {
-        // Recorded in failures; the next attempt asks again, unless Chess.com asked for a pause.
-        if (err instanceof RateLimitError) throw err;
-      }
-    }
-  }
-
-  // Older months, up to six per player, from each player's archive list. Every request is tried on its own, so one
-  // failed month or list does not end the search. Their errors are reported only when nothing older could be read.
-  const checked = new Set(recentMonths.map((m) => `${m.year}/${m.month}`));
-  const olderKeys = [];
-  let olderRead = false;
-  const askOlder = async (key, request) => {
-    olderKeys.push(key);
-    try {
-      return await ask(key, request);
-    } catch (err) {
-      // Recorded in failures.
-      if (err instanceof RateLimitError) throw err;
-      return null;
-    }
-  };
-  for (const user of users) {
-    if (Date.now() >= deadline) break;
-    const archives = await askOlder(`${user} archives`, () => fetchPlayerArchives(user, deadline));
-    if (!archives) continue;
-    const olderMonths = archives
-      .slice()
-      .reverse()
-      .map((u) => u.match(/\/(\d{4})\/(\d{2})$/))
-      .filter((m) => m && !checked.has(`${m[1]}/${m[2]}`))
-      .slice(0, 6);
-    // A list with nothing older is a complete answer for this player.
-    if (olderMonths.length === 0) olderRead = true;
-
-    for (const [, year, month] of olderMonths) {
-      if (Date.now() >= deadline) break;
-      const res = await askOlder(`${user} ${year}/${month}`, () => fetchMonthlyGames(user, year, month, deadline));
-      if (!res) continue;
-      olderRead = true;
-      const match = findGameById(res.games, gameId);
-      if (hasPgn(match)) {
-        return { game: match, matchedUser: user };
-      }
-    }
-  }
-  if (olderRead) {
-    for (const key of olderKeys) failures.delete(key);
-  }
-
-  if (failures.size) {
-    throw [...failures.values()].at(-1);
-  }
-  throw new Error(
-    `Game #${gameId} was not found yet for ${users.join(" / ")}. Wait a few seconds and click again.`
-  );
-}
-
-/**
- * Determine which color the user played, preferring the signed-in account over the bottom player.
- * The bottom player is not always the user, so the account name (when present) decides first.
- */
-function detectPlayedColor(game, primaryUsername, accountUsername = null) {
-  const whiteUser = (game.white?.username || "").trim().toLowerCase();
-  const blackUser = (game.black?.username || "").trim().toLowerCase();
-  for (const name of [accountUsername, primaryUsername]) {
-    const lower = (name || "").trim().toLowerCase();
-    if (!lower) continue;
-    if (blackUser === lower) return "b";
-    if (whiteUser === lower) return "w";
-  }
-  return "w";
-}
-
-function buildGamePayload(game, gameId, primaryUsername, accountUsername = null) {
-  return {
-    gameId,
-    url: game.url || "",
-    pgn: game.pgn || "",
-    timeClass: game.time_class || "",
-    timeControl: game.time_control || "",
-    rated: Boolean(game.rated),
-    endTime: game.end_time || Math.floor(Date.now() / 1000),
-    accuracies: game.accuracies ?? null,
-    username: primaryUsername,
-    accountUsername,
-    playedColor: detectPlayedColor(game, primaryUsername, accountUsername),
-    white: {
-      username: game.white?.username || "White",
-      rating: game.white?.rating ?? null,
-      result: game.white?.result || "",
+  openReview(request).then(
+    () => sendResponse({ ok: true }),
+    (error) => {
+      console.warn("ChessBot: could not open the review page", error);
+      sendResponse({ ok: false, error: "ChessBot couldn't open its review page. Try again." });
     },
-    black: {
-      username: game.black?.username || "Black",
-      rating: game.black?.rating ?? null,
-      result: game.black?.result || "",
-    },
-    fetchedAt: Date.now(),
-  };
-}
-
-async function saveGameToStorage(payload) {
-  const stored = await chrome.storage.local.get("fallbackUsername");
-  // The review page adds the game to the recent list once its PGN has loaded, so a game that can't be read
-  // never pushes a good one out of the list.
-  const updates = { activeGame: payload };
-
-  // Auto-clean a stale invalid fallback username only when the signed-in account is known.
-  if (stored.fallbackUsername && !isValidUsername(stored.fallbackUsername) && isValidUsername(payload.accountUsername)) {
-    updates.fallbackUsername = payload.accountUsername;
-  }
-
-  await chrome.storage.local.set(updates);
-}
-
-// One lookup per game at a time: a second click or a second tab joins the lookup already running.
-const lookupsInFlight = new Map();
-
-function openGameReviewOnce(message) {
-  const key = String(message.gameId ?? "");
-  if (key && lookupsInFlight.has(key)) return lookupsInFlight.get(key);
-  const run = openGameReview(message).finally(() => lookupsInFlight.delete(key));
-  if (key) lookupsInFlight.set(key, run);
-  return run;
-}
-
-async function openGameReview(message) {
-  try {
-    const { gameId, username, candidateUsernames } = message;
-    const accountUsername = isValidUsername(message.accountUsername) ? message.accountUsername.trim() : null;
-    if (!gameId) {
-      return { ok: false, error: "Missing game ID." };
-    }
-
-    const candidates = [];
-    if (isValidUsername(username)) candidates.push(username.trim());
-    if (Array.isArray(candidateUsernames)) {
-      for (const c of candidateUsernames) {
-        if (isValidUsername(c) && !candidates.some((u) => u.toLowerCase() === c.trim().toLowerCase())) {
-          candidates.push(c.trim());
-        }
-      }
-    }
-
-    if (candidates.length === 0) {
-      return { ok: false, error: "Could not detect a valid Chess.com username on this page." };
-    }
-
-    const { game, matchedUser } = await fetchGameWithRetry(candidates, gameId);
-    if (game.rules !== undefined && game.rules !== "chess") {
-      return { ok: false, error: `ChessBot reviews standard chess games only, and this game was played as ${game.rules}.` };
-    }
-    const primaryUser = accountUsername || matchedUser || candidates[0];
-    const payload = buildGamePayload(game, gameId, primaryUser, accountUsername);
-    await saveGameToStorage(payload);
-
-    await chrome.tabs.create({
-      url: chrome.runtime.getURL("review.html"),
-    });
-
-    return { ok: true };
-  } catch (err) {
-    console.warn("ChessBot: review lookup failed", err);
-    return {
-      ok: false,
-      error: err && err.message ? err.message : String(err),
-    };
-  }
-}
-
-/**
- * Chrome MV3 async message listener (MUST return true and invoke sendResponse).
- */
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-  if (!message || message.type !== "OPEN_GAME_REVIEW") {
-    return false;
-  }
-  openGameReviewOnce(message).then(sendResponse);
+  );
+  // Both browsers keep the channel open for a later answer when the listener returns true.
   return true;
 });
 
-/**
- * Clicking the toolbar icon opens review.html directly.
- */
-chrome.action.onClicked.addListener(() => {
-  chrome.tabs.create({
-    url: chrome.runtime.getURL("review.html"),
-  });
+/** The game on the page the toolbar button was clicked over, or null when it isn't a game page. */
+async function gameOnTab(tab) {
+  let url;
+  try {
+    url = new URL(tab?.url ?? "");
+  } catch {
+    return null;
+  }
+  if (url.hostname === "lichess.org") {
+    const id = /^\/([a-zA-Z0-9]{8})(?:[a-zA-Z0-9]{4})?(?:\/(?:white|black))?\/?$/.exec(url.pathname)?.[1];
+    return id && !LICHESS_PAGES.has(id) ? { site: "lichess", gameId: id, account: "" } : null;
+  }
+  if (url.hostname !== "chess.com" && !url.hostname.endsWith(".chess.com")) return null;
+  const id = /\/game\/(?:(?:live|daily)\/)?(\d+)/.exec(url.pathname)?.[1];
+  if (!id) return null;
+  try {
+    // The page's own script knows who is playing. A tab opened before ChessBot was installed has no script.
+    const answer = await api.tabs.sendMessage(tab.id, { type: "WHO_IS_PLAYING" });
+    return gameRequest({ ...answer, gameId: id });
+  } catch {
+    return gameRequest({ gameId: id });
+  }
+}
+
+api.action.onClicked.addListener(async (tab) => {
+  try {
+    await openReview(await gameOnTab(tab));
+  } catch (error) {
+    console.warn("ChessBot: could not open the game on this page", error);
+    await openReview(null);
+  }
+});
+
+// ── The optional button on Lichess ───────────────────────────────────────────────────────────────
+// The player turns it on in ChessBot, which asks for the permission. Adding lichess.org to the manifest instead
+// would switch the extension off for everyone who already has it until they accept a new warning.
+let syncing = Promise.resolve();
+function syncLichessButton() {
+  // One at a time: registering the same script twice is an error.
+  syncing = syncing.then(async () => {
+    const allowed = await api.permissions.contains({ origins: [LICHESS_ORIGIN] });
+    const registered = (await api.scripting.getRegisteredContentScripts({ ids: [LICHESS_BUTTON.id] })).length > 0;
+    if (allowed && !registered) await api.scripting.registerContentScripts([{ ...LICHESS_BUTTON, persistAcrossSessions: true }]);
+    if (!allowed && registered) await api.scripting.unregisterContentScripts({ ids: [LICHESS_BUTTON.id] });
+  }).catch((error) => console.warn("ChessBot: could not update the Lichess button", error));
+  return syncing;
+}
+api.permissions.onAdded.addListener(syncLichessButton);
+api.permissions.onRemoved.addListener(syncLichessButton);
+api.runtime.onStartup.addListener(syncLichessButton);
+api.runtime.onInstalled.addListener(async ({ reason }) => {
+  await syncLichessButton();
+  // Only the first install opens a page. An update never interrupts.
+  if (reason === "install") await openReview(null);
 });

@@ -125,3 +125,8 @@
 .clgr-status-text.clgr-success {
   color: #5b9228;
 }
+
+/* On Lichess the button sits in the game's own panel, which sets no spacing for it. */
+.clgr-on-lichess {
+  margin: 8px 0 0;
+}

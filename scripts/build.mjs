@@ -30,7 +30,7 @@ async function copyChess(vendor) {
 if (process.argv[2] === "--test") {
   await copyChess(at("vendor"));
 } else {
-  const files = ["analysis.js", "annotated-pgn.js", "background.js", "board-keyboard.js", "board-prefs.js", "board-setup.js", "board-shapes.js", "calibration-data.js", "coach-api.js", "coach-evidence.js", "coach-reasons.js", "coach.js", "content.css", "content.js", "decision-quality.js", "deck.js", "difficulty-data.js", "difficulty-model.js", "drills.js", "engine-pool.js", "engine-source.js", "engine-worker.js", "engine.js", "eval-chart.js", "game-sites.js", "grade-icons.js", "human-move-data.js", "human-move-model.js", "icons", "lichess-games.js", "lines.js", "motifs.js", "move-list-sync.js", "opening-book-data.js", "opening-book.js", "opening-explorer-data.js", "opening-explorer.js", "performance-data.js", "performance.js", "player-games.js", "practical-model.js", "practice.css", "practice.html", "practice.js", "progress.js", "report.js", "review-cache.js", "review-guide.js", "review-run.js", "review-start.js", "review.css", "review.html", "review.js", "share-card.js", "tactics.js", "training-store.js", "variation.js", "weakness.js"];
+  const files = ["analysis.js", "annotated-pgn.js", "background.js", "board-keyboard.js", "board-prefs.js", "board-setup.js", "board-shapes.js", "calibration-data.js", "coach-api.js", "coach-evidence.js", "coach-reasons.js", "coach.js", "content-lichess.js", "content.css", "content.js", "decision-quality.js", "deck.js", "difficulty-data.js", "difficulty-model.js", "drills.js", "engine-pool.js", "engine-source.js", "engine-worker.js", "engine.js", "eval-chart.js", "example-review.js", "game-finder.js", "game-sites.js", "grade-icons.js", "human-move-data.js", "human-move-model.js", "icons", "lichess-games.js", "lines.js", "motifs.js", "move-list-sync.js", "opening-book-data.js", "opening-book.js", "opening-explorer-data.js", "opening-explorer.js", "performance-data.js", "performance.js", "player-games.js", "practical-model.js", "practice.css", "practice.html", "practice.js", "progress.js", "report.js", "review-cache.js", "review-guide.js", "review-run.js", "review-start.js", "review.css", "review.html", "review.js", "share-card.js", "start-panel.js", "start.css", "tactics.js", "training-store.js", "variation.js", "weakness.js"];
   await Promise.all(browsers.map(async (browser) => {
     const stage = at("dist", browser);
     const vendor = join(stage, "vendor");
@@ -51,9 +51,6 @@ if (process.argv[2] === "--test") {
       writeFile(join(engineDir, "engine-config.js"), engineConfig),
       writeFile(join(engineDir, "SOURCE.txt"), "Stockfish.js 19.0.2 corresponding source and build scripts\nhttps://github.com/nmrugg/stockfish.js/tree/v19.0.2\n"),
     ]);
-    if (browser === "firefox") {
-      await cp(at("browsers", browser, "background.js"), join(stage, "background.js"));
-    }
     const manifest = JSON.parse(await readFile(at("browsers", browser, "manifest.json"), "utf8"));
     manifest.version = version;
     await writeFile(join(stage, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);

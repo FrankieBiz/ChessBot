@@ -645,6 +645,15 @@
     setInterval(syncGamePage, 1000);
   }
 
+  // The toolbar button works on any game page. It asks this page who is playing, because Chess.com's public API can
+  // only look a game up through one of its players.
+  extension.runtime.onMessage?.addListener((message, _sender, sendResponse) => {
+    if (message?.type !== "WHO_IS_PLAYING") return false;
+    const { primaryUsername, candidateUsernames } = detectGameUsernames();
+    sendResponse({ username: primaryUsername, candidateUsernames, accountUsername: detectAccountUsername() });
+    return false;
+  });
+
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", watchForGameNavigation, { once: true });
   } else {

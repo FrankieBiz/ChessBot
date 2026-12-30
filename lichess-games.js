@@ -107,7 +107,6 @@ export function lichessPayload(game) {
   const result = (color) => (game.winner ? (game.winner === color ? "win" : "lose") : "draw");
   return {
     gameId: lichessKey(game.id),
-    source: "lichess",
     url: `https://lichess.org/${game.id}`,
     pgn: game.pgn,
     timeClass,
