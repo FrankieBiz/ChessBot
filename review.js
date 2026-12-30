@@ -70,6 +70,7 @@ import {
 } from "./player-games.js";
 
 const extension = globalThis.browser ?? globalThis.chrome;
+// Everything ChessBot keeps on this computer. Outside the extension (the web version) it is Web Storage.
 const trainingArea = extension?.storage?.local ?? webStorageArea(globalThis.localStorage);
 const SVG_NS = "http://www.w3.org/2000/svg";
 // Arrow kinds for a line played on the board or a variation's best move. Every engine arrow uses the shape layer.
@@ -3942,7 +3943,7 @@ dom.saveSettingsBtn.addEventListener("click", async () => {
   renderReviewEmpty();
 
   try {
-    await extension.storage.local.set({
+    await trainingArea.set({
       aiSettings: state.aiSettings,
       fallbackUsername,
     });
@@ -3960,7 +3961,7 @@ async function loadSavedSettings() {
     // Keep the default board.
   }
   try {
-    const stored = await extension.storage.local.get([
+    const stored = await trainingArea.get([
       "aiSettings",
       "fallbackUsername",
       "soundEnabled",
@@ -3987,7 +3988,7 @@ dom.soundToggleBtn.addEventListener("click", async () => {
   state.soundEnabled = !state.soundEnabled;
   updateSoundIcon();
   try {
-    await extension.storage.local.set({ soundEnabled: state.soundEnabled });
+    await trainingArea.set({ soundEnabled: state.soundEnabled });
   } catch {
     // Ignore
   }
@@ -4000,7 +4001,7 @@ async function openPgnModal() {
   dom.pgnModalBackdrop.classList.remove("hidden");
   dom.pgnTextarea.focus({ preventScroll: true });
   try {
-    const stored = await extension.storage.local.get("recentGames");
+    const stored = await trainingArea.get("recentGames");
     const recent = Array.isArray(stored.recentGames) ? stored.recentGames : [];
     if (recent.length > 0) {
       dom.recentGamesWrap.classList.remove("hidden");
@@ -4662,7 +4663,7 @@ async function bootstrap() {
     requestedGame: params.get("game"),
     trainingArea,
     loadTraining,
-    activeArea: extension?.storage?.local,
+    activeArea: trainingArea,
     load: loadGameFromPayload,
   });
   if (startup.status === "loaded") {

@@ -359,11 +359,13 @@ async function pruneGamesLocked(area, limit = MAX_GAMES, orphanLimit = MAX_ORPHA
 }
 
 /**
- * A stable game identity: `chesscom:<id>` for Chess.com games, otherwise `pgn:` and the first 16 hex
+ * A stable game identity: `chesscom:<id>` or `lichess:<id>` for a site's own games, otherwise `pgn:` and the first 16 hex
  * characters of SHA-256 over the starting FEN and the UCI moves, so headers and comments don't matter.
  */
 export async function gameKeyFor({ gameId, initialFen, history }) {
   if (/^\d+$/.test(String(gameId ?? ""))) return `chesscom:${gameId}`;
+  // A Lichess game's ID already carries its site.
+  if (/^lichess:[a-zA-Z0-9]{8}$/.test(String(gameId ?? ""))) return gameId;
   const bytes = new TextEncoder().encode(`${initialFen} ${history.join(" ")}`);
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
   const hex = [...digest].map((byte) => byte.toString(16).padStart(2, "0")).join("");
