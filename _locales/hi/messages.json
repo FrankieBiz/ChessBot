@@ -1,0 +1,11 @@
+{
+  "extensionName": {
+    "message": "ChessBot: मुफ़्त शतरंज विश्लेषण"
+  },
+  "extensionDescription": {
+    "message": "Chess.com और Lichess पर आपकी हर गलती की जाँची हुई वजह। मुफ़्त, बिना सीमा, बिना खाते के। देखें कि कौन-सी गलतियाँ दोहराई जा रही हैं।"
+  },
+  "actionTitle": {
+    "message": "ChessBot खोलें"
+  }
+}
