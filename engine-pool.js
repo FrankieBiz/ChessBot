@@ -1,6 +1,9 @@
 // Runs review searches on several Stockfish workers at once.
+import { EngineCrash } from "./engine.js";
 
 const MAX_POOL_SIZE = 4;
+// A task that brings down two engines would bring down the rest as well.
+const MAX_CRASHES_PER_TASK = 2;
 
 /** Use half the logical cores (at most four) and fewer engines where the browser reports little memory. */
 export function enginePoolSize({ cores, memoryGB } = {}) {
@@ -25,8 +28,8 @@ export class EnginePool {
     this.queue = [];
     this.nextSeq = 0;
     this.closed = false;
-    // Set when the last engine could not start; every later task fails with it at once.
-    this.startError = null;
+    // Set when no engine is left to run anything; every later task fails with it at once.
+    this.failure = null;
   }
 
   get size() {
@@ -36,10 +39,14 @@ export class EnginePool {
   /**
    * Run `task(engine)` on the next free engine. Tasks start in the order they were queued, except that a
    * `priority` task (a search the player is waiting for) goes ahead of queued ones that are not.
+   *
+   * A task whose engine crashes starts again from the beginning on another engine, once. It must therefore give
+   * the same result on any engine, as review tasks do by clearing the hash table first. No other error, a
+   * cancellation included, runs a task twice.
    */
   run(task, { priority = false } = {}) {
     if (this.closed) return Promise.reject(new Error("Analysis cancelled"));
-    if (this.startError) return Promise.reject(this.startError);
+    if (this.failure) return Promise.reject(this.failure);
     return new Promise((resolve, reject) => {
       this.enqueue({ task, resolve, reject, priority, seq: this.nextSeq++ });
       this.pump();
@@ -50,31 +57,31 @@ export class EnginePool {
     while (!this.closed && this.idle.length && this.queue.length) {
       const engine = this.idle.shift();
       const job = this.queue.shift();
-      // Start the engine before the task, so a task never runs twice: only a failed start is retried.
+      // Start the engine before the task, so a failed start never counts as an attempt at the task.
       Promise.resolve().then(() => (engine.ready ? undefined : engine.init?.())).then(
         () => Promise.resolve().then(() => job.task(engine)).then((value) => {
           this.release(engine);
           job.resolve(value);
         }, (error) => {
+          if (error instanceof EngineCrash) {
+            this.recover(engine, job, error);
+            return;
+          }
           this.release(engine);
           job.reject(error);
         }),
         (error) => {
           // An engine that cannot start (out of memory, or a failed WASM read) leaves the pool and its task moves
-          // on, while another engine remains. The primary one is the caller's, so it is left out but not terminated.
+          // on, while another engine remains.
           if (!this.closed && this.engines.length > 1) {
-            this.engines = this.engines.filter((other) => other !== engine);
-            if (engine !== this.primary) engine.terminate?.();
+            this.drop(engine);
             this.requeue(job);
             this.pump();
             return;
           }
           // The last engine can't start, so nothing queued can run: fail it all now instead of starting it again
           // for every waiting task.
-          if (!this.closed) {
-            this.startError = error;
-            for (const waiting of this.queue.splice(0)) waiting.reject(error);
-          }
+          if (!this.closed) this.fail(error);
           job.reject(error);
         },
       );
@@ -89,7 +96,37 @@ export class EnginePool {
     this.queue.splice(index < 0 ? this.queue.length : index, 0, job);
   }
 
-  /** Put back a task whose engine failed to start in its original priority and sequence order. */
+  /** Take a dead engine out of the pool. The primary one is the caller's, so it is left out but not terminated. */
+  drop(engine) {
+    this.engines = this.engines.filter((other) => other !== engine);
+    if (engine !== this.primary) engine.terminate?.();
+  }
+
+  /** Nothing can run any more: fail every waiting task now, and later ones as they arrive. */
+  fail(error) {
+    this.failure = error;
+    for (const waiting of this.queue.splice(0)) waiting.reject(error);
+  }
+
+  /** An engine died in the middle of a task: go on without it, and give the task one more try elsewhere. */
+  recover(engine, job, error) {
+    if (this.closed) {
+      job.reject(error);
+      return;
+    }
+    this.drop(engine);
+    job.crashes = (job.crashes ?? 0) + 1;
+    if (!this.engines.length) {
+      this.fail(error);
+      job.reject(error);
+      return;
+    }
+    if (job.crashes < MAX_CRASHES_PER_TASK) this.requeue(job);
+    else job.reject(error);
+    this.pump();
+  }
+
+  /** Put back a task whose engine failed in its original priority and sequence order. */
   requeue(job) {
     this.enqueue(job);
   }

@@ -315,6 +315,9 @@ const INIT_TIMEOUT_MS = 20000;
 
 export class IncompleteStockfishSearch extends Error {}
 
+/** The engine itself died or stopped answering, as opposed to a search that was cancelled or came back incomplete. */
+export class EngineCrash extends Error {}
+
 export class StockfishEngine {
   /** @param {string|{start: () => Promise<Worker>}} source a worker script's path, or a StockfishSource that starts workers. */
   constructor(source) {
@@ -373,7 +376,7 @@ export class StockfishEngine {
       for (const line of String(data).split(/\r?\n/)) this.request?.onLine(line.trim());
     };
     worker.onerror = ({ message }) => {
-      if (this.worker === worker) this.terminate(new Error(`Stockfish worker error: ${message || "unknown error"}`));
+      if (this.worker === worker) this.terminate(new EngineCrash(`Stockfish worker error: ${message || "unknown error"}`));
     };
 
     // A healthy engine answers in a second or two. A failed WASM read is a rejection inside the worker that never
@@ -395,6 +398,7 @@ export class StockfishEngine {
   /**
    * Wait for the handler to finish. With `idle`, the timeout counts from the engine's last output
    * instead of the start, so a search slowed by a busy computer still finishes while a stuck one fails.
+   * An engine that stops answering is as lost as one that crashed, so a timeout is an EngineCrash too.
    */
   waitForOutput(timeout, errorMessage, handler, { idle = false } = {}) {
     return new Promise((resolve, reject) => {
@@ -403,7 +407,7 @@ export class StockfishEngine {
         this.request = null;
         callback(value);
       };
-      const expire = () => this.terminate(new Error(errorMessage));
+      const expire = () => this.terminate(new EngineCrash(errorMessage));
       let timer = setTimeout(expire, timeout);
       const fail = settle(reject);
       const onLine = handler(settle(resolve), fail);
