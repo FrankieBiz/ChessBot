@@ -231,7 +231,7 @@ export async function shareCardImage(svg, { scale = 2, doc = globalThis.document
 
 /** A file name such as "chessbot-player1-vs-player2.png". */
 export function shareFileName(white, black) {
-  const part = (name) => String(name ?? "").normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 30);
+  const part = (name) => String(name ?? "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 30);
   const names = [part(white), part(black)].filter(Boolean);
   return names.length ? `chessbot-${names.join("-vs-")}.png` : "chessbot-review.png";
 }

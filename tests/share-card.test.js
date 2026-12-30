@@ -18,7 +18,7 @@ const count = (text, pattern) => (text.match(pattern) ?? []).length;
 
 test('the card draws every piece, both accuracies and the moment', () => {
   const svg = shareCardSvg(base);
-  assert.equal(count(svg, /<use href="#[wb][kqrbnp]"/g), 31);
+  assert.equal(count(svg, /<use href="#[wb][kqrbnp]"/g), base.fen.split(' ')[0].match(/[a-z]/gi).length);
   for (const expected of ['>86.0<', '>—<', '>10. Ng5<', '>Blunder<', '>0-1<', '>(1240)<', 'Black wins the queen.']) assert.ok(svg.includes(expected), expected);
   assert.equal(count(svg, /<polygon/g) >= 2, true, 'the reply arrow');
 });
