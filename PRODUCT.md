@@ -12,7 +12,7 @@ web
 
 ## Users
 
-- Club and online players who have just finished a game on Chess.com, or who have a PGN, and want to know where it went wrong.
+- Club and online players who have just finished a game on Chess.com or Lichess, or who have a PGN, and want to know where it went wrong.
 - They review in a desktop browser (Chrome, or Firefox 140 and later), often straight after a blitz or rapid game. The board is the main object on screen and the explanation is one glance away.
 - Their job: find the moment that decided the game, understand it in plain words, see the better line, then practise that mistake later.
 - They care about privacy. The engine runs on their own computer, with no account and no upload.
@@ -27,6 +27,7 @@ ChessBot is a browser extension for Chrome and Firefox that reviews finished che
 - Every Inaccuracy, Mistake, Miss and Blunder gets a reason in plain words, checked against the board and Stockfish's lines. The coach names a tactic only when the line wins material or mates.
 - When a review finishes, ChessBot points the player to their turning point: their most important mistake, or their best move in a clean game.
 - The player's Mistakes, Misses and Blunders come back later as practice puzzles on a spaced schedule.
+- Ten or twenty games can be reviewed in one go, and the result says which mistakes keep happening.
 
 A review succeeds when the player leaves knowing which move decided the game and why, and the mistake is queued for practice.
 
@@ -39,8 +40,9 @@ A review succeeds when the player leaves knowing which move decided the game and
 
 ## Operating Context
 
-- **Surfaces.** The review page (`review.html`, `review.css`, `review.js`), the Practice page (`practice.html`, `practice.css`, `practice.js`), and the **ChessBot Review** button that the content script (`content.js`, `content.css`) adds to a finished game on Chess.com.
-- **Ways in.** The **ChessBot Review** button on a finished Chess.com game (never during a live game), the toolbar icon with **Load PGN**, a player's recent games beside the board, and **Practice** in the header.
+- **Surfaces.** The review page (`review.html`, `review.css`, `review.js`), the Practice page (`practice.html`, `practice.css`, `practice.js`), the **ChessBot Review** button on a finished Chess.com game (`content.js`), and the same button on Lichess once the player turns it on (`content-lichess.js`).
+- **Editions.** The extension runs full-strength Stockfish. The web version (`dist/web`, on GitHub Pages) is the same pages with Stockfish's small network, needs no install, works on phones, and has no AI Coach. It says which engine it uses.
+- **Ways in.** The **ChessBot Review** button on a finished game (never during a live game), the toolbar button (it opens the game on the current page, or the start panel), and the start panel: a player's name on either site, a game link, a PGN, a game opened before, or the example. A share link opens its game in the web version. **Practice** is in the header.
 - **Layout.** Desktop first. At 1200 px and wider the review is three columns: notation, board, inspector. Narrower windows stack the panels.
 - **Keyboard.** Left and Right (or K and J) step through moves, Up and Down (or Home and End) jump to the start and end, Space plays, F flips, X shows the threat, R retries a mistake, Esc returns to the main line, and `?` lists every shortcut. Right-drag draws arrows and right-click circles a square.
 - **Storage.** Settings, reviewed games and practice puzzles live in the browser's extension storage (`storage.local`) on the player's computer.
@@ -50,8 +52,10 @@ A review succeeds when the player leaves knowing which move decided the game and
 - Up to four Stockfish engines run at once, depending on the cores and memory the device reports. A quick pass grades every move, then close calls are checked deeper in the background.
 - Whole-game search depth runs from 12 to 20. The default is 16.
 - Practice puzzles return after 1, 3, 7, 21 and 60 days, up to 20 a day by default.
-- Network requests are limited to Chess.com's public API (games, profile photos, a player's game lists), the player's own AI Coach endpoint when they set one up and ask for an explanation, and links the player chooses to open. [PRIVACY.md](PRIVACY.md) lists every one.
+- Network requests are limited to Chess.com's and Lichess's public APIs (games, a player's game lists, Chess.com profile photos), the player's own AI Coach endpoint when they set one up and ask for an explanation, and links the player chooses to open. [PRIVACY.md](PRIVACY.md) lists every one.
 - No remote code. Stockfish and every script ship inside the extension, so each release package is about 80 MB.
+- A new site is asked for at run time (`optional_host_permissions`), never added to the required permissions: that would switch the extension off for everyone who has it until they accept.
+- Sharing is local. The image is drawn on the device, and a link carries the game after `#`, which browsers don't send to a server.
 - AI Coach is optional and off by default. ChessBot's grades and explanations do not depend on it.
 - The UI is dark only. There is no light theme and no `prefers-color-scheme` handling. **Unconfirmed:** whether a light theme is ever wanted.
 - **Terminology.** Use the grade names exactly as above, with capitals. The product's own terms are "turning point", **Retry move**, **Show reply**, **Show better move**, **Deep check**, **Practice**, **Weaknesses** and **ChessBot Review**.

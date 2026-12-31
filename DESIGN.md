@@ -434,6 +434,12 @@ Every board choice (`.theme-chip`, `.piece-chip`, and `.piece-chip.pref-chip` fo
 - **Modal:** 520 px wide (92vw at most), `--surface`, 8 px radius, `--shadow-float`.
 - **Drawer:** 390 px wide from the right, `--surface`, a left border and `--shadow-float`. **Board** is the first group (heading in Title type): Theme, Pieces, Arrow width, Arrow colours and Coordinates. Board choices save at once, each to its own key, and a caption line in `--text-muted` says "Saved on this computer." without a fade. While focus is in the Board group (or a fine pointer hovers it) the backdrop lightens to `rgba(17, 16, 14, 0.24)` so the change shows behind it. **AI Coach** follows, with its own **Save Settings**.
 
+### Start panel
+
+`start.css`, `start-panel.js`. It replaces the inspector's tabs before a game, and again from **New game**. One field takes a player's name, a game link or a PGN, and the controls under it follow what is in it: a site switch for a name, **Which side did you play?** for a PGN whose names aren't the reader's, nothing for a link. The field is 44 px tall, in 16 px type so phones don't zoom, and grows to eight lines of Notation type for a PGN. One primary action: **Your recent games** once a username is saved, the form's own button before that. **See an example review** opens a finished review that ships with ChessBot. In stacked layouts the panel comes before the empty board until a game is open.
+
+While a game is being looked up the form is replaced by a Title line saying what is happening, a Caption line with the detail, and **Cancel**. The words change; nothing spins.
+
 ### Fields
 
 Inputs, selects and text areas take an accent border on focus and the 2 px `--accent-bright` ring on `:focus-visible`. Checkboxes use `accent-color: var(--accent)` so the browser's blue never appears as a second accent.
