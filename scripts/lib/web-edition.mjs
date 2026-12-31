@@ -7,7 +7,7 @@ export const EXTENSION_ENGINE = { base: "stockfish-19-single", name: "Stockfish 
 
 /** The store screenshot used for link previews. This one makes no engine claim and shows nothing the web version lacks. */
 export const SOCIAL_IMAGE = {
-  source: "chrome-web-store/04-player-lookup-history-1280x800.png", path: "icons/social-preview.png", width: 1280, height: 800,
+  source: "docs/images/social-preview.png", path: "icons/social-preview.png", width: 1280, height: 640,
 };
 
 const TITLE = "ChessBot: free chess game review";
@@ -60,7 +60,7 @@ export function webPage(html, { path = "", title = TITLE, description = DESCRIPT
     meta("property", "og:image", image),
     meta("property", "og:image:width", String(SOCIAL_IMAGE.width)),
     meta("property", "og:image:height", String(SOCIAL_IMAGE.height)),
-    meta("property", "og:image:alt", "A ChessBot review: the board with a blunder marked, the move list and a player's recent games"),
+    meta("property", "og:image:alt", "Why was that a mistake? A chess board where a knight move loses the queen, and ChessBot's reason"),
     meta("name", "twitter:card", "summary_large_image"),
     meta("name", "twitter:title", title),
     meta("name", "twitter:description", description),

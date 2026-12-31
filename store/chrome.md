@@ -94,17 +94,17 @@ There is no "What's new" field. New things go in the description, as above.
 
 ## Images
 
-The files are in [`chrome-web-store/`](../chrome-web-store/). Chrome takes up to five screenshots of 1280 by 800, a 440 by 280 tile and a 1400 by 560 tile. They still show 3.14.0, so take new ones for 4.0.
+The files are in [`chrome-web-store/`](../chrome-web-store/). Chrome takes up to five screenshots of 1280 by 800, a 440 by 280 tile and a 1400 by 560 tile. They show 4.0 with invented players.
 
-| Slot | File | What it should show in 4.0 |
+| Slot | File | What it shows |
 | :- | :- | :- |
-| 1 | `01-hero-game-review-1280x800.png` | The turning point: a Blunder with its reason, the reply arrow and Retry |
-| 2 | `02-board-arrows-analysis-1280x800.png` | "What if they take?" answered on the board |
-| 3 | `03-puzzle-practice-gamified-1280x800.png` | A puzzle from the player's own mistake, with a wrong try refuted |
-| 4 | `04-player-lookup-history-1280x800.png` | The result of reviewing the last 10 or 20 games: what keeps happening |
-| 5 | `05-custom-board-ai-coach-1280x800.png` | The start screen with a Lichess player's recent games |
-| Small tile | `promo-small-440x280.png` | The words "Why was that a mistake?" instead of "Free Stockfish 19 Game Review" |
-| Large tile | `promo-marquee-1400x560.png` | No version number and no browser name, so that it stays true and works for Edge |
+| 1 | `01-why-it-was-a-mistake-1280x800.png` | The turning point: a Blunder with its reason, the reply arrow and Retry |
+| 2 | `02-what-if-they-take-1280x800.png` | "What if they take?" answered on the board |
+| 3 | `03-practice-your-mistakes-1280x800.png` | A puzzle from the player's own mistake, with a wrong try refuted |
+| 4 | `04-what-keeps-going-wrong-1280x800.png` | The result of reviewing the last 10 or 20 games: what keeps happening |
+| 5 | `05-your-games-1280x800.png` | A player's recent games, with accuracy and the worst move of each |
+| Small tile | `promo-small-440x280.png` | "Why was that a mistake?" and a queen about to be lost |
+| Large tile | `promo-marquee-1400x560.png` | The same, with the reason. It has no version number and no browser name, so it stays true and works for Edge |
 | Icon | `icon-128x128.png` | Unchanged |
 
 ## Privacy tab

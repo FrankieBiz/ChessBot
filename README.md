@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/review-reply-arrows.png" width="900" alt="ChessBot reviewing 10. Ng5, graded Blunder. The card says: Black wins your queen and your bishop for a rook and a pawn, Bxd1 takes the queen on d1. An orange arrow on the board draws that reply, with buttons to retry the move, hide the reply or show the better move.">
+  <img src="docs/images/review-reply-arrows.png" width="900" alt="ChessBot opens on the turning point, 10. Ng5, a Blunder. The card says: Black wins your queen and your knight for a rook and a pawn, Bxd1 takes the queen on d1. You were slightly ahead, now you are losing. An arrow on the board shows the capture, with buttons to retry the move, hide the reply or show the better move.">
 </p>
 
 ## What makes it different
@@ -33,7 +33,7 @@
 A game you have reviewed opens again at once. **Share** makes a picture of the turning point, or a link that opens the game in the web version.
 
 <p align="center">
-  <img src="docs/images/practice-puzzle.png" width="720" alt="The Practice page with puzzle 1 of 3 due today. It says which move was played and its grade, and asks for a stronger move on the board, with Hint and Show Answer buttons.">
+  <img src="docs/images/practice-puzzle.png" width="720" alt="A practice puzzle from the player's own game. The try Nh2 is refuted on the board: Bxd1 takes the queen, Black wins your queen for a bishop. Buttons offer Try again, Hint and Show Answer.">
 </p>
 
 ## How to use it

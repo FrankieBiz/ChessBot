@@ -96,7 +96,7 @@ ChessBot is an independent project. It is not affiliated with or endorsed by Che
 
 ## Images
 
-Use the same five screenshots as [Chrome](chrome.md#images). Mozilla advises against text inside the images. Put these under them instead:
+Mozilla advises against text inside the images, so use the five in [`chrome-web-store/without-text/`](../chrome-web-store/without-text/), which are [Chrome's](chrome.md#images) without their headings. Put these under them instead:
 
 1. Your turning point: which move decided the game, and why.
 2. The better move seems to lose a piece? See what happens if they take.

@@ -4449,7 +4449,7 @@ function showWrongTry({ text, detail, reply }) {
   state.drillRefuted = true;
   dom.drillPromptText.className = "drill-prompt error";
   dom.drillPromptText.textContent = text;
-  dom.moveAnnouncer.textContent = text;
+  dom.moveAnnouncer.textContent = `${text} Press Enter on the board, or Try again, to put the position back.`;
   setDrillDetail(detail);
   dom.drillTryAgainBtn.classList.remove("hidden");
   if (!reply) return;

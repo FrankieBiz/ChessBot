@@ -35,7 +35,7 @@ gh repo edit FrankieBiz/ChessBot \
 | Setting | Value | Why |
 | :- | :- | :- |
 | Pages, source | GitHub Actions | The web version can't go live without it |
-| Social preview | A 1280 by 640 image under 1 MB: a board, one blunder and its reason | Links to the repository otherwise show GitHub's own picture |
+| Social preview | [`docs/images/social-preview.png`](../images/social-preview.png), 1280 by 640 | Links to the repository otherwise show GitHub's own picture |
 | Discussions | On, with a category for "This explanation is wrong" | A place for players who don't want to file an issue |
 | Private vulnerability reporting | On | SECURITY.md and the issue form send people there |
 | Rules for tags `v*` | Only you can create them | A tag publishes a release |

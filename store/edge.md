@@ -99,9 +99,9 @@ lichess
 | Slot | File |
 | :- | :- |
 | Logo (at least 128 by 128, 300 by 300 advised) | `chrome-web-store/icon-128x128.png` |
-| Screenshots (up to six, 1280 by 800) | The five in `chrome-web-store/`, retaken for 4.0 |
+| Screenshots (up to six, 1280 by 800) | The five in `chrome-web-store/` |
 | Small tile (440 by 280) | `chrome-web-store/promo-small-440x280.png` |
-| Large tile (1400 by 560) | `chrome-web-store/promo-marquee-1400x560.png`, **only after it is redrawn**. The 3.14.0 tile names another browser |
+| Large tile (1400 by 560) | `chrome-web-store/promo-marquee-1400x560.png` |
 
 ## Privacy
 

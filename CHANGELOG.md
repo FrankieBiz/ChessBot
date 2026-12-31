@@ -4,6 +4,8 @@ All notable changes to ChessBot are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-31
+
 ChessBot 4.0 works with Lichess as well as Chess.com, runs in the browser without being installed, and teaches more from each mistake. You can try it at https://frankiebiz.github.io/ChessBot/.
 
 ### Added
@@ -14,7 +16,7 @@ ChessBot 4.0 works with Lichess as well as Chess.com, runs in the browser withou
 - **Review many games in one go.** Pick your last 10 or 20 games and let ChessBot work through them. You can pause and carry on later. At the end, **What keeps happening** shows the mistakes that repeat. These reviews use a faster, shallower search, and opening a game gives it the full one.
 - **Share a review.** Copy or save an image of the turning point, or copy a link that opens the game for someone else, even if they don't have ChessBot. The image is drawn on your computer. The game travels inside the link and isn't uploaded, so anyone with the link can read it. You can hide the players' names in both.
 - **A web version.** The same review and practice pages work in a browser, on a phone too, with nothing to install. It runs Stockfish 19 lite, which has a smaller network, so some grades can differ from the extension's. It says so on the page. AI Coach is in the extension only.
-- **Key moments and a recap.** Every move has a grade within seconds, and the board opens on your turning point. **Next key moment** takes you through the moves that mattered, up to eight, and ends with a recap: the result, both accuracies, those moves and what was saved for practice.
+- **Key moments and a recap.** As soon as every move has a grade, the board opens on your turning point. **Next key moment** takes you through the moves that mattered, up to eight, and ends with a recap: the result, both accuracies, those moves and what was saved for practice.
 - **What a mistake cost, in words.** "You were ahead (+2.8). Now you are behind (−2.9)."
 - **Clocks beside the board.** Both players' clocks show the time they had at each move, for every game that recorded it.
 - **Accuracy over time and results by opening.** Both are new in Practice, under Weaknesses. Games you reviewed before count too.
@@ -39,8 +41,9 @@ ChessBot 4.0 works with Lichess as well as Chess.com, runs in the browser withou
 - A review goes on when one of the Stockfish engines crashes, instead of stopping.
 - A game opened from its site, from a link and as a PGN is one game in Practice, not three. A PGN copied before the game ended no longer stands in for the finished game.
 - Clocks are kept for classical and very short games, and for a PGN without a time control. They used to be dropped.
+- An explanation no longer counts a promoted pawn as a piece won, or a trade that is still going on as a loss.
 - The annotated PGN names the depth the review used, and gives the reason for each mistake.
-- The ChessBot Review button on Chess.com appears in every language of the site.
+- The ChessBot Review button on Chess.com no longer depends on the site being in English.
 
 **Permissions.** ChessBot now also uses `activeTab`, to read the address of the page when you select the toolbar button, and `scripting`, to add the Lichess button if you turn it on. Neither shows a warning, and updating doesn't turn the extension off.
 
@@ -367,7 +370,8 @@ Versions 3.5.0, 3.6.0, and 3.7.0 were never released on their own. This release 
 
 This is the first version in this repository. Earlier releases (3.1 and 3.2) were developed before version control. It includes local Stockfish 19 review, move grades, Lichess-style accuracy, Decision Quality, the built-in coach with optional AI explanations, the Mistakes trainer, clock-aware practical impact, and the cohort difficulty model.
 
-[Unreleased]: https://github.com/FrankieBiz/ChessBot/compare/v3.14.0...HEAD
+[Unreleased]: https://github.com/FrankieBiz/ChessBot/compare/v4.0.0...HEAD
+[4.0.0]: https://github.com/FrankieBiz/ChessBot/compare/v3.14.0...v4.0.0
 [3.14.0]: https://github.com/FrankieBiz/ChessBot/compare/v3.13.0...v3.14.0
 [3.13.0]: https://github.com/FrankieBiz/ChessBot/compare/v3.12.0...v3.13.0
 [3.12.0]: https://github.com/FrankieBiz/ChessBot/compare/v3.11.0...v3.12.0

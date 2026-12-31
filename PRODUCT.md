@@ -85,7 +85,7 @@ These are hard limits. A change that crosses one is out of scope, however it is 
 
 ## Evidence on Hand
 
-- Screenshots in `docs/images/`: `review-reply-arrows.png`, `review-turning-point.png`, `tournament-board-grades.png`, `practice-puzzle.png` and `review-player-games.png`.
+- Screenshots in `docs/images/`: `review-reply-arrows.png`, `practice-puzzle.png`, `review-player-games.png` and `social-preview.png` show 4.0 with invented players. `review-turning-point.png` and `tournament-board-grades.png` are older. The store pictures are in `chrome-web-store/`.
 - Benchmarks and methods: `docs/benchmarks.md`, `docs/methodology.md` and the outputs in `research/`.
 - The privacy policy: [PRIVACY.md](PRIVACY.md).
 - There are no testimonials, user counts, store ratings, reviews or usage data. Do not invent them.
