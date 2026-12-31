@@ -6,7 +6,7 @@ Written for version 4.0. Read [the shared rules](README.md) before changing the 
 
 ## Package
 
-Upload the Chromium package from the release. It is the same file as for the other Chromium store: `chessbot-chrome-v4.0.0.zip`. Nothing the player sees in it names a browser.
+Upload the Chromium package from the release. It is the same file as for the other Chromium store: `chessbot-chrome-v4.0.1.zip`. Nothing the player sees in it names a browser.
 
 Visibility: Public. Markets: all.
 
@@ -183,5 +183,5 @@ The app is in English. Only its name and short description are translated, and e
 
 The large file is the Stockfish chess engine (WebAssembly), included in the package. Nothing is minified by us and no code is loaded from the network.
 
-Source: https://github.com/FrankieBiz/ChessBot, tag v4.0.0. To rebuild with Node.js 24 or later and zip: npm ci && npm run build. Then compare dist/chrome with the unpacked package. The files are identical. The zip files differ only in the times stored inside them.
+Source: https://github.com/FrankieBiz/ChessBot, tag v4.0.1. To rebuild with Node.js 24 or later and zip: npm ci && npm run build. Then compare dist/chrome with the unpacked package. The files are identical. The zip files differ only in the times stored inside them.
 ```

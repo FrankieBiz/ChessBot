@@ -4701,7 +4701,6 @@ async function explainCurrentMoveWithAi() {
   try {
     const url = coachEndpoint(settings.endpoint);
     const request = { origins: [`${url.protocol}//${url.hostname}/*`] };
-    if (extension.runtime.getManifest().browser_specific_settings?.gecko) request.data_collection = ["websiteContent"];
     const allowed = await extension.permissions.request(request);
     if (!allowed) throw new CoachError("Permission was declined for this provider.");
     if (!isCurrent()) return;

@@ -6,7 +6,7 @@ Written for version 4.0. Read [the shared rules](README.md) before changing the 
 
 ## Before submitting 4.0
 
-1. Build and tag the release ([docs/releasing.md](../docs/releasing.md)) and upload `chessbot-chrome-v4.0.0.zip` under **Package**.
+1. Build and tag the release ([docs/releasing.md](../docs/releasing.md)) and upload `chessbot-chrome-v4.0.1.zip` under **Package**.
 2. **Store listing:** replace the description, change the category to Education, and replace the screenshots and tiles with ones from 4.0. The live description still promises "Chess.com-Compatible" and "CAPS2-calibrated" accuracy. The text below doesn't.
 3. **Privacy:** add the texts for `activeTab` and `scripting`, which are new in 4.0, and replace the others. Point the policy link at PRIVACY.md. In December 2026 the listing linked to an older text from November.
 4. Add the translated descriptions from [translations/](translations/).
@@ -183,17 +183,17 @@ Then select the three statements, which are all true of ChessBot: it doesn't sel
 ## Note for the reviewer
 
 ```text
-No account or key is needed. Open the extension from the toolbar and select the example review, or paste any PGN. Or type a public player name to list recent games. Finished Chess.com games show a ChessBot Review button; live games never do. The large file is the Stockfish chess engine (WebAssembly), included in the package. Source and exact build steps: https://github.com/FrankieBiz/ChessBot (tag v4.0.0), then: npm ci && npm run build
+No account or key is needed. Open the extension from the toolbar and select the example review, or paste any PGN. Or type a public player name to list recent games. Finished Chess.com games show a ChessBot Review button; live games never do. The large file is the Stockfish chess engine (WebAssembly), included in the package. Source and exact build steps: https://github.com/FrankieBiz/ChessBot (tag v4.0.1), then: npm ci && npm run build
 ```
 
 To rebuild the package exactly, with Node.js 24 or later and `zip`:
 
 ```bash
-git clone --branch v4.0.0 --depth 1 https://github.com/FrankieBiz/ChessBot.git
+git clone --branch v4.0.1 --depth 1 https://github.com/FrankieBiz/ChessBot.git
 cd ChessBot
 npm ci
 npm run build
-unzip -q ../chessbot-chrome-v4.0.0.zip -d ../submitted
+unzip -q ../chessbot-chrome-v4.0.1.zip -d ../submitted
 diff -r ../submitted dist/chrome && echo identical
 ```
 

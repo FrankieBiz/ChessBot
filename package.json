@@ -1,6 +1,6 @@
 {
   "name": "chessbot-local-game-review",
-  "version": "4.0.0",
+  "version": "4.0.1",
   "description": "Free chess review for Chess.com, Lichess and PGN games: checked reasons for the mistakes, with Stockfish 19 running on your own computer",
   "license": "GPL-3.0-or-later",
   "homepage": "https://frankiebiz.github.io/ChessBot/",

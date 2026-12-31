@@ -152,9 +152,9 @@ The page policy is script-src 'self' 'wasm-unsafe-eval'. wasm-unsafe-eval is nee
 
 ## Data collection
 
-`browsers/firefox/manifest.json` declares `"required": ["none"]` and `"optional": ["websiteContent"]` (for AI Coach).
+`browsers/firefox/manifest.json` declares `"required": ["websiteContent"]` since 4.0.1. Mozilla counts [anything sent outside the add-on](https://extensionworkshop.com/documentation/develop/firefox-builtin-data-consent/) as data transmission. ChessBot sends player names to Chess.com and Lichess, and not only after a click: it loads profile photos when a review opens, and keeps asking for a game that isn't published yet. That rules out Mozilla's implicit consent, so the type is declared.
 
-**Decide this before submitting.** Mozilla counts [anything sent outside the add-on](https://extensionworkshop.com/documentation/develop/firefox-builtin-data-consent/) as data transmission, and ChessBot sends player names to Chess.com and Lichess when someone asks for a game. Mozilla's page doesn't say how to declare a public player name sent to the site it belongs to. Ask the reviewers in the notes below, or declare the closest type. Declaring a required type shows it to people when they install or update.
+AI Coach sends the same type, so it doesn't ask for it again. Firefox refuses a request for a type that is declared as required. It still asks for access to the provider's address.
 
 ## Notes for reviewers
 
@@ -163,7 +163,7 @@ ChessBot reviews finished chess games on the user's own computer. No account or 
 
 To test: select the toolbar button and open the example review, or paste any PGN. Or type a public Chess.com or Lichess player name to list their games. Finished Chess.com games show a ChessBot Review button; live games never do. The same button on Lichess is off until the user turns it on and grants access to lichess.org.
 
-Requests: api.chess.com and lichess.org for public games, and Chess.com's image servers for profile photos. The optional AI Coach contacts only the address the user enters, after they grant access. Player names are sent only to the site they belong to. We declare no required data collection for that reason. Please tell us if you see it differently.
+Requests: api.chess.com and lichess.org for public games, and Chess.com's image servers for profile photos. The optional AI Coach contacts only the address the user enters, after they grant access. Player names are sent only to the site they belong to, to find games and load profile photos. That is why websiteContent is declared as required.
 
 Third-party code is unmodified and comes from npm at the versions in package-lock.json:
 - Stockfish.js 19.0.2 (GPL-3.0), engine script and WebAssembly: https://github.com/nmrugg/stockfish.js/tree/v19.0.2
@@ -183,11 +183,11 @@ Say **yes** when asked whether source code is needed, because the engine script 
 To check the rebuild yourself:
 
 ```bash
-git clone --branch v4.0.0 --depth 1 https://github.com/FrankieBiz/ChessBot.git
+git clone --branch v4.0.1 --depth 1 https://github.com/FrankieBiz/ChessBot.git
 cd ChessBot
 npm ci
 npm run build
-unzip -q ../chessbot-firefox-v4.0.0.zip -d ../submitted
+unzip -q ../chessbot-firefox-v4.0.1.zip -d ../submitted
 diff -r ../submitted dist/firefox && echo identical
 ```
 
@@ -196,5 +196,5 @@ diff -r ../submitted dist/firefox && echo identical
 Mozilla allows 3,000 characters. This prints the changelog section at the right length:
 
 ```bash
-node scripts/release-notes.mjs 4.0.0 --store
+node scripts/release-notes.mjs 4.0.1 --store
 ```

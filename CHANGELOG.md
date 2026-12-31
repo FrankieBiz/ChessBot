@@ -4,6 +4,14 @@ All notable changes to ChessBot are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+## [4.0.1] - 2026-12-31
+
+The same as [4.0.0](https://github.com/FrankieBiz/ChessBot/releases/tag/v4.0.0), with one correction for Firefox.
+
+### Changed
+
+- **Firefox now says what ChessBot sends.** To find your games and show profile photos, ChessBot sends players' names to Chess.com and Lichess. The Firefox package used to declare that it needs no data. It now declares "website content", so Firefox tells you when you install, and may ask you to accept it before it updates. What ChessBot sends hasn't changed; [PRIVACY.md](PRIVACY.md) lists all of it.
+
 ## [4.0.0] - 2026-12-31
 
 ChessBot 4.0 works with Lichess as well as Chess.com, runs in the browser without being installed, and teaches more from each mistake. You can try it at https://frankiebiz.github.io/ChessBot/.
@@ -370,7 +378,8 @@ Versions 3.5.0, 3.6.0, and 3.7.0 were never released on their own. This release 
 
 This is the first version in this repository. Earlier releases (3.1 and 3.2) were developed before version control. It includes local Stockfish 19 review, move grades, Lichess-style accuracy, Decision Quality, the built-in coach with optional AI explanations, the Mistakes trainer, clock-aware practical impact, and the cohort difficulty model.
 
-[Unreleased]: https://github.com/FrankieBiz/ChessBot/compare/v4.0.0...HEAD
+[Unreleased]: https://github.com/FrankieBiz/ChessBot/compare/v4.0.1...HEAD
+[4.0.1]: https://github.com/FrankieBiz/ChessBot/compare/v4.0.0...v4.0.1
 [4.0.0]: https://github.com/FrankieBiz/ChessBot/compare/v3.14.0...v4.0.0
 [3.14.0]: https://github.com/FrankieBiz/ChessBot/compare/v3.13.0...v3.14.0
 [3.13.0]: https://github.com/FrankieBiz/ChessBot/compare/v3.12.0...v3.13.0
