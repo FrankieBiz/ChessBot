@@ -3,6 +3,7 @@
 // in the position. Nothing here guesses at plans; every sentence states a verifiable fact.
 import { Chess } from "./vendor/chess.js/chess.js";
 import { GRADE_LOSS_LIMITS } from "./engine.js";
+import { finishExchange, lineMaterial } from "./line-material.js";
 import { parseUciMove } from "./variation.js";
 
 const VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
@@ -29,10 +30,12 @@ function load(fen) {
   }
 }
 
-function material(game, color) {
-  let total = 0;
-  for (const piece of game.board().flat()) if (piece) total += (piece.color === color ? 1 : -1) * VALUE[piece.type];
-  return total;
+/** The same position with `color` to move. */
+function withTurn(fen, color) {
+  const parts = fen.split(" ");
+  parts[1] = color;
+  parts[3] = "-";
+  return parts.join(" ");
 }
 
 /** Play UCI moves from `fen`, stopping at the first illegal one. */
@@ -112,9 +115,21 @@ export function ownedPhrase(phrase, color, you = true) {
   });
 }
 
-/** The pieces of `color` captured in `moves`. */
-function lostBy(moves, color) {
-  return moves.filter((move) => move.color !== color && move.captured).map((move) => move.captured);
+/**
+ * The first `end` moves of a replayed line. When they stop in the middle of an exchange, the recaptures still to come are
+ * added: at the end of the line, or where the piece that took is taken later or can still be taken when the line ends.
+ */
+function countedMoves({ game, moves }, end) {
+  const counted = moves.slice(0, end);
+  const last = counted.at(-1);
+  if (!last?.captured) return counted;
+  const later = moves.slice(end);
+  const canStillTake = () => {
+    const end = !later.some((move) => move.from === last.to) && load(withTurn(game.fen(), other(last.color)));
+    return Boolean(end) && finishExchange(end, last).length > 0;
+  };
+  const open = !later.length || later.some((move) => move.captured && move.to === last.to) || canStillTake();
+  return open ? [...counted, ...finishExchange(load(last.after), last)] : counted;
 }
 
 /** Count attackers and defenders of `square` just before `move` is played on `game`. */
@@ -126,15 +141,19 @@ function defenseOf(fen, square, attacker) {
 
 /** The material the opponent wins in Stockfish's line after the played move, with its key capture. */
 function materialLoss({ fenBefore, playedPv, color }, plies = WINDOW) {
-  const { moves } = replay(fenBefore, playedPv, 1 + plies + 6);
+  const line = replay(fenBefore, playedPv, 1 + plies + 6);
+  const { moves } = line;
   if (moves.length < 2) return null;
   const end = windowEnd(moves, 1, plies);
-  const window = moves.slice(0, end);
-  const loss = describeLoss(lostBy(window, color), lostBy(window, other(color)));
-  if (!loss) return null;
+  const window = countedMoves(line, end);
+  const { taken, promoted } = lineMaterial(window);
+  const takenBy = (side) => taken.filter((type, index) => type && window[index].color === side);
+  const loss = describeLoss(takenBy(other(color)), takenBy(color));
+  // A new queen of the player's own can be worth more than what was lost for it.
+  if (!loss || loss.points - promoted[color] < 1) return null;
   // The capture that decides the material: one of the lost pieces, preferring a capture that isn't a recapture.
-  const deciding = window.map((move, index) => ({ move, index })).slice(1)
-    .filter(({ move }) => move.color !== color && loss.left.includes(move.captured));
+  const deciding = window.slice(0, end).map((move, index) => ({ move, index })).slice(1)
+    .filter(({ move, index }) => move.color !== color && taken[index] === move.captured && loss.left.includes(move.captured));
   const key = (deciding.find(({ move, index }) => window[index - 1]?.to !== move.to || !window[index - 1]?.captured) ??
     deciding[0])?.move;
   if (!key) return null;
@@ -195,14 +214,16 @@ function runningPawn({ fenBefore, playedPv, color }) {
  * material rather than winning it, so that one recapture is left out of the count.
  */
 export function missedGain({ fenBefore, previousUci, previousCaptured, bestPv, color }) {
-  const { moves } = replay(fenBefore, bestPv, WINDOW + 6);
-  if (!moves.length) return null;
-  const window = moves.slice(0, windowEnd(moves, 1));
+  const line = replay(fenBefore, bestPv, WINDOW + 6);
+  if (!line.moves.length) return null;
+  const window = countedMoves(line, windowEnd(line.moves, 1));
   const target = previousCaptured && previousUci ? previousUci.slice(2, 4) : null;
   const recapture = target ? window.findIndex((move) => move.color === color && move.captured && move.to === target) : -1;
-  const counted = window.filter((_, index) => index !== recapture);
-  const gain = describeLoss(lostBy(counted, other(color)), lostBy(counted, color));
-  return gain ? { kind: "gain", gain } : null;
+  const { taken, promoted } = lineMaterial(window);
+  const takenBy = (side) => taken.filter((type, index) => type && index !== recapture && window[index].color === side);
+  const gain = describeLoss(takenBy(color), takenBy(other(color)));
+  // The other side's new queen outweighs what the line won.
+  return gain && gain.points - promoted[other(color)] >= 1 ? { kind: "gain", gain } : null;
 }
 
 /** The best move takes back a piece the opponent just captured, and the played move doesn't. */
@@ -247,10 +268,7 @@ function playedFacts({ fenBefore, fenAfter, playedUci, color, phase }) {
   if (["n", "b", "r", "q"].includes(moved.type)) {
     const towardHome = color === "w" ? rankOf(input.to) < rankOf(input.from) : rankOf(input.to) > rankOf(input.from);
     const reach = (fen, square) => {
-      const parts = fen.split(" ");
-      parts[1] = color;
-      parts[3] = "-";
-      const game = load(parts.join(" "));
+      const game = load(withTurn(fen, color));
       return game ? game.moves({ square, verbose: true }).length : null;
     };
     const was = reach(fenBefore, input.from);
@@ -287,7 +305,8 @@ export function moveFact({ fenBefore, uci, color, phase }) {
   if (phase === "opening" && VALUE[moved.type] === 3 && HOME_SQUARES[color].includes(input.from)) {
     return { san: move.san, does: `develops your ${NAME[moved.type]}` };
   }
-  if (moved.type === "r") {
+  // Moving along a file the rook already stands on opens nothing.
+  if (moved.type === "r" && fileOf(input.from) !== fileOf(input.to)) {
     const file = fileOf(input.to);
     const pawns = game.board().flat().filter((piece) => piece?.type === "p" && fileOf(piece.square) === file);
     if (!pawns.length) return { san: move.san, does: `puts your rook on the open ${file}-file` };

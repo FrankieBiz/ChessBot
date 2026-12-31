@@ -4,6 +4,7 @@ import { Chess } from "./vendor/chess.js/chess.js";
 import { evalToWinForColor, formatEval } from "./engine.js";
 import { describeLoss, explainError, missedGain, moveFact, ownedPhrase } from "./coach-reasons.js";
 import { captureAnswer, captureQuestion, exchangeGain } from "./capture-question.js";
+import { lineMaterial } from "./line-material.js";
 import { threatFen } from "./lines.js";
 import { PIECE_NAME, TACTIC_LABEL, describeTactic } from "./motifs.js";
 import { parseUciMove } from "./variation.js";
@@ -156,7 +157,8 @@ function describeSacrifice({ fenBefore, move, playedPv, root, evaluation, color,
   const moves = movesOf(fenBefore, playedPv);
   // The grade counts the material down over the move and the four plies after it.
   const window = moves.slice(0, 5);
-  const taken = (side) => window.filter((played) => played.color !== side && played.captured).map(({ captured }) => captured);
+  const material = lineMaterial(window).taken;
+  const taken = (side) => material.filter((type, index) => type && window[index].color !== side);
   const loss = describeLoss(taken(color), taken(other(color)));
   if (!loss) return "";
   const gives = `${move.san} gives up ${ownedPhrase(loss.phrase, color, you)}.`;

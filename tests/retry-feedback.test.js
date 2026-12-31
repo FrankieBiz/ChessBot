@@ -82,7 +82,7 @@ test("a missed-mate drill says how the king escapes", () => {
   assert.equal(say("2b3k1/5p1p/8/8/8/8/8/R3Q1K1 w - - 0 1", "e1g3", ["e1g3", "c8g4"], cp(900)),
     "Qg3+ doesn't mate: Bg4 blocks the check, and Stockfish finds no forced mate after it.");
   assert.equal(say("6k1/5p1p/8/8/8/8/8/R3Q1K1 w - - 0 1", "e1g3", ["e1g3", "g8f8"], mate(3)),
-    "Qg3+ is too slow: after Kf8 it takes 3 moves to mate, and there is a mate in 1 here.");
+    "Qg3+ is too slow: it mates in 3, and there is a mate in 1 here.");
 });
 
 test("a try that ends in a draw has no reply to show", () => {
@@ -214,4 +214,33 @@ test("reduced motion runs every step at once, unless one moves the page on", () 
   assert.equal(pending.size, 0);
   timer.start([{ wait: 600, run: () => { seen.push(3); timer.cancel(); } }, { wait: 600, run: () => seen.push(4) }], { instant: true });
   assert.deepEqual(seen, [1, 2, 3]);
+});
+
+test("a solution that gives the same piece up in an even trade doesn't claim to keep it", () => {
+  // Nxf3+ gxf3 trades the knight that h5 would have lost for nothing.
+  assert.equal(solveReason({
+    fenBefore: "4k3/7p/8/8/3n4/4BB2/6P1/6K1 b - - 0 1", uci: "d4f3", pv: ["d4f3", "g2f3", "e8d7"], evaluation: cp(-20), color: "b",
+    phase: "endgame", game: { san: "h5", line: ["h7h5", "e3d4", "e8d7"], evaluation: cp(520) },
+  }), "It avoids the loss of material that h5 allowed.");
+});
+
+test("a try that walks into mate says so, and counts the moves from the reply", () => {
+  const walked = describeWrongTry({
+    fenBefore: "7k/1p1P2p1/p2bQ3/8/8/6qP/PP6/7K w - - 0 37", uci: "e6e4", color: "w", phase: "endgame", target: 3,
+    best: { uci: "e6e8", san: "Qe8+" }, comparison: compare(["e6e8"], mate(3), ["e6e4", "g3h2"], mate(-1)),
+  });
+  assert.equal(walked.text, "Qe4 doesn't mate: Qh2# is checkmate.");
+  const later = describeWrongTry({
+    fenBefore: "6k1/5ppp/8/8/8/8/r4PPP/4R1K1 w - - 0 1", uci: "e1e7", color: "w", phase: "endgame", target: 1,
+    best: { uci: "e1e8", san: "Re8#" }, comparison: compare(["e1e8"], mate(1), ["e1e7", "a2a1", "e7e1", "a1e1"], mate(-2)),
+  });
+  assert.equal(later.text, "Re7 doesn't mate: Black forces checkmate in 2, starting with Ra1+.");
+});
+
+test("a try that reaches the 50-move limit doesn't blame the material", () => {
+  const result = describeWrongTry({
+    fenBefore: "8/8/8/4k3/8/3QP3/8/4K3 w - - 99 150", uci: "d3d7", color: "w", phase: "endgame", best: { uci: "e3e4", san: "e4" },
+    comparison: compare(["e3e4"], cp(1570), ["d3d7"], cp(0)),
+  });
+  assert.equal(result.text, "Qd7 lets Black claim a draw: 50 moves without a capture or a pawn move.");
 });

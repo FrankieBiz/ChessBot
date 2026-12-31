@@ -20,7 +20,10 @@ test('without a known player, or for the opponent, it names the side', () => {
 test('a swing inside one standing never claims more than happened', () => {
   assert.equal(say(cp(900), cp(500)), 'You are still winning, but by less (+9.0 to +5.0).');
   assert.equal(say(cp(-500), cp(-900)), 'You were already losing, and it got worse (−5.0 to −9.0).');
-  assert.equal(say(cp(90), cp(-60)), 'The game stays level, but you gave up some ground (+0.9 to −0.6).');
+  assert.equal(say(cp(40), cp(-40)), 'The game stays level, but you gave up some ground (+0.4 to −0.4).');
+  assert.equal(say(cp(150), cp(80)), 'You are still slightly ahead, but by less (+1.5 to +0.8).');
+  // An edge of a pawn is not a level game.
+  assert.equal(say(cp(90), cp(-950)), 'You were slightly ahead (+0.9). Now you are losing (−9.5).');
 });
 
 test('mates count as winning or losing for the right side', () => {

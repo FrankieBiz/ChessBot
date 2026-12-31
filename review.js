@@ -1137,6 +1137,11 @@ function promoteFromKeyboard(from, to) {
 // Retries and variations from the keyboard, as on Practice. The board is rebuilt for a new game or piece set, so the
 // markers go through whichever one is there.
 const boardFromKeyboard = keyboardFocus(dom.boardEl);
+// Before the board's own keys: picking a piece after a wrong try puts the puzzle back first, as a press does. The arrow
+// keys still read the position with the reply on it.
+dom.boardEl.addEventListener("keydown", (event) => {
+  if (state.drillRefuted && (event.key === "Enter" || event.key === " ")) tryAgain({ animate: false });
+});
 const boardKeys = attachBoardKeyboard({
   element: dom.boardEl,
   board: { addMarker: (...args) => board?.addMarker(...args), removeMarkers: (...args) => board?.removeMarkers(...args) },
@@ -2969,11 +2974,10 @@ function followInvitation() {
   const step = invitationStep({ next: invitation, shown: lead.shown, at: state.currentPly, readerActed, fixed: lead.fixed });
   if (!invitation.ply) {
     // Nothing is worth opening, or a deeper check has just cleared the one move that was.
-    const opened = Boolean(lead.open);
+    // The board stays: the reader may be on that move, and its card becomes an ordinary one.
     Object.assign(lead, { shown: null, offer: null, open: null, changed: false });
-    if (opened && !readerActed) goToPly(0, false);
-    else refreshSelectedMove();
     renderKeyMoments();
+    refreshSelectedMove();
     return;
   }
   // The answer went back to a move already opened or offered: there is nothing left to offer.

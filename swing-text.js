@@ -9,8 +9,10 @@ function standing(evaluation, color) {
   if (evaluation.type === "mate") return (evaluation.value > 0) === (color === "w") ? "winning" : "losing";
   const chances = evalToWinForColor(evaluation, color);
   if (chances >= 80) return "winning";
-  if (chances >= 60) return "ahead";
-  if (chances > 40) return "level";
+  if (chances >= 65) return "ahead";
+  if (chances > 55) return "slightly ahead";
+  if (chances >= 45) return "level";
+  if (chances > 35) return "slightly behind";
   return chances > 20 ? "behind" : "losing";
 }
 
@@ -27,7 +29,7 @@ export function swingSentence({ before, after, color, you = false }) {
   const numbers = `${signed(before)} to ${signed(after)}`;
   if (from === to) {
     if (from === "level") return `The game stays level, but ${who} gave up some ground (${numbers}).`;
-    if (from === "winning" || from === "ahead") return `${Who} ${is} still ${from}, but by less (${numbers}).`;
+    if (from === "winning" || from.endsWith("ahead")) return `${Who} ${is} still ${from}, but by less (${numbers}).`;
     return `${Who} ${was} already ${from}, and it got worse (${numbers}).`;
   }
   const start = from === "level" ? "The game was level" : `${Who} ${was} ${from}`;

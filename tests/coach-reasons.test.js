@@ -126,7 +126,7 @@ test("a capture later in the line is not blamed on the move unless it is a blund
   const input = {
     fenBefore: "6k1/8/8/4p3/8/8/3B4/K7 b - - 0 1", fenAfter: "6k1/8/8/4p3/8/8/3B4/K7 w - - 0 1",
   };
-  const line = ["g8f7", "d2c3", "f7e6", "a1b2", "e6d5", "b2c2", "d5e4", "c3e5"];
+  const line = ["g8f7", "d2c3", "f7e6", "a1b2", "e6d5", "b2c2", "d5c4", "c3e5"];
   const quiet = explainError({ ...input, fenAfter: "8/5k2/8/4p3/8/8/3B4/K7 w - - 1 2", playedUci: "g8f7", playedPv: line,
     bestPv: ["g8g7"], color: "b", phase: "endgame", winLoss: 8 });
   assert.equal(quiet.consequence, null);
@@ -134,7 +134,7 @@ test("a capture later in the line is not blamed on the move unless it is a blund
     bestPv: ["g8g7"], color: "b", phase: "endgame", winLoss: 31 });
   assert.equal(blunder.consequence.later, true);
   assert.match(describeError(blunder, { san: "Kf7", bestSan: "Kg7", color: "b" }).text,
-    /^Further along Stockfish's line, White wins a pawn: after Bc3 Ke6 Kb2 Kd5 Kc2 Ke4, Bxe5 takes the pawn on e5/);
+    /^Further along Stockfish's line, White wins a pawn: after Bc3 Ke6 Kb2 Kd5 Kc2 Kc4, Bxe5 takes the pawn on e5/);
 });
 
 test("a capture by the better move is described as a capture", () => {

@@ -80,6 +80,18 @@ function play(game, uci) {
   }
 }
 
+/** The moves of a line, up to the first illegal one. */
+function replayed(fen, line) {
+  const game = load(fen);
+  const moves = [];
+  for (const uci of line) {
+    const move = play(game, uci);
+    if (!move) break;
+    moves.push(move);
+  }
+  return moves;
+}
+
 // A reason follows a colon, so words that aren't names lose their capital.
 const lowerFirst = (text) => text.replace(/^(Your|After|Further)\b/, (word) => word.toLowerCase());
 const wonWords = (phrase) => phrase.replace(/\byour queen/, "the queen").replace(/\byour /g, "a ");
@@ -148,8 +160,10 @@ export function describeWrongTry({
   const opponent = SIDE[other(color)];
   const evals = root?.eval && played.eval ? `Evaluation ${formatEval(played.eval)} instead of ${formatEval(root.eval)}` : "";
   if (game.isGameOver()) {
-    const why = game.isStalemate() ? "is stalemate" : "leaves too little material to win";
-    return { text: `${tried.san} ${why}, so the game is a draw.`, detail: evals, reply: null };
+    const why = game.isStalemate() ? "is stalemate, so the game is a draw"
+      : game.isInsufficientMaterial() ? "leaves too little material to win, so the game is a draw"
+        : `lets ${opponent} claim a draw: 50 moves without a capture or a pawn move`;
+    return { text: `${tried.san} ${why}.`, detail: evals, reply: null };
   }
 
   const fenAfter = game.fen();
@@ -164,11 +178,12 @@ export function describeWrongTry({
   if (target) {
     const goal = `there is a mate in ${target} here`;
     let text;
-    if (mate > 0) text = `${tried.san} is too slow: ${reply ? `after ${reply.san} ` : ""}it takes ${mate} moves to mate, and ${goal}.`;
+    if (mate > 0) text = `${tried.san} is too slow: it mates in ${mate}, and ${goal}.`;
+    else if (moved?.san.endsWith("#")) text = `${lead("doesn't mate")}${moved.san} is checkmate.`;
     else if (!moved) text = `${tried.san} doesn't force mate, and ${goal}.`;
     else {
-      const end = mate < 0 ? `, and then ${opponent} forces checkmate in ${-mate}` : ", and Stockfish finds no forced mate after it";
-      text = `${lead("doesn't mate")}${escapeClause(after, moved)}${end}.`;
+      text = `${lead("doesn't mate")}${mate < 0 ? `${opponent} forces checkmate in ${-mate}, starting with ${moved.san}`
+        : `${escapeClause(after, moved)}, and Stockfish finds no forced mate after it`}.`;
     }
     return { text, detail, reply };
   }
@@ -229,6 +244,9 @@ export function solveReason({
     };
     const lost = costOf(game.line);
     if (lost?.kind === "material" && costOf(line)?.kind !== "material") {
+      // "Keeps" is for a piece that stays. In an even trade the solution gives it up as well, and gets as much for it.
+      const given = replayed(fenBefore, line).filter((played) => played.color !== color && played.captured).map(({ captured }) => captured);
+      if (lost.loss.left.some((type) => given.includes(type))) return `It avoids the loss of material that ${game.san} allowed.`;
       const kept = ownedPhrase(lost.loss.phrase, color, you).replace(/^(the exchange) .*/, "$1").replace(/ for .*/, "");
       return `It keeps ${kept}, which ${game.san} lost.`;
     }
