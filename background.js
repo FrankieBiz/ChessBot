@@ -19,10 +19,10 @@ const LICHESS_PAGES = new Set(["analysis", "practice", "training", "streamer", "
 
 const text = (value, limit = 200) => (typeof value === "string" ? value.trim().slice(0, limit) : "");
 
-/** Store a request for the review page and open it. The page removes the key once it has read it. */
-async function openReview(request) {
+/** Store a request for the review page and open it. The page removes the key once its search has ended. */
+async function openReview(request, { site = "" } = {}) {
   if (!request) {
-    await api.tabs.create({ url: api.runtime.getURL("review.html") });
+    await api.tabs.create({ url: api.runtime.getURL(`review.html${site ? `?site=${site}` : ""}`) });
     return;
   }
   const id = crypto.randomUUID();
@@ -37,7 +37,9 @@ function gameRequest(message) {
   if (!/^\d+$/.test(gameId)) return null;
   const players = [message.username, ...(Array.isArray(message.candidateUsernames) ? message.candidateUsernames : [])]
     .map((name) => text(name)).filter(Boolean);
-  return { site: "chesscom", gameId, players: [...new Set(players)].slice(0, 6), account: text(message.accountUsername) };
+  return {
+    site: "chesscom", gameId, daily: message.gameType === "daily", players: [...new Set(players)].slice(0, 6), account: text(message.accountUsername),
+  };
 }
 
 api.runtime.onMessage.addListener((message, _sender, sendResponse) => {
@@ -71,20 +73,21 @@ async function gameOnTab(tab) {
     return id && !LICHESS_PAGES.has(id) ? { site: "lichess", gameId: id, account: "" } : null;
   }
   if (url.hostname !== "chess.com" && !url.hostname.endsWith(".chess.com")) return null;
-  const id = /\/game\/(?:(?:live|daily)\/)?(\d+)/.exec(url.pathname)?.[1];
+  const [, gameType, id] = /\/game\/(?:(live|daily)\/)?(\d+)/.exec(url.pathname) ?? [];
   if (!id) return null;
   try {
     // The page's own script knows who is playing. A tab opened before ChessBot was installed has no script.
     const answer = await api.tabs.sendMessage(tab.id, { type: "WHO_IS_PLAYING" });
-    return gameRequest({ ...answer, gameId: id });
+    return gameRequest({ ...answer, gameType, gameId: id });
   } catch {
-    return gameRequest({ gameId: id });
+    return gameRequest({ gameType, gameId: id });
   }
 }
 
 api.action.onClicked.addListener(async (tab) => {
   try {
-    await openReview(await gameOnTab(tab));
+    // On another Lichess page the start panel opens with Lichess chosen.
+    await openReview(await gameOnTab(tab), { site: /^https:\/\/lichess\.org\//.test(tab?.url ?? "") ? "lichess" : "" });
   } catch (error) {
     console.warn("ChessBot: could not open the game on this page", error);
     await openReview(null);

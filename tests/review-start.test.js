@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   DEFAULT_REVIEW_DEPTH, MAX_REMEMBERED_PGN, openStartupGame, pastedGame, practiceSaveNotice, recordedRating, rememberRecentGame,
-  rememberReviewSummary, reviewDepthFrom, stoppedReviewCard, takeOpenRequest,
+  rememberReviewSummary, reviewDepthFrom, endOpenRequest, stoppedReviewCard, readOpenRequest,
 } from "../review-start.js";
 import { TrainingTooLargeError } from "../training-store.js";
 
@@ -60,23 +60,25 @@ const startup = (query, area, overrides = {}) => openStartupGame({
   params: new URLSearchParams(query), area, load: () => ({ ok: true }), loadTraining: async () => ({ games: new Map([[saved.gameKey, saved]]) }), ...overrides,
 });
 
-test("a button's request is taken once, and only by its own page", async () => {
+test("a button's request belongs to its own page, survives a reload, and goes when its search ends", async () => {
   const now = Date.now();
   const area = new MemoryArea({
     "open:a": { site: "chesscom", gameId: "1", at: now }, "open:b": { site: "lichess", gameId: "q7ZvsdUF", at: now },
     "open:old": { site: "chesscom", gameId: "3", at: now - 7_200_000 }, activeGame: game("99"), recentGames: recent(1),
   });
   assert.equal((await startup("open=a", area)).request.gameId, "1");
-  assert.deepEqual(Object.keys(area.data).sort(), ["open:b", "recentGames"], "another tab's request stays; stale ones and the pre-4.0 key go");
+  assert.deepEqual(Object.keys(area.data).sort(), ["open:a", "open:b", "recentGames"], "another tab's request stays; stale ones and the pre-4.0 key go");
+  assert.equal((await startup("open=a", area)).id, "a", "a reload while waiting goes on with the same search");
+  await endOpenRequest(area, "a");
   assert.equal((await startup("open=b", area)).request.gameId, "q7ZvsdUF");
   assert.deepEqual(await startup("open=a", area), { status: "none", source: "button" });
 });
 
 test("a damaged or missing request opens the start panel", async () => {
   const area = new MemoryArea({ "open:a": { at: Date.now() }, "open:b": "junk" });
-  assert.equal(await takeOpenRequest(area, "a"), null);
-  assert.equal(await takeOpenRequest(area, "b"), null);
-  assert.equal(await takeOpenRequest({ get: async () => { throw new Error("no storage"); } }, "a"), null);
+  assert.equal(await readOpenRequest(area, "a"), null);
+  assert.equal(await readOpenRequest(area, "b"), null);
+  assert.equal(await readOpenRequest({ get: async () => { throw new Error("no storage"); } }, "a"), null);
 });
 
 test("a plain visit never starts a review by itself", async () => {

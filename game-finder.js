@@ -1,24 +1,27 @@
 // Finds one game on Chess.com or Lichess, telling the page what it is doing. No DOM access.
 //
 // Chess.com's public API has no request for a single game: a game appears in its players' monthly archives, often some
-// minutes after it ends. So the finder looks in this month and the last, then decides from the game's number whether it
-// is older than what is published (search back) or newer (wait for it).
+// minutes after it ends. Its game numbers grow over the months but not from day to day (a game from the 30th can have a
+// lower number than one from the 13th), so they only decide what is tried first. The finder reads this month and the
+// last, then waits for a game that looks new or reads the older months for one that looks old, and in the end does both.
 import { gameIdFromUrl, gameRow, normalizeUsername, playerColor } from "./player-games.js";
 
 /** How long to wait for a finished game to appear, and how often to look. */
 export const WAIT_LIMIT_MS = 12 * 60 * 1000;
-const OUT_OF_ORDER_LIMIT_MS = 60 * 1000;
 const WAIT_STEPS_MS = [3000, 5000, 8000, 10000, 15000];
 const WAIT_REPEAT_MS = 20000;
 const RATE_LIMIT_PAUSE_MS = 60000;
-const MAX_OLDER_MONTHS = 36;
+/** Older months read before the recent ones are looked at again. */
+const OLDER_PER_LOOK = 6;
+/** How long a game that looks new is waited for before the older months are read as well. */
+const NEW_GAME_WAIT_MS = 60 * 1000;
 const MAX_FAILED_ROUNDS = 3;
 const LICHESS_FINISH_WAIT_MS = 11000;
 const LICHESS_FINISH_TRIES = 2;
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export class FindError extends Error {
-  /** kind: "need-player" | "not-found" | "not-published" | "unsupported" | "cancelled", or a client error's kind */
+  /** kind: "need-player" | "no-player" | "not-published" | "unsupported" | "cancelled", or a client error's kind */
   constructor(kind, message) {
     super(message);
     this.name = "FindError";
@@ -28,17 +31,18 @@ export class FindError extends Error {
 
 const findIn = (games, id) => games.find((game) => gameIdFromUrl(game?.url) === id && typeof game?.pgn === "string" && game.pgn.trim());
 
-/** Chess.com numbers live and daily games separately, each in the order they were created. */
-function isNewerThan(games, id, daily) {
-  const ids = games.filter((game) => /\/daily\//.test(String(game?.url)) === daily).map((game) => Number(gameIdFromUrl(game?.url))).filter(Boolean);
-  return ids.length ? ids.every((other) => other < Number(id)) : null;
-}
-
 const monthAt = (time, back) => {
   const date = new Date(time);
   const month = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() - back, 1));
   return { year: month.getUTCFullYear(), month: month.getUTCMonth() + 1 };
 };
+/** True when every recent game of the same kind has a higher number, or there is none to compare with. */
+function looksOld(games, id, daily) {
+  return games.filter((game) => /\/daily\//.test(String(game?.url)) === daily).map((game) => Number(gameIdFromUrl(game?.url)))
+    .filter(Boolean).every((other) => other > Number(id));
+}
+
+const monthKey = ({ year, month }) => year * 12 + month;
 
 /** The payload for a found game, with the side of the account or the first named player. */
 function payloadFor(game, players, account) {
@@ -53,40 +57,56 @@ function payloadFor(game, players, account) {
 
 /**
  * Find a Chess.com game in its players' archives.
- * `onStatus` receives { step: "looking" }, { step: "older", year, month }, { step: "waiting", seconds } or
- * { step: "paused", seconds }.
+ *
+ * `players` are names from the game's own page or typed for it; `account` is the reader's saved name, who may not be in
+ * the game at all. `daily` says which of Chess.com's two series of numbers the game belongs to. `onStatus` receives { step: "looking" }, { step: "older", year, month }, { step: "waiting", seconds,
+ * searched } (`searched` once every older month has been read) or { step: "paused", seconds }.
  */
 export async function findChessComGame({
-  gameId, players = [], account = "", daily = false, client, onStatus = () => {}, isCancelled = () => false,
-  sleep = pause, now = () => Date.now(),
+  gameId, players = [], account = "", daily = false, client, onStatus = () => {}, isCancelled = () => false, sleep = pause, now = () => Date.now(),
 }) {
-  const users = [...new Set([account, ...players].map(normalizeUsername).filter(Boolean))];
+  const named = [...new Set(players.map(normalizeUsername).filter(Boolean))];
+  const users = [...new Set([...named, normalizeUsername(account)].filter(Boolean))];
   if (!users.length) throw new FindError("need-player", "Enter the Chess.com name of either player to find this game.");
   const stopIfCancelled = () => { if (isCancelled()) throw new FindError("cancelled", "Cancelled"); };
 
   onStatus({ step: "looking" });
   const started = now();
-  let newer = null;
-  let searchedOlder = false;
+  // Months a clean answer was read for, by player. A month that failed is asked for again later.
+  const read = new Set();
+  // Older months still to read, newest first, once every player's list is known.
+  let older = null;
+  let old = true;
   let failedRounds = 0;
+
+  /** Read one month: { games, found } from a clean answer, or { failure }. */
+  const look = async (user, when, options) => {
+    stopIfCancelled();
+    let games;
+    try {
+      games = await client.month(user, when.year, when.month, options);
+    } catch (failure) {
+      return { failure };
+    }
+    read.add(`${user} ${monthKey(when)}`);
+    const game = findIn(games, gameId);
+    return { games, found: game && payloadFor(game, players, account) };
+  };
+
   for (let round = 0; ; round++) {
     let failure = null;
     let answered = false;
     for (const user of users) {
-      for (const back of round === 0 ? [0, 1] : [0]) {
-        stopIfCancelled();
-        const { year, month } = monthAt(now(), back);
-        try {
-          const games = await client.month(user, year, month, { fresh: back === 0 });
+      for (const back of [0, 1]) {
+        const when = monthAt(now(), back);
+        // Last month is final once read, except in the first days of a month: a game can end just before midnight.
+        if (back === 1 && read.has(`${user} ${monthKey(when)}`) && new Date(now()).getUTCDate() > 2) continue;
+        const result = await look(user, when, { fresh: true });
+        if (result.found) return result.found;
+        if (result.failure) failure = result.failure;
+        else {
           answered = true;
-          const found = findIn(games, gameId);
-          if (found) return payloadFor(found, players, account);
-          // One later game anywhere settles it: this game is not the newest.
-          const verdict = isNewerThan(games, gameId, daily);
-          if (verdict === false || newer === null) newer = verdict;
-        } catch (error) {
-          if (error instanceof FindError) throw error;
-          failure = error;
+          old &&= looksOld(result.games, gameId, daily);
         }
       }
     }
@@ -102,51 +122,54 @@ export async function findChessComGame({
       }
     } else {
       failedRounds = 0;
-    }
-
-    if (newer !== true && !searchedOlder) {
-      searchedOlder = true;
-      const found = await searchOlder({ users, gameId, client, onStatus, stopIfCancelled, now });
-      if (found) return payloadFor(found, players, account);
+      if (old || now() - started >= NEW_GAME_WAIT_MS) {
+        older ??= await listOlder({ users, client, now, stopIfCancelled });
+        if (older.unknown.length === users.length) {
+          throw new FindError("no-player", `Chess.com has no player called ${users.join(" or ")}. Check the name.`);
+        }
+        for (const entry of older.months.splice(0, OLDER_PER_LOOK)) {
+          onStatus({ step: "older", year: entry.year, month: entry.month });
+          const result = await look(entry.user, entry);
+          if (result.found) return result.found;
+          if (result.failure?.kind === "rate-limited") throw result.failure;
+          // Asked for once more after the others. A month that keeps failing doesn't end the search.
+          if (result.failure && !entry.again) older.months.push({ ...entry, again: true });
+          else if (result.failure) older.failed = true;
+        }
+        // More to read: look at the recent months again without waiting.
+        if (older.months.length) continue;
+      }
     }
 
     const waited = now() - started;
-    // With later games already published, this one is probably not theirs. A short wait covers games published out of order.
-    if (newer === false && waited >= OUT_OF_ORDER_LIMIT_MS) {
-      throw new FindError("not-found", `This game isn't in ${users.length === 1 ? "that player's" : "those players'"} public games on Chess.com.`);
-    }
     if (waited >= WAIT_LIMIT_MS) {
-      throw new FindError("not-published", "Chess.com still hasn't published this game. Paste its PGN, or try again later.");
+      throw new FindError("not-published", older?.failed
+        ? "Some of Chess.com's archives couldn't be read, and this game isn't in the others. Try again later, or paste its PGN."
+        : `This game isn't in the public games of ${users.join(" or ")}. Enter the name of a player in the game, or paste its PGN.`);
     }
-    onStatus({ step: "waiting", seconds: Math.round(waited / 1000) });
+    onStatus({ step: "waiting", seconds: Math.round(waited / 1000), searched: Boolean(older) });
     await sleep(WAIT_STEPS_MS[round] ?? WAIT_REPEAT_MS);
   }
 }
 
-async function searchOlder({ users, gameId, client, onStatus, stopIfCancelled, now }) {
-  const recent = [0, 1].map((back) => monthAt(now(), back)).map(({ year, month }) => year * 12 + month);
+/** Every player's older months, interleaved newest first, and the players Chess.com doesn't know. */
+async function listOlder({ users, client, now, stopIfCancelled }) {
+  const recent = [0, 1].map((back) => monthKey(monthAt(now(), back)));
+  const result = { months: [], unknown: [], failed: false };
   for (const user of users) {
-    let months = [];
+    stopIfCancelled();
     try {
-      months = (await client.archiveMonths(user)).filter(({ year, month }) => !recent.includes(year * 12 + month)).slice(0, MAX_OLDER_MONTHS);
+      const months = await client.archiveMonths(user);
+      if (months === null) result.unknown.push(user);
+      else result.months.push(...months.filter((when) => !recent.includes(monthKey(when))).map((when) => ({ ...when, user })));
     } catch (error) {
       if (error.kind === "rate-limited") throw error;
       // The other player's archives may still answer.
-      continue;
-    }
-    for (const { year, month } of months) {
-      stopIfCancelled();
-      onStatus({ step: "older", year, month });
-      try {
-        const found = findIn(await client.month(user, year, month), gameId);
-        if (found) return found;
-      } catch (error) {
-        if (error.kind === "rate-limited") throw error;
-        // One unreadable month doesn't end the search.
-      }
+      result.failed = true;
     }
   }
-  return null;
+  result.months.sort((a, b) => monthKey(b) - monthKey(a));
+  return result;
 }
 
 /** Find a game on either site from a stored request: { site, gameId, players, account }. */

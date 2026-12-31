@@ -79,7 +79,7 @@ import { STOCKFISH } from "./vendor/stockfish/engine-config.js";
 import { MoveListSync } from "./move-list-sync.js";
 import { pgnErrorText } from "./pgn-errors.js";
 import {
-  REVIEW_DEPTH_KEY, openStartupGame, pastedGame, practiceSaveNotice, recordedRating, rememberRecentGame, reviewDepthFrom, stoppedReviewCard,
+  REVIEW_DEPTH_KEY, endOpenRequest, openStartupGame, pastedGame, practiceSaveNotice, recordedRating, rememberRecentGame, reviewDepthFrom, stoppedReviewCard,
 } from "./review-start.js";
 import { DEFAULT_SITE, SITES, createSiteClients, siteOfGame } from "./game-sites.js";
 import { ANONYMOUS, LichessError } from "./lichess-games.js";
@@ -5572,6 +5572,7 @@ async function bootstrap() {
   // A queue that a reload interrupted is offered, never started.
   void batch.offerStored();
   const params = new URLSearchParams(location.search);
+  if (params.has("site")) startPanel.chooseSite(params.get("site"));
   globalThis.addEventListener("hashchange", openLinkInThisTab);
   const shared = await openSharedLink();
   if (shared.status === "replaced") return;
@@ -5594,9 +5595,11 @@ async function bootstrap() {
   dom.gameMetaSubtitle.textContent = "Private game review on this computer";
   await openStart({ error: startup.error ?? "", focus: startup.status !== "find" });
   if (startup.status === "find") {
-    const { site, players = [], account = "" } = startup.request;
-    const own = state.accounts[site];
-    startPanel.find({ ...startup.request, players: own ? [...players, own] : players, account: account || own || "" });
+    const { site, account = "" } = startup.request;
+    await startPanel.find({ ...startup.request, account: account || state.accounts[site] || "" });
+    // Found, failed or cancelled: a reload must not start this search again.
+    void endOpenRequest(trainingArea, startup.id);
+    if (new URLSearchParams(location.search).has("open")) history.replaceState(null, "", location.pathname);
   }
 }
 

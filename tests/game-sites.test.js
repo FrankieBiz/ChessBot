@@ -28,7 +28,8 @@ test('Chess.com game links in every form give the ID', () => {
 test('one box takes a link, a player or a PGN', () => {
   assert.deepEqual(readGameInput('  '), { kind: 'empty' });
   assert.deepEqual(readGameInput('lichess.org/q7ZvsdUF/black'), { kind: 'game', site: 'lichess', id: 'q7ZvsdUF' });
-  assert.deepEqual(readGameInput('http://www.chess.com/game/live/123456789'), { kind: 'game', site: 'chesscom', id: '123456789' });
+  assert.deepEqual(readGameInput('http://www.chess.com/game/live/123456789'), { kind: 'game', site: 'chesscom', id: '123456789', daily: false });
+  assert.equal(readGameInput('https://www.chess.com/game/daily/123456789').daily, true);
   assert.deepEqual(readGameInput('https://lichess.org/@/Some_One'), { kind: 'player', name: 'Some_One', site: 'lichess' });
   assert.deepEqual(readGameInput('https://www.chess.com/member/some-one'), { kind: 'player', name: 'some-one', site: 'chesscom' });
   assert.deepEqual(readGameInput('Some_One'), { kind: 'player', name: 'Some_One' });

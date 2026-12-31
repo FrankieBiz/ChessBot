@@ -316,7 +316,8 @@ export function createChessComClient({
       // One signal covers the request and reading its body.
       const signal = timeout(REQUEST_TIMEOUT_MS);
       try {
-        response = await fetch(url, { headers: { Accept: "application/json" }, signal });
+        // `fresh` also skips the browser's own cache: a just-finished game must not hide behind an older answer.
+        response = await fetch(url, { headers: { Accept: "application/json" }, signal, ...(fresh ? { cache: "no-store" } : {}) });
       } catch (error) {
         console.warn("ChessBot: Chess.com request failed", url, error);
         throw new ChessComError("network", signal.aborted ? "Chess.com took too long to answer." : "Couldn't reach Chess.com.");
@@ -370,12 +371,13 @@ export function createChessComClient({
     return data?.games ?? [];
   }
 
-  /** The months a player has public games in, newest first: [{ year, month }]. */
+  /** The months a player has public games in, newest first: [{ year, month }], or null when there is no such player. */
   async function archiveMonths(username) {
     const user = normalizeUsername(username);
-    if (!user) return [];
+    if (!user) return null;
     const { data } = await getJson(`${API_ROOT}${encodeURIComponent(user)}/games/archives`, (body) => Array.isArray(body?.archives));
-    return (data?.archives ?? []).map((entry) => canonicalMonthUrl(entry, user)).filter(Boolean)
+    if (!data) return null;
+    return data.archives.map((entry) => canonicalMonthUrl(entry, user)).filter(Boolean)
       .map((url) => ({ year: Number(monthOf(url)[1]), month: Number(monthOf(url)[2]) }))
       .sort((a, b) => b.year * 12 + b.month - (a.year * 12 + a.month));
   }

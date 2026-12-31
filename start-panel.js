@@ -15,7 +15,10 @@ export function findingText(status, site) {
   switch (status?.step) {
     case "older": return { title: "Looking through older games", text: `${MONTHS[status.month - 1]} ${status.year}` };
     case "paused": return { title: `${label} asked ChessBot to slow down`, text: "Trying again in a minute." };
-    case "waiting": return {
+    case "waiting": return status.searched ? {
+      title: "Not found yet",
+      text: "If the game has just ended, Chess.com can take a few minutes to publish it. ChessBot keeps checking and opens it when it appears.",
+    } : {
       title: "Waiting for Chess.com to publish this game",
       text: "New games can take a few minutes to appear. ChessBot keeps checking and opens the game when it does.",
     };
@@ -37,12 +40,15 @@ export function createStartPanel({ clients, on }) {
     sites: byId("startSites"), submit: byId("startSubmit"), known: byId("startKnownSide"), side: byId("startSide"),
     sideButtons: [...document.querySelectorAll("#startSide [data-side]")], playerField: byId("startPlayerField"), player: byId("startPlayerInput"),
     error: byId("startError"), more: byId("startMore"), finding: byId("startFinding"), findingTitle: byId("startFindingTitle"),
-    findingText: byId("startFindingText"), cancel: byId("startCancelBtn"), paste: byId("startPasteBtn"), accounts: byId("startAccounts"),
+    findingText: byId("startFindingText"), cancel: byId("startCancelBtn"), paste: byId("startPasteBtn"), other: byId("startOtherBtn"), accounts: byId("startAccounts"),
     example: byId("startExampleBtn"), recent: byId("startRecent"), recentList: byId("startRecentList"), lichess: byId("startLichess"),
     lichessButton: byId("startLichessBtn"),
   };
   let accounts = {};
   let search = 0;
+  // The request being looked for, or looked for last.
+  let asked = null;
+  let endSearch = () => {};
   let opener = null;
 
   const site = () => normalizeSite(dom.sites.querySelector("input:checked")?.value);
@@ -80,8 +86,8 @@ export function createStartPanel({ clients, on }) {
     if (read.kind === "player") on.player({ name: read.name, site: read.site ?? site() });
     else if (read.kind === "pgn") openPgn(read.pgn, read.side);
     else if (read.kind === "game") {
-      const players = [dom.player.value.trim(), accounts[read.site]].filter(Boolean);
-      find({ site: read.site, gameId: read.id, players, account: accounts[read.site] ?? "" });
+      const players = [dom.player.value.trim()].filter(Boolean);
+      find({ site: read.site, gameId: read.id, daily: read.daily, players, account: accounts[read.site] ?? "" });
     } else {
       showError(read.kind === "empty" ? "Enter a player name, a game link or a PGN." : pastedTextError(dom.input.value)?.message ??
         "ChessBot can't read that. It takes a Chess.com or Lichess name, a link to a game, or a PGN.");
@@ -98,12 +104,28 @@ export function createStartPanel({ clients, on }) {
 
   function stopFinding() {
     search++;
+    endSearch();
     setFinding(false);
   }
 
-  /** Find one game and open it, showing each step. A newer request, Cancel or another game ends it. */
-  async function find(request) {
+  const askForPlayer = () => {
+    dom.playerField.classList.remove("hidden");
+    dom.player.focus();
+  };
+
+  /**
+   * Find one game and open it, showing each step. A newer request, Cancel or another game ends it. Resolves as soon
+   * as the search is over, even while a request to the site is still on its way.
+   */
+  function find(request) {
+    stopFinding();
+    const ended = new Promise((resolve) => { endSearch = resolve; });
+    return Promise.race([lookFor(request), ended]);
+  }
+
+  async function lookFor(request) {
     const id = ++search;
+    asked = request;
     const current = () => id === search;
     open();
     showError("");
@@ -114,6 +136,8 @@ export function createStartPanel({ clients, on }) {
       if (dom.findingTitle.textContent !== title) dom.findingTitle.textContent = title;
       if (dom.findingText.textContent !== text) dom.findingText.textContent = text;
       dom.paste.classList.toggle("hidden", status.step !== "waiting");
+      // Only the reader's own name is being searched, and the game may not be theirs.
+      dom.other.classList.toggle("hidden", request.site !== "chesscom" || Boolean(request.players?.length) || !["older", "waiting"].includes(status.step));
     };
     show({ step: "looking" });
     dom.cancel.focus({ preventScroll: true });
@@ -126,18 +150,20 @@ export function createStartPanel({ clients, on }) {
     } catch (error) {
       if (!current() || error?.kind === "cancelled") return;
       stopFinding();
-      const link = request.site === "lichess" ? `https://lichess.org/${request.gameId}` : `https://www.chess.com/game/live/${request.gameId}`;
-      if (!dom.input.value.trim()) dom.input.value = link;
-      readInput();
-      if (error instanceof FindError && ["need-player", "not-found"].includes(error.kind)) {
-        dom.playerField.classList.remove("hidden");
-        dom.player.focus();
-      } else {
-        dom.input.focus();
-      }
+      showLink(request);
+      if (error instanceof FindError && ["need-player", "no-player", "not-published"].includes(error.kind)) askForPlayer();
+      else dom.input.focus();
       if (!error?.kind) console.warn("ChessBot: could not find the game", error);
       showError(error?.kind ? error.message : "ChessBot couldn't open that game. Try again.");
     }
+  }
+
+  /** Put the game's link back in the box, so the search can be changed and tried again. */
+  function showLink({ site: from, gameId, daily }) {
+    if (!dom.input.value.trim()) {
+      dom.input.value = from === "lichess" ? `https://lichess.org/${gameId}` : `https://www.chess.com/game/${daily ? "daily" : "live"}/${gameId}`;
+    }
+    readInput();
   }
 
   function open({ focus = false, error = "", canClose = null } = {}) {
@@ -175,6 +201,7 @@ export function createStartPanel({ clients, on }) {
       return button;
     }));
     dom.accounts.classList.toggle("hidden", !Object.keys(accounts).length || !dom.finding.classList.contains("hidden"));
+    if (accounts.lichess && !accounts.chesscom) chooseSite("lichess");
     // One primary action: with an account, its games come first and the box is the other way in.
     dom.submit.classList.toggle("btn-primary", !Object.keys(accounts).length);
     dom.submit.classList.toggle("btn-secondary", Boolean(Object.keys(accounts).length));
@@ -213,6 +240,12 @@ export function createStartPanel({ clients, on }) {
     }));
   }
 
+  /** Choose the site for names: where the reader came from, or the only site they have a name on. */
+  function chooseSite(id) {
+    const input = dom.sites.querySelector(`input[value="${normalizeSite(id)}"]`);
+    if (input) input.checked = true;
+  }
+
   const setLichessOffer = (visible) => dom.lichess.classList.toggle("hidden", !visible);
 
   dom.form.addEventListener("submit", (event) => {
@@ -249,6 +282,11 @@ export function createStartPanel({ clients, on }) {
     stopFinding();
     dom.input.focus({ preventScroll: true });
   });
+  dom.other.addEventListener("click", () => {
+    stopFinding();
+    showLink(asked);
+    askForPlayer();
+  });
   dom.paste.addEventListener("click", () => {
     stopFinding();
     dom.input.value = "";
@@ -260,7 +298,7 @@ export function createStartPanel({ clients, on }) {
   dom.lichessButton.addEventListener("click", () => on.lichess());
 
   return {
-    open, close, find, setAccounts, setRecent, setLichessOffer, showError,
+    open, close, find, chooseSite, setAccounts, setRecent, setLichessOffer, showError,
     get isOpen() { return !dom.panel.classList.contains("hidden"); },
     contains: (node) => dom.panel.contains(node),
     reset() { dom.input.value = ""; dom.player.value = ""; showError(""); readInput(); },

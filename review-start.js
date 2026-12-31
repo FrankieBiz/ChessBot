@@ -74,20 +74,30 @@ const OPEN_PREFIX = "open:";
 const OPEN_MAX_AGE_MS = 60 * 60 * 1000;
 
 /**
- * Take the request a button left for this page ("open:<id>") out of storage, and drop any that were never picked up.
+ * Read the request a button left for this page ("open:<id>"), and drop any that were never picked up. The request stays
+ * until its search ends (see endOpenRequest), so reloading a page that is still waiting for a game goes on waiting.
  * `activeGame` is where versions before 4.0 kept the last game; nothing reads it any more.
  */
-export async function takeOpenRequest(area, id, now = Date.now()) {
+export async function readOpenRequest(area, id, now = Date.now()) {
   try {
     const all = await area.get(null);
     const stale = Object.keys(all).filter((key) => key.startsWith(OPEN_PREFIX) && !(now - all[key]?.at < OPEN_MAX_AGE_MS));
     const key = `${OPEN_PREFIX}${id}`;
-    await area.remove([...new Set([...stale, key, "activeGame"])]);
+    await area.remove([...stale, "activeGame"]);
     const request = id && !stale.includes(key) ? all[key] : null;
     return request && typeof request === "object" && request.gameId ? request : null;
   } catch {
     // No storage: there is nothing to open.
     return null;
+  }
+}
+
+/** Forget a request once its game is open, or its search has failed or been cancelled. */
+export async function endOpenRequest(area, id) {
+  try {
+    await area.remove(`${OPEN_PREFIX}${id}`);
+  } catch {
+    // It expires by itself.
   }
 }
 
@@ -124,8 +134,8 @@ export async function openStartupGame({ params, area, loadTraining, load }) {
   }
 
   const open = params.get("open");
-  const request = await takeOpenRequest(area, open);
-  if (request) return { status: "find", source: "button", request };
+  const request = await readOpenRequest(area, open);
+  if (request) return { status: "find", source: "button", request, id: open };
 
   const recent = params.get("recent");
   if (recent) {

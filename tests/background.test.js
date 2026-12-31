@@ -38,7 +38,7 @@ function load(variant, { allowed = false, answer = async () => { throw new Error
   return { on, stored, tabs, scripts, state, send };
 }
 
-const click = { type: 'OPEN_GAME_REVIEW', gameId: '123456789', username: 'Alice', candidateUsernames: ['Alice', 'Bob'], accountUsername: 'Alice' };
+const click = { type: 'OPEN_GAME_REVIEW', gameId: '123456789', username: 'Alice', candidateUsernames: ['Alice', 'Bob'], accountUsername: 'Alice', gameType: 'live' };
 
 for (const variant of ['chrome', 'firefox']) {
   test(`${variant}: two quick clicks on different games open two different games`, async () => {
@@ -49,7 +49,7 @@ for (const variant of ['chrome', 'firefox']) {
     assert.equal(bg.stored['open:id-1'].gameId, '123456789');
     assert.equal(bg.stored['open:id-2'].gameId, '222222222');
     const { at, ...request } = bg.stored['open:id-1'];
-    assert.deepEqual(request, { site: 'chesscom', gameId: '123456789', players: ['Alice', 'Bob'], account: 'Alice' });
+    assert.deepEqual(request, { site: 'chesscom', gameId: '123456789', daily: false, players: ['Alice', 'Bob'], account: 'Alice' });
     assert.ok(at > 0);
   });
 
@@ -80,7 +80,11 @@ test('the toolbar button opens the game on the page, or the start screen anywher
   assert.deepEqual(bg.stored['open:id-1'].players, ['Alice', 'Bob']);
   await bg.on.clicked({ id: 7, url: 'https://lichess.org/game/q7ZvsdUFabcd/black' });
   assert.equal(bg.stored['open:id-2'].gameId, 'q7ZvsdUF');
-  for (const url of ['https://lichess.org/training', 'https://lichess.org/@/someone', 'https://example.com/game/live/123456789', 'chrome://newtab', undefined]) {
+  for (const url of ['https://lichess.org/training', 'https://lichess.org/@/someone']) {
+    await bg.on.clicked({ id: 7, url });
+    assert.equal(bg.tabs.at(-1), 'ext://review.html?site=lichess', url);
+  }
+  for (const url of ['https://example.com/game/live/123456789', 'chrome://newtab', undefined]) {
     await bg.on.clicked({ id: 7, url });
     assert.equal(bg.tabs.at(-1), 'ext://review.html', String(url));
   }
@@ -90,6 +94,7 @@ test('the toolbar button works on a game page opened before ChessBot was install
   const bg = load('firefox');
   await bg.on.clicked({ id: 7, url: 'https://www.chess.com/game/daily/123456789' });
   assert.deepEqual(bg.stored['open:id-1'].players, []);
+  assert.equal(bg.stored['open:id-1'].daily, true);
   assert.equal(bg.tabs.at(-1), 'ext://review.html?open=id-1');
 });
 

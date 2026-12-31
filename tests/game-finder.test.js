@@ -75,16 +75,68 @@ test('an old game is looked for month by month, past a month that fails', async 
   assert.deepEqual(statuses.filter(({ step }) => step === 'older').map(({ month }) => month), [10, 9]);
 });
 
-test("a game that isn't these players' is reported as such, not waited for", async () => {
-  const { run, waited } = setup((url) => [200, url.endsWith('/archives') ? archives([]) : { games: [row(900)] }]);
-  await assert.rejects(run(), { kind: 'not-found' });
-  assert.ok(waited() < 120_000);
+test("a game that isn't these players' ends by naming them, once everything has been read", async () => {
+  const { run, statuses } = setup((url) => [200, url.endsWith('/archives') ? archives(['2026/10']) : { games: [row(900)] }]);
+  await assert.rejects(run(), (error) => error.kind === 'not-published' && /isn't in the public games of alice/.test(error.message));
+  assert.ok(statuses.some(({ step, searched }) => step === 'waiting' && searched));
+});
+
+// Real archives: Chess.com gave a game of 13 December a higher number than one of 30 December.
+test('a new game with a lower number than an earlier one is still waited for', async () => {
+  const { run, statuses } = setup((url, _n, elapsed) => [200, url.endsWith('/archives') ? archives(['2026/10', '2026/09'])
+    : { games: url.endsWith('/2026/12') ? [row(400), row(900), ...(elapsed > 30_000 ? [row(500)] : [])] : [row(300)] }]);
+  assert.equal((await run()).gameId, '500');
+  assert.ok(!statuses.some(({ step }) => step === 'older'), 'it looks new, so the older months are left alone at first');
+});
+
+test('a game that looked new but is old is found after a minute', async () => {
+  const { run, waited } = setup((url) => [200, url.endsWith('/archives') ? archives(['2026/10', '2026/09'])
+    : { games: url.endsWith('/2026/09') ? [row(500)] : [row(100)] }]);
+  assert.equal((await run()).gameId, '500');
+  assert.ok(waited() >= 60_000 && waited() < 120_000);
 });
 
 test('daily and live numbers are not compared with each other', async () => {
   const daily = { ...row(900), url: 'https://www.chess.com/game/daily/900' };
-  const { run } = setup((url, _n, elapsed) => [200, url.endsWith('/archives') ? archives([]) : { games: elapsed > 5000 ? [daily, row(500)] : [daily] }]);
+  const { run, statuses } = setup((url, _n, elapsed) => [200, url.endsWith('/archives') ? archives(['2026/10'])
+    : { games: [daily, row(100), ...(elapsed > 5000 ? [{ ...daily, url: 'https://www.chess.com/game/daily/950' }] : [])] }]);
+  assert.equal((await run({ gameId: '950', daily: true })).gameId, '950');
+  assert.ok(!statuses.some(({ step }) => step === 'older'));
+});
+
+test('last month is asked for again when its first answer failed', async (t) => {
+  quiet(t);
+  let failed = false;
+  const { run } = setup((url) => {
+    if (url.endsWith('/archives')) return [200, archives([])];
+    if (!url.endsWith('/2026/11')) return [200, { games: [row(900)] }];
+    if (!failed) { failed = true; return [500]; }
+    return [200, { games: [row(500)] }];
+  });
   assert.equal((await run()).gameId, '500');
+});
+
+test('an older month that fails once is read again at the end', async (t) => {
+  quiet(t);
+  let failed = false;
+  const { run } = setup((url) => {
+    if (url.endsWith('/archives')) return [200, archives(['2026/08', '2026/09'])];
+    if (!url.endsWith('/2026/09')) return [200, { games: [row(900)] }];
+    if (!failed) { failed = true; return [500]; }
+    return [200, { games: [row(500)] }];
+  });
+  assert.equal((await run()).gameId, '500');
+});
+
+test('a name nobody has ends at once and says so', async () => {
+  const { run, waited } = setup(() => [404]);
+  await assert.rejects(run({ players: ['Mistyped'] }), (error) => error.kind === 'no-player' && /mistyped/.test(error.message));
+  assert.equal(waited(), 0);
+});
+
+test('one unknown name among several does not end the search', async () => {
+  const { run } = setup((url) => (url.includes('/ghost/') ? [404] : [200, url.endsWith('/archives') ? archives([]) : { games: [row(500)] }]));
+  assert.equal((await run({ players: ['ghost', 'Alice'] })).gameId, '500');
 });
 
 test('one dropped request does not end the search', async (t) => {

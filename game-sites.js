@@ -32,7 +32,7 @@ export function chessComGameId(link) {
 }
 
 /**
- * What someone typed or pasted: { kind: "empty" }, { kind: "game", site, id }, { kind: "pgn", pgn },
+ * What someone typed or pasted: { kind: "empty" }, { kind: "game", site, id, daily }, { kind: "pgn", pgn },
  * { kind: "player", name } or { kind: "unknown" } for a link to something else.
  */
 export function readGameInput(text) {
@@ -45,7 +45,7 @@ export function readGameInput(text) {
       const lichess = lichessGameId(url);
       if (lichess) return { kind: "game", site: "lichess", id: lichess };
       const chesscom = chessComGameId(url);
-      if (chesscom) return { kind: "game", site: "chesscom", id: chesscom };
+      if (chesscom) return { kind: "game", site: "chesscom", id: chesscom, daily: /\/daily\//.test(url) };
       const player = /^\/(?:member|@)\/([\w-]+)\/?$/.exec(new URL(url).pathname)?.[1];
       if (player) return { kind: "player", name: player, site: /lichess/i.test(link[1].split("/")[0]) ? "lichess" : "chesscom" };
       return { kind: "unknown" };
