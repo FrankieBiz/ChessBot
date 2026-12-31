@@ -64,9 +64,12 @@ import { StockfishSource } from "./engine-source.js";
 import { STOCKFISH } from "./vendor/stockfish/engine-config.js";
 import { MoveListSync } from "./move-list-sync.js";
 import { pgnErrorText } from "./pgn-errors.js";
-import { loadRecentGame, openStartupGame, practiceSaveNotice, recordedRating, stoppedReviewCard } from "./review-start.js";
 import {
-  ChessComError, TIME_CLASSES, createChessComClient, flaggedMoveText, initialsFor, normalizeUsername, pruneReviewIndex,
+  REVIEW_DEPTH_KEY, REVIEW_INDEX_KEY, loadRecentGame, openStartupGame, pastedGame, practiceSaveNotice, recordedRating,
+  rememberRecentGame, rememberReviewSummary, reviewDepthFrom, stoppedReviewCard,
+} from "./review-start.js";
+import {
+  ChessComError, TIME_CLASSES, createChessComClient, flaggedMoveText, initialsFor, normalizeUsername,
   reviewSummary, tally,
 } from "./player-games.js";
 
@@ -799,6 +802,10 @@ moreDepthSelect?.addEventListener("change", () => {
   dom.depthSelect.value = moreDepthSelect.value;
   dom.depthSelect.dispatchEvent(new Event("change"));
 });
+// The choice applies to the next review, here and after a reload.
+dom.depthSelect.addEventListener("change", () => {
+  trainingArea.set({ [REVIEW_DEPTH_KEY]: Number(dom.depthSelect.value) }).catch(() => {});
+});
 setupMenu(document.getElementById("boardMenuBtn"), document.getElementById("boardMenu"));
 
 function parseUci(uci) {
@@ -1522,7 +1529,6 @@ function stripButtonFor(handle) {
 // ── Games by a player, in the inspector ────────────────────────────────────────────────────────────
 // Nonmodal: the board keeps its position until a game is chosen. Opening remembers the review tab and move;
 // closing before choosing a game restores both. A game opened from the list keeps one way back to its row.
-const REVIEW_INDEX_KEY = "gamesReviewIndex";
 const games = {
   open: false,
   username: null,
@@ -1573,11 +1579,8 @@ async function recordReviewIndex(runId, depth) {
     positions: state.positions, moveReviews: state.moveReviews, accuracy: state.gameAccuracy, depth, reviewedAt: Date.now(),
   });
   try {
-    const stored = (await trainingArea.get(REVIEW_INDEX_KEY))?.[REVIEW_INDEX_KEY] ?? {};
     if (runId !== state.analysisRunId) return;
-    const index = pruneReviewIndex({ ...stored, [String(meta.gameId)]: summary });
-    await trainingArea.set({ [REVIEW_INDEX_KEY]: index });
-    games.reviewIndex = index;
+    games.reviewIndex = await rememberReviewSummary(trainingArea, meta.gameId, summary);
     if (games.open && games.status === "ok") renderGamesBody();
   } catch {
     // The list simply shows the game as unreviewed.
@@ -3970,7 +3973,9 @@ async function loadSavedSettings() {
       "aiSettings",
       "fallbackUsername",
       "soundEnabled",
+      REVIEW_DEPTH_KEY,
     ]);
+    dom.depthSelect.value = String(reviewDepthFrom(stored[REVIEW_DEPTH_KEY]));
     if (stored.aiSettings) {
       state.aiSettings = migrateCoachSettings({ ...state.aiSettings, ...stored.aiSettings });
     }
@@ -4072,6 +4077,8 @@ dom.loadPgnConfirmBtn.addEventListener("click", () => {
     dom.pgnErrorBanner.classList.remove("hidden");
     return;
   }
+  const { white, black } = state.gameMeta;
+  currentGameKey().then((key) => rememberRecentGame(trainingArea, pastedGame(payload, { key, white: white.username, black: black.username })));
   closePgnModal();
   runFullAnalysis();
 });
