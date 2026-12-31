@@ -407,7 +407,7 @@ Every pressable control shares one interaction vocabulary (CHANGELOG 3.9).
 | Loading | Static skeleton rows with the list's geometry and a line of text saying what is happening. No shimmer. | The review shows a 4 px progress track filled with `--accent`, moved with `scaleX`. The Chess.com button shows a 15 px spinner, `cursor: wait` and `opacity: 0.78` |
 | Error | A tinted block: danger at 10 to 12% fill and 35 to 50% border, text `#fca5a5` | Games list: title in `#ec8a87`. Chess.com button status: `#d93835` with a tinted fill. Say what went wrong and what to do next |
 | Empty | A short title and a one-line hint | A dash holds the place of a missing number |
-| Success | Accent tint at 10% fill and 50% border, text `#bce890` | Drill feedback |
+| Success | Accent tint at 10% fill and 50% border, text `#bce890` | Drill feedback. **Hint** and **Show Answer** leave once the answer is on the board; focus moves to the next action |
 
 ### Buttons
 
@@ -449,6 +449,12 @@ A circle on the destination square's corner, 28 px or 42% of a square (`min(28px
 ### ChessBot Review button (Chess.com)
 
 `content.css` runs on Chess.com's page, where the `review.css` tokens do not exist, so it repeats the values as literals. Full width, at least 44 px tall, 8 px radius, `#262421` fill, a 1 px `#45423d` border, `#f3f1ec` text at 15 px and 700. Hover is `#302e2a`. Press is `scale(0.98)`. Focus is a 2 px `#81b64c` outline. One border and a flat surface: no gradient, glow or stacked shadows on Chess.com's page.
+
+Two things can open under it, on a `#262421` surface of their own because the button may sit on a light or a dark part of the page. The **username field** (`.clgr-name-form`) has a visible label, a 44 px input on `#181714` with a `#7c7974` border (`#ec8a87` when the name can't be one) and a **Continue** button; Escape closes it and returns focus to the button. The **Reload** button (`.clgr-reload-btn`) follows "ChessBot was updated. Reload this page." Both use the page's own font.
+
+### Practice before there is a history
+
+`practice-start.css` and `practice-start.js`. When nothing is due but a review has saved mistakes nobody has tried, Practice leads with "Practise your 5 new mistakes now" in Title type, a Caption line saying that the schedule stays the same and when the next review is due, and the first position on the board. This set is unscheduled: it records nothing, earns nothing and costs nothing. XP level and momentum appear only after the first earned solve. With fewer than five reviewed games, Weaknesses lists the mistake groups so far under a line that calls them an early look.
 
 ## Motion
 

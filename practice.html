@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="./vendor/cm-chessboard/assets/extensions/promotion-dialog/promotion-dialog.css" />
   <link rel="stylesheet" href="./review.css" />
   <link rel="stylesheet" href="./practice.css" />
+  <link rel="stylesheet" href="./practice-start.css" />
 </head>
 <body class="page-practice">
   <header class="topbar">
@@ -66,6 +67,11 @@
 
       <div id="panelSession" class="tab-panel" role="tabpanel" aria-labelledby="tabSessionBtn">
         <div class="inspector-scroll drill-panel">
+          <div id="newLead" class="new-lead hidden">
+            <h2 id="newLeadTitle" class="new-lead-title"></h2>
+            <p id="newLeadNote" class="new-lead-note"></p>
+          </div>
+
           <div id="ringRow" class="ring-row hidden">
             <svg class="score-ring" viewBox="0 0 36 36" aria-hidden="true" focusable="false">
               <circle class="ring-track" cx="18" cy="18" r="15" pathLength="100" />

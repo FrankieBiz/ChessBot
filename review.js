@@ -3676,6 +3676,15 @@ function exitDrillMode() {
   goToPly(state.currentPly, true);
 }
 
+/** Hint and Show Answer have nothing left to give once the answer is on the board. */
+function showDrillHelp(shown) {
+  const hadFocus = [dom.drillHintBtn, dom.drillRevealBtn].includes(document.activeElement);
+  dom.drillHintBtn.classList.toggle("hidden", !shown);
+  dom.drillRevealBtn.classList.toggle("hidden", !shown);
+  // Hiding the pressed button would drop keyboard focus to the page.
+  if (!shown && hadFocus) [dom.drillNextBtn, dom.drillRestartBtn].find((button) => !button.closest(".hidden"))?.focus({ preventScroll: true });
+}
+
 function loadCurrentDrillStep() {
   const mistakePly = state.drillPlies[state.drillIndex];
   const beforePly = mistakePly - 1;
@@ -3692,6 +3701,7 @@ function loadCurrentDrillStep() {
   dom.drillPromptText.textContent = drillPrompt({ playedSan, review: rev });
   dom.drillNextBtn.classList.add("hidden");
   dom.drillDoneCard.classList.add("hidden");
+  showDrillHelp(true);
   renderDrillDots();
 
   goToPly(beforePly, true);
@@ -3766,6 +3776,7 @@ function markDrillSolved(message, bestUci, mistakePly) {
     dom.drillDoneSummary.textContent = `You worked through all ${state.drillPlies.length} critical mistake${state.drillPlies.length > 1 ? "s" : ""} from this game.`;
     dom.drillDoneCard.classList.remove("hidden");
   }
+  showDrillHelp(false);
 }
 
 function rejectDrillAttempt(message, resetFen, stillCurrent) {

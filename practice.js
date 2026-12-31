@@ -26,6 +26,7 @@ import {
   recap, sessionRating, todayRing, verifiedFind, xpOf,
 } from "./progress.js";
 import { EASY_FIND_CHANCE, PHASES, reportFilter, weaknessReport } from "./weakness.js";
+import { earlyReport, hasPractised, hasSolved, newMistakes, newMistakesLead, newMistakesRecap } from "./practice-start.js";
 import { PUZZLE_PREFIX, TrainingVersionError, loadTraining, saveResult, saveSettings, webStorageArea, withPracticeLock } from "./training-store.js";
 import { StockfishSource } from "./engine-source.js";
 import { STOCKFISH } from "./vendor/stockfish/engine-config.js";
@@ -60,6 +61,9 @@ const dom = {
   sideToMove: byId("sideToMove"),
   momentumText: byId("momentumText"),
   ratingText: byId("ratingText"),
+  newLead: byId("newLead"),
+  newLeadTitle: byId("newLeadTitle"),
+  newLeadNote: byId("newLeadNote"),
   ringRow: byId("ringRow"),
   ringFill: byId("ringFill"),
   ringText: byId("ringText"),
@@ -111,8 +115,11 @@ const state = {
   progress: { status: "loading", progress: null },
   loadFailed: false,
   queue: startQueue([]),
+  // "daily" (what is due), "theme" (a report row) or "new" (new mistakes while nothing is due: nothing is recorded).
   mode: "daily",
   themeLabel: "",
+  // First results in "new" mode by card ID, for its recap only.
+  newResults: new Map(),
   tab: "session",
   puzzle: null,
   game: null,
@@ -224,6 +231,8 @@ function dailySession() {
   const reserved = allPuzzles().filter((p) => pending.has(p.id) && p.schedule.lastReviewed === today).length;
   return buildSession(offerable(), { today, cap: dailyCap() - reserved });
 }
+/** New mistakes to try now, or none while anything is due or a result still waits to be saved. */
+const newMistakesNow = () => (dueCount(playable(), today) || state.failedSaves.size ? [] : newMistakes(offerable(), today));
 const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 const canSave = () => state.data.writable && !previewing;
 const shortDate = (iso) => {
@@ -303,26 +312,28 @@ function renderScoresheet({ award = null } = {}) {
 
   const { status, progress } = state.progress;
   const known = status === "ok" || status === "absent";
-  const info = known ? levelInfo(xpOf(progress)) : null;
+  // A level and momentum say nothing until there is a first solve behind them.
+  const info = known && hasSolved(progress) ? levelInfo(xpOf(progress)) : null;
   dom.ringLevel.textContent = info && !state.detailsOpen ? ` · Level ${info.level}` : "";
-  dom.scoresheet.classList.toggle("hidden", !state.detailsOpen || status === "loading");
+  dom.scoresheet.classList.toggle("hidden", !state.detailsOpen || status === "loading" || (state.mode === "new" && !info));
   dom.levelText.textContent = info ? `Level ${info.level}` : "Progress";
   dom.levelNext.textContent = info ? `${info.toNext} XP to level ${info.next}` : "";
   const early = earlyThemePuzzle();
-  const extra = state.mode === "theme" && (early || atLimit);
+  const extra = state.mode === "new" || (state.mode === "theme" && (early || atLimit));
   // A first-pass result can itself fill the limit. Keep its badge until Next.
   if (state.puzzle && (isRepeat(state.queue) || !state.results.has(state.puzzle.id))) {
     dom.sessionBadge.textContent = state.mode === "theme"
       ? `${extra ? "Extra practice" : "Practice"} · ${state.themeLabel}`
-      : "Daily review";
+      : state.mode === "new" ? "Extra practice · New mistakes" : "Daily review";
   }
-  dom.ruleText.textContent = atLimit ? "Extra practice · Daily limit reached."
+  dom.ruleText.textContent = state.mode === "new" ? "Extra practice · No XP."
+    : atLimit ? "Extra practice · Daily limit reached."
     : early ? "Extra practice · This puzzle isn't due." : "Solve a due puzzle first try for 10 XP.";
   // An offer computed from cards another tab has since changed could be stale: say nothing until the refresh lands.
   dom.ruleText.classList.toggle("hidden", !known || !canSave() || state.dailyRefreshNeeded);
 
   // Momentum and the practice rating: labelled practice features, separate from the five-day scoresheet.
-  dom.momentumText.classList.toggle("hidden", !known || extra);
+  dom.momentumText.classList.toggle("hidden", !info || extra);
   dom.ratingText.classList.toggle("hidden", !known || !progress.rated);
   if (known) {
     const momentum = momentumOn(progress, today);
@@ -474,7 +485,21 @@ async function startSession({ filter = null, label = "" } = {}) {
   state.deferred = 0;
   state.mode = filter ? "theme" : "daily";
   state.themeLabel = label;
-  state.queue = startQueue(filter ? buildSession(offerable(), { today, cap: dailyCap(), filter }) : dailySession());
+  let set = filter ? buildSession(offerable(), { today, cap: dailyCap(), filter }) : dailySession();
+  if (!filter && !set.length) {
+    // Nothing is due. The mistakes a review has just saved are still worth trying, with the first one on the board.
+    const fresh = newMistakesNow();
+    set = fresh.slice(0, dailyCap());
+    if (set.length) {
+      state.mode = "new";
+      const nextDue = shortDate(fresh.map((puzzle) => puzzle.schedule.due).sort()[0]);
+      const lead = newMistakesLead({ shown: set.length, total: fresh.length, nextDue });
+      dom.newLeadTitle.textContent = lead.title;
+      dom.newLeadNote.textContent = lead.note;
+    }
+  }
+  state.queue = startQueue(set);
+  state.newResults = new Map();
   state.skipped = 0;
   state.results = new Map();
   state.detailsOpen = true;
@@ -495,6 +520,8 @@ function reconcileQueue() {
   // Theme practice allows early cards, but never a missing or mastered one.
   const eligible = queue.ids.slice(queue.index, queue.firstPass).filter((id) => {
     const card = state.data.puzzles.get(id);
+    // A new mistake that became due since belongs to today's review, where solving it counts.
+    if (state.mode === "new") return card && newMistakes([card], today).length > 0;
     return card && (state.mode === "theme" ? !card.schedule.mastered : isDue(card, today));
   });
   let remaining = eligible;
@@ -524,7 +551,7 @@ function loadCurrentPuzzle() {
     finishSession();
     return;
   }
-  const puzzle = isRepeat(state.queue) ? state.results.get(id)?.puzzle : state.data.puzzles.get(id);
+  const puzzle = (isRepeat(state.queue) ? state.results.get(id)?.puzzle : null) ?? state.data.puzzles.get(id);
   let game;
   try {
     game = replayGame(puzzle.initialFen, puzzle.history);
@@ -553,6 +580,9 @@ function loadCurrentPuzzle() {
   if (state.tab === "session") board.enableMoveInput(handleBoardInput, userColor(puzzle));
 
   const { firstPass, index } = state.queue;
+  dom.newLead.classList.toggle("hidden", state.mode !== "new");
+  // The invitation has done its work after the first puzzle; the line about the schedule stays.
+  dom.newLeadTitle.classList.toggle("hidden", index > 0);
   dom.sessionCounter.textContent = isRepeat(state.queue) ? "One more try" : `Puzzle ${index + 1} of ${firstPass}`;
   const moveNumber = puzzle.fen.split(" ")[5];
   const side = game.turn() === "b" ? "Black" : "White";
@@ -744,6 +774,11 @@ function markRecovered(id) {
  */
 function recordOutcome(outcome, { credit = null, san = null, uci = null, tactic = null } = {}) {
   if (isRepeat(state.queue)) return;
+  if (state.mode === "new") {
+    // Unscheduled: remembered for this set's recap and nowhere else.
+    state.newResults.set(state.puzzle.id, outcome);
+    return;
+  }
   // A result entered after midnight belongs to the new day.
   if (dayChanged()) today = localDate();
   const puzzle = state.puzzle;
@@ -984,8 +1019,9 @@ function showExampleOnBoard(example) {
 
 async function finishSession() {
   const epoch = state.epoch;
-  const played = state.results.size > 0;
+  const played = state.results.size > 0 || state.newResults.size > 0;
   state.puzzle = null;
+  dom.newLead.classList.add("hidden");
   board.disableMoveInput();
   showBestArrow(null);
   board.removeMarkers(MARKER_TYPE.circle);
@@ -996,7 +1032,8 @@ async function finishSession() {
   dom.puzzleContext.textContent = "";
   dom.sessionCounter.textContent = "";
   showSideToMove(null);
-  dom.sessionBadge.textContent = state.mode === "theme" ? `Practice · ${state.themeLabel}` : "Daily review";
+  dom.sessionBadge.textContent = state.mode === "theme" ? `Practice · ${state.themeLabel}`
+    : state.mode === "new" ? "Extra practice · New mistakes" : "Daily review";
   dom.done.classList.remove("hidden");
   state.detailsOpen = true;
   if (state.saving.size) {
@@ -1020,6 +1057,7 @@ function renderSummary() {
   const attempted = summary.reviewed + summary.unsaved + summary.unverified > 0 || state.results.size > 0;
   const example = attempted ? recapExample() : null;
   const next = upcoming ? `Next review on ${shortDate(upcoming)}.` : "";
+  const fresh = state.mode === "theme" ? [] : newMistakesNow();
   let title;
   let text = "";
   const notes = [];
@@ -1033,6 +1071,10 @@ function renderSummary() {
   } else if (!puzzles.length) {
     title = "No puzzles yet";
     text = "Review a game to start tomorrow. Your Mistakes, Misses and Blunders come back here as puzzles.";
+  } else if (state.mode === "new" && (state.newResults.size || due > 0)) {
+    // At midnight the rest of the set can become today's review before anything was tried.
+    title = state.newResults.size ? "Practice complete" : "Today's puzzles are ready";
+    text = newMistakesRecap(state.newResults, { nextDue: due > 0 ? "today" : shortDate(upcoming ?? today) });
   } else if (state.skipped > 0 && !attempted) {
     title = "Couldn't load these puzzles";
     text = "Their saved positions couldn't be rebuilt. Reviewing the game again rebuilds them.";
@@ -1071,15 +1113,18 @@ function renderSummary() {
     title = "All saved puzzles mastered";
     text = "Review another game to add new puzzles.";
   } else {
-    title = "All caught up";
+    title = hasPractised(puzzles, state.progress.progress) ? "All caught up" : "Nothing due yet";
     text = next;
   }
 
   if (state.mode === "daily" && more > 0) {
     dom.backToDailyBtn.textContent = `Keep going (${more})`;
     dom.backToDailyBtn.classList.remove("hidden");
-  } else if (state.mode === "theme") {
+  } else if (state.mode === "theme" || (state.mode === "new" && due > 0)) {
     dom.backToDailyBtn.textContent = "Back to today";
+    dom.backToDailyBtn.classList.remove("hidden");
+  } else if (fresh.length) {
+    dom.backToDailyBtn.textContent = state.mode === "new" ? "Practise them again" : `Practise ${plural(fresh.length, "new mistake")}`;
     dom.backToDailyBtn.classList.remove("hidden");
   }
   dom.doneTitle.textContent = title;
@@ -1351,8 +1396,11 @@ async function renderReport() {
   try {
     const report = weaknessReport([...state.data.games.values()]);
     if (!report.ready) {
-      dom.reportBody.replaceChildren(element("p", "report-empty",
-        `The report appears after ${report.needed} reviewed games. You've reviewed ${report.games} so far.`));
+      const early = earlyReport([...state.data.games.values()]);
+      dom.reportBody.replaceChildren(...(early
+        ? [element("p", "report-early", early.note), reportSection("Mistakes so far", ...early.rows.map((row) => reportRow(row.label,
+          `${plural(row.count, "time")} in ${plural(row.games, "game")}`, practiceButton(reportFilter("theme", row.id), row.label))))]
+        : [element("p", "report-empty", `The report appears after ${report.needed} reviewed games. You've reviewed ${report.games} so far.`)]));
       return;
     }
     const parts = [element("p", "report-summary", `Based on ${report.games} games and ${report.moves} of your moves.`)];
@@ -1486,7 +1534,7 @@ async function init() {
       // Back on this tab: a change made elsewhere while it was hidden is checked now.
       if (document.visibilityState === "visible" && state.dailyRefreshNeeded) needDailyRefresh();
       // Only between puzzles, so a puzzle in progress is never lost; the page is never reloaded.
-      if (document.visibilityState !== "visible" || !dayChanged() || state.puzzle || state.mode !== "daily") return;
+      if (document.visibilityState !== "visible" || !dayChanged() || state.puzzle || state.mode === "theme") return;
       // A recap on screen stays, redrawn for the new day; an empty home starts the new day's set.
       if (state.results.size) {
         today = localDate();
