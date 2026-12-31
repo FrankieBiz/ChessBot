@@ -303,3 +303,28 @@ Full reviews were 1.9 to 2.5 times faster, and the complete quick-phase summary 
 node scripts/benchmark-review-speed.mjs --pgn games.pgn --check
 ```
 
+
+## The web version's engine
+
+The [web version](https://frankiebiz.github.io/ChessBot/) runs `stockfish-19-lite-single`, a 1.8 MB build with a small neural network. The extension runs `stockfish-19-single`, which is about 99 MB. To see what that costs, the harness reviews the same moves with both engines, using the shipped review code at the default depth of 16 and a cleared search table for each move. The sample is every move with a choice outside the opening book in the four games the repository already carries: three standard Lichess games from the test fixtures and the Opera Game, 305 moves in all. [Every difference and the source hashes](../research/lite-engine-2026-12.json)
+
+| Measurement | Lite engine against the full engine |
+| --- | ---: |
+| Same grade | 213 / 305 (70%) |
+| Same side of the serious line (Mistake, Miss and Blunder, or not) | 301 / 305 (99%) |
+| Serious moves by the full engine that lite also calls serious | 12 / 15 |
+| Moves only lite calls serious | 1 |
+| Same best move | 198 / 305 (65%) |
+| Mean absolute expected-score loss difference | 0.72 pts |
+| Accuracy difference per side | 1.5 mean, 4.6 largest |
+
+Two thirds of the grade differences (61 of 92) are Best against Excellent, where both moves are sound. All four disagreements about a serious move are Inaccuracy against Mistake. The web version says which engine it uses beside the accuracy, in the progress line, in the analysis details, in Settings, on shared images and in exported PGNs.
+
+This is a small check, not a held-out benchmark. Four games are few, only 15 moves in them are serious, and the full engine at depth 16 is a comparison rather than the truth: on other positions it matched its own depth-22 grades 118 times in 144. Accuracy here covers the sampled moves of each side, not whole games. Neither the Chess.com-compatible accuracy calibration nor the find-rate models were refitted for the lite engine.
+
+The default run samples 24 moves in about a minute. Doubling `--positions` keeps the moves already sampled, so with `--cache` the full comparison can be built up in short runs.
+
+```sh
+node scripts/benchmark-lite-engine.mjs
+node scripts/benchmark-lite-engine.mjs --positions 305 --cache /tmp/chessbot-lite.jsonl --output research/lite-engine-2026-12.json
+```
