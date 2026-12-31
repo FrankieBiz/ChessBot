@@ -11,6 +11,8 @@
   <link rel="stylesheet" href="./vendor/cm-chessboard/assets/extensions/markers/markers.css" />
   <link rel="stylesheet" href="./vendor/cm-chessboard/assets/extensions/promotion-dialog/promotion-dialog.css" />
   <link rel="stylesheet" href="./review.css" />
+  <link rel="stylesheet" href="./share.css" />
+  <link rel="stylesheet" href="./edition.css" />
 </head>
 <body class="page-review">
   <header class="topbar">
@@ -75,6 +77,7 @@
           </label>
           <button type="button" class="menu-item" data-proxy="reanalyzeBtn">Re-analyze</button>
           <button type="button" class="menu-item" data-proxy="pastePgnBtn">Load PGN</button>
+          <button type="button" class="menu-item" data-proxy="shareBtn">Share review</button>
           <button type="button" class="menu-item" data-proxy="soundToggleBtn" id="moreSoundItem">Move sounds: on</button>
           <button type="button" class="menu-item" data-proxy="settingsBtn">Settings</button>
         </div>
@@ -327,7 +330,7 @@
                   <button id="showBestLineBtn" class="btn btn-sm btn-secondary hidden" type="button">Play best line</button>
                   <button id="playReplyBtn" class="btn btn-sm btn-secondary hidden" type="button">Play reply line</button>
                   <button id="deepCheckBtn" class="btn btn-sm btn-secondary" type="button" aria-controls="deepCheckResult" title="Use a separate, deeper Stockfish search on this game move">Deep check</button>
-                  <button id="explainMistakeBtn" class="btn btn-sm btn-secondary hidden" type="button">AI explain</button>
+                  <button id="explainMistakeBtn" class="btn btn-sm btn-secondary extension-only hidden" type="button">AI explain</button>
                 </div>
 
                 <div id="deepCheckResult" class="move-evidence deep-evidence hidden" role="status">
@@ -345,10 +348,11 @@
           </section>
 
           <!-- Game accuracy, printed once per player on one baseline. -->
-          <section class="section-block accuracy-block needs-game" aria-labelledby="accuracyTitle">
+          <section id="accuracySection" class="section-block accuracy-block needs-game" aria-labelledby="accuracyTitle">
             <div class="section-header">
               <h3 id="accuracyTitle" title="Game accuracy uses a Chess.com-compatible CAPS2 calibration.">Game accuracy</h3>
               <span id="gameResultTag" class="result-tag"></span>
+              <button id="shareBtn" class="btn btn-sm btn-secondary" type="button" title="Available when the review finishes" disabled>Share</button>
             </div>
             <div class="accuracy-line">
               <div class="accuracy-player">
@@ -507,9 +511,9 @@
 
   <!-- Settings Slide-Over Drawer -->
   <div id="settingsBackdrop" class="drawer-backdrop hidden"></div>
-  <aside id="settingsDrawer" class="drawer hidden" aria-label="Settings and AI Coach">
+  <aside id="settingsDrawer" class="drawer hidden" aria-labelledby="settingsTitle">
     <div class="drawer-header">
-      <h2>Settings & AI Coach</h2>
+      <h2 id="settingsTitle">Settings<span class="extension-only"> & AI Coach</span></h2>
       <button id="closeSettingsBtn" class="btn btn-close" type="button" aria-label="Close settings"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button>
     </div>
 
@@ -571,18 +575,18 @@
       </section>
 
       <section class="drawer-group" aria-labelledby="coachGroupTitle">
-        <h3 id="coachGroupTitle" class="drawer-group-title">AI Coach</h3>
+        <h3 id="coachGroupTitle" class="drawer-group-title"><span class="extension-only">AI Coach</span><span class="web-only">Your games</span></h3>
 
-        <div class="privacy-pill">
+        <div class="privacy-pill extension-only">
           <span class="privacy-dot" aria-hidden="true"></span>
           <span>100% Local Stockfish MultiPV • Zero Data Collection</span>
         </div>
 
-        <p class="drawer-note">
+        <p class="drawer-note extension-only">
           Stockfish grades moves and provides coaching locally. AI Explain sends the selected position and engine lines to the provider you choose.
         </p>
 
-        <label class="field">
+        <label class="field extension-only">
           <span>AI Provider Preset</span>
           <select id="aiPresetSelect">
             <option value="openai">OpenAI (gpt-6.2-sol)</option>
@@ -592,17 +596,17 @@
           </select>
         </label>
 
-        <label class="field">
+        <label class="field extension-only">
           <span>API Endpoint URL</span>
           <input id="aiEndpointInput" type="url" placeholder="https://api.openai.com/v1/chat/completions" />
         </label>
 
-        <label class="field">
+        <label class="field extension-only">
           <span>Model</span>
           <input id="aiModelInput" type="text" placeholder="gpt-6.2-sol" />
         </label>
 
-        <label class="field">
+        <label class="field extension-only">
           <span>API Key</span>
           <input id="aiApiKeyInput" type="password" placeholder="sk-..." autocomplete="off" />
         </label>
@@ -618,7 +622,7 @@
         </div>
       </section>
 
-      <div class="field report-field">
+      <div id="reportGroup" class="field report-field">
         <span>Something not working?</span>
         <a id="reportProblemLink" class="btn btn-secondary" target="_blank" rel="noopener noreferrer"
           href="https://github.com/FrankieBiz/ChessBot/issues/new/choose">Report a problem</a>
@@ -674,6 +678,45 @@
             <dt>Left-click the board</dt><dd>Clear the drawings</dd>
           </dl>
         </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- Share: a picture of one moment and a link that carries the whole game -->
+  <div id="shareBackdrop" class="modal-backdrop hidden">
+    <div class="modal share-modal" role="dialog" aria-modal="true" aria-labelledby="shareTitle" aria-describedby="shareNote">
+      <div class="modal-header">
+        <h2 id="shareTitle">Share this review</h2>
+        <button id="closeShareBtn" class="btn btn-close" type="button" aria-label="Close share"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button>
+      </div>
+      <div class="modal-body">
+        <div class="share-preview">
+          <img id="sharePreview" class="hidden" alt="" width="1200" height="630" />
+          <p id="sharePreviewNote" class="share-preview-note" role="status"></p>
+        </div>
+        <fieldset id="shareChoices" class="share-choices hidden">
+          <legend>Picture</legend>
+          <div id="shareChoiceList" class="share-choice-list"></div>
+        </fieldset>
+        <label class="field field-inline share-hide-names">
+          <input id="shareHideNames" type="checkbox" role="switch" />
+          <span>Hide player names</span>
+        </label>
+        <div class="share-actions">
+          <button id="systemShareBtn" class="btn btn-secondary hidden" type="button" disabled>Share image and link</button>
+          <button id="copyShareImageBtn" class="btn btn-secondary hidden" type="button" disabled>Copy image</button>
+          <button id="saveShareImageBtn" class="btn btn-secondary" type="button" disabled>Save image</button>
+        </div>
+        <div class="field share-link-field">
+          <label for="shareLinkInput">Link to this game</label>
+          <div class="share-link-row">
+            <input id="shareLinkInput" type="text" readonly spellcheck="false" autocomplete="off" aria-describedby="shareLinkNote" />
+            <button id="copyShareLinkBtn" class="btn btn-secondary" type="button" disabled>Copy link</button>
+          </div>
+          <p id="shareLinkNote" class="share-link-note"></p>
+        </div>
+        <p id="shareNote" class="drawer-note">The image is made on this computer. Anyone with the link can see the game, names included unless you hide them.</p>
+        <p id="shareStatus" class="share-status" role="status"></p>
       </div>
     </div>
   </div>

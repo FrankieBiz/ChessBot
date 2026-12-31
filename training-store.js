@@ -375,6 +375,23 @@ export async function gameKeyFor({ gameId, initialFen, history }) {
 /** What webStorageArea returns for a stored value that isn't valid JSON: present, but not readable. */
 export const UNREADABLE = Object.freeze({ unreadable: true });
 
+/** This page's Web Storage, or a stand-in that lasts until it closes: a browser set to block site data throws on access. */
+export function pageStorage(scope = globalThis) {
+  try {
+    if (scope.localStorage) return scope.localStorage;
+  } catch {
+    // Blocked. The page still works; nothing is kept.
+  }
+  const kept = new Map();
+  return {
+    get length() { return kept.size; },
+    key: (index) => [...kept.keys()][index] ?? null,
+    getItem: (key) => kept.get(key) ?? null,
+    setItem: (key, value) => { kept.set(key, String(value)); },
+    removeItem: (key) => { kept.delete(key); },
+  };
+}
+
 /** A `storage.local` stand-in over Web Storage, for pages opened outside the extension. */
 export function webStorageArea(storage) {
   const read = (key) => {

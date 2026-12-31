@@ -1,0 +1,67 @@
+/* What differs between the extension and the web version. The build sets data-edition="web" on dist/web's pages. */
+:root:not([data-edition="web"]) .web-only,
+:root[data-edition="web"] .extension-only { display: none; }
+
+/* The line under a finished review that names the web version's smaller engine. */
+.edition-note {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s-3);
+}
+
+.edition-note-text {
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  color: var(--text-muted);
+}
+
+.edition-note a,
+.drawer-group .drawer-note a,
+.web-noscript a {
+  color: var(--text-secondary);
+  text-underline-offset: 2px;
+}
+
+.edition-stores {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+
+.web-noscript,
+.not-found {
+  max-width: 520px;
+  margin: 0 auto;
+  padding: var(--s-8) var(--gutter);
+  color: var(--text-secondary);
+}
+
+.not-found {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s-4);
+}
+
+.not-found h1 {
+  font-size: var(--fs-title);
+  line-height: var(--lh-title);
+  color: var(--text);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .edition-note a:hover,
+  .drawer-group .drawer-note a:hover,
+  .web-noscript a:hover { color: var(--text); }
+}
+
+/* Links on their own in a small line stay easy to hit on a phone; the text around them keeps its height. */
+@media (max-width: 600px), (pointer: coarse) {
+  .edition-note a,
+  .drawer-group .drawer-note a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
