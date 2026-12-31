@@ -1,0 +1,1301 @@
+{
+  "method": "Run scripts/benchmark-lite-engine.mjs. Each sampled move is reviewed twice with the shipped review code, once by each engine, from a cleared search table. Single-threaded Stockfish is deterministic, so the results repeat.",
+  "games": "Three standard Lichess games from the lichess-org API examples in tests/fixtures and the Opera Game. Forced moves and moves in the opening book are left out, because the review grades them without comparing engines' choices. Accuracy is over the sampled moves of each side, not whole games.",
+  "depth": 16,
+  "workers": 4,
+  "engines": {
+    "full": "991bede2f253ebb08ff01fcc48270f4b9c8e66b12d5bd5f8d6f52eb3e3b3a740",
+    "lite": "ee4f115bdb2d32cadf96cada104a05b5ec257d7ad6f57582190b49bc71f096de"
+  },
+  "source": {
+    "engine.js": "03a93238f12a3769089f4d0f9a50761b68da382e1d848bc53b6c753eb897f921",
+    "analysis.js": "5b72253f5932fbc98da35096b2ad5365a0a0cdb83088120cf097bf7b017c3c16",
+    "opening-book-data.js": "41324541706af813705eae78e3a98c86a17019a2d2ff89050a57d05a5cd9afab",
+    "tests/fixtures/lichess-games.json": "a1305fd85d543f0d02ea90b22182cbaec0b2f37bf70c13d9d301d27ed9e26832"
+  },
+  "decisions": {
+    "eligible": 305,
+    "sampled": 305
+  },
+  "sameGrade": 213,
+  "sameSeriousOrNot": 301,
+  "seriousByFull": 15,
+  "seriousOnlyByLite": 1,
+  "seriousMissedByLite": 3,
+  "sameBestMove": 198,
+  "meanAbsoluteLossDifference": 0.72,
+  "accuracy": {
+    "meanAbsoluteDifference": 1.5,
+    "largestDifference": 4.6,
+    "sides": [
+      {
+        "game": "tests/fixtures/lichess-games.json: draw",
+        "side": "White",
+        "moves": 59,
+        "full": 77.1,
+        "lite": 81.7
+      },
+      {
+        "game": "tests/fixtures/lichess-games.json: draw",
+        "side": "Black",
+        "moves": 59,
+        "full": 83.7,
+        "lite": 84.5
+      },
+      {
+        "game": "tests/fixtures/lichess-games.json: correspondence",
+        "side": "White",
+        "moves": 42,
+        "full": 85.1,
+        "lite": 83.9
+      },
+      {
+        "game": "tests/fixtures/lichess-games.json: correspondence",
+        "side": "Black",
+        "moves": 43,
+        "full": 84.5,
+        "lite": 83.5
+      },
+      {
+        "game": "tests/fixtures/lichess-games.json: liveComputer",
+        "side": "White",
+        "moves": 38,
+        "full": 89,
+        "lite": 91.2
+      },
+      {
+        "game": "tests/fixtures/lichess-games.json: liveComputer",
+        "side": "Black",
+        "moves": 39,
+        "full": 99.2,
+        "lite": 99.2
+      },
+      {
+        "game": "tests/player-games.test.js: the Opera Game",
+        "side": "White",
+        "moves": 13,
+        "full": 98.6,
+        "lite": 97.9
+      },
+      {
+        "game": "tests/player-games.test.js: the Opera Game",
+        "side": "Black",
+        "moves": 12,
+        "full": 70.4,
+        "lite": 68.9
+      }
+    ]
+  },
+  "gradeChangesFromFullToLite": {
+    "best to excellent": 38,
+    "excellent to best": 23,
+    "excellent to good": 9,
+    "good to excellent": 5,
+    "inaccuracy to excellent": 4,
+    "good to inaccuracy": 4,
+    "mistake to inaccuracy": 3,
+    "inaccuracy to good": 2,
+    "great to best": 1,
+    "inaccuracy to best": 1,
+    "blunder to mistake": 1,
+    "inaccuracy to mistake": 1
+  },
+  "gradeDifferences": [
+    {
+      "game": "tests/fixtures/lichess-games.json: draw",
+      "move": "5... cxd5",
+      "ply": 10,
+      "full": {
+        "grade": "excellent",
+        "loss": 1
+      },
+      "lite": {
+        "grade": "best",
+        "loss": 0
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: draw",
+      "move": "7... Nb6",
+      "ply": 14,
+      "full": {
+        "grade": "inaccuracy",
+        "loss": 6.5
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 2.3
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: draw",
+      "move": "9. Qe2+",
+      "ply": 17,
+      "full": {
+        "grade": "best",
+        "loss": 0
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 0.8
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: draw",
+      "move": "14... f6",
+      "ply": 28,
+      "full": {
+        "grade": "great",
+        "loss": 0
+      },
+      "lite": {
+        "grade": "best",
+        "loss": 0
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: draw",
+      "move": "17... Kg8",
+      "ply": 34,
+      "full": {
+        "grade": "good",
+        "loss": 4.5
+      },
+      "lite": {
+        "grade": "inaccuracy",
+        "loss": 7.4
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: draw",
+      "move": "18... Re8",
+      "ply": 36,
+      "full": {
+        "grade": "mistake",
+        "loss": 11.7
+      },
+      "lite": {
+        "grade": "inaccuracy",
+        "loss": 8.9
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: draw",
+      "move": "19. Rac1",
+      "ply": 37,
+      "full": {
+        "grade": "mistake",
+        "loss": 12.7
+      },
+      "lite": {
+        "grade": "inaccuracy",
+        "loss": 9.4
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: draw",
+      "move": "20. Be3",
+      "ply": 39,
+      "full": {
+        "grade": "mistake",
+        "loss": 11.3
+      },
+      "lite": {
+        "grade": "inaccuracy",
+        "loss": 7.7
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: draw",
+      "move": "21. Rfe1",
+      "ply": 41,
+      "full": {
+        "grade": "excellent",
+        "loss": 2
+      },
+      "lite": {
+        "grade": "best",
+        "loss": 0
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: draw",
+      "move": "21... g6",
+      "ply": 42,
+      "full": {
+        "grade": "good",
+        "loss": 3.6
+      },
+      "lite": {
+        "grade": "inaccuracy",
+        "loss": 5.6
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: draw",
+      "move": "23. Qd2",
+      "ply": 45,
+      "full": {
+        "grade": "good",
+        "loss": 4
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 1.8
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: draw",
+      "move": "24... Qd7",
+      "ply": 48,
+      "full": {
+        "grade": "inaccuracy",
+        "loss": 6.3
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 2.8
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: draw",
+      "move": "25. Bxd6",
+      "ply": 49,
+      "full": {
+        "grade": "excellent",
+        "loss": 1.8
+      },
+      "lite": {
+        "grade": "good",
+        "loss": 3.7
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: draw",
+      "move": "29... Nxe8",
+      "ply": 58,
+      "full": {
+        "grade": "inaccuracy",
+        "loss": 5.1
+      },
+      "lite": {
+        "grade": "good",
+        "loss": 5
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: draw",
+      "move": "30. Kf2",
+      "ply": 59,
+      "full": {
+        "grade": "best",
+        "loss": 0
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 0.3
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: draw",
+      "move": "30... Nc7",
+      "ply": 60,
+      "full": {
+        "grade": "best",
+        "loss": 0
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 1
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: draw",
+      "move": "31. Qb4",
+      "ply": 61,
+      "full": {
+        "grade": "excellent",
+        "loss": 1
+      },
+      "lite": {
+        "grade": "best",
+        "loss": 0
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: draw",
+      "move": "31... b6",
+      "ply": 62,
+      "full": {
+        "grade": "inaccuracy",
+        "loss": 6.1
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 1
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: draw",
+      "move": "36. Ke3",
+      "ply": 71,
+      "full": {
+        "grade": "best",
+        "loss": 0
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 0.2
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: draw",
+      "move": "39. Nc2",
+      "ply": 77,
+      "full": {
+        "grade": "best",
+        "loss": 0
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 0.4
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: draw",
+      "move": "40. a3",
+      "ply": 79,
+      "full": {
+        "grade": "good",
+        "loss": 4.9
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 2
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: draw",
+      "move": "40... Nc6",
+      "ply": 80,
+      "full": {
+        "grade": "excellent",
+        "loss": 2.9
+      },
+      "lite": {
+        "grade": "good",
+        "loss": 3.9
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: draw",
+      "move": "42. h4",
+      "ply": 83,
+      "full": {
+        "grade": "inaccuracy",
+        "loss": 5
+      },
+      "lite": {
+        "grade": "good",
+        "loss": 3.1
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: draw",
+      "move": "44. Ke4",
+      "ply": 87,
+      "full": {
+        "grade": "inaccuracy",
+        "loss": 6.5
+      },
+      "lite": {
+        "grade": "best",
+        "loss": 0
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: draw",
+      "move": "46... Kd7",
+      "ply": 92,
+      "full": {
+        "grade": "best",
+        "loss": 0
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 2.7
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: draw",
+      "move": "47. a4",
+      "ply": 93,
+      "full": {
+        "grade": "excellent",
+        "loss": 0.8
+      },
+      "lite": {
+        "grade": "good",
+        "loss": 4.6
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: draw",
+      "move": "48. gxh5",
+      "ply": 95,
+      "full": {
+        "grade": "good",
+        "loss": 4.1
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 1.5
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: draw",
+      "move": "50. Kf5",
+      "ply": 99,
+      "full": {
+        "grade": "good",
+        "loss": 4.4
+      },
+      "lite": {
+        "grade": "inaccuracy",
+        "loss": 7.5
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: draw",
+      "move": "51. Ne3",
+      "ply": 101,
+      "full": {
+        "grade": "best",
+        "loss": 0
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 0.5
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: draw",
+      "move": "52. Kg4",
+      "ply": 103,
+      "full": {
+        "grade": "best",
+        "loss": 0
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 1.5
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: draw",
+      "move": "53... Kc7",
+      "ply": 106,
+      "full": {
+        "grade": "best",
+        "loss": 0
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 0.6
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: draw",
+      "move": "54. Nd2",
+      "ply": 107,
+      "full": {
+        "grade": "blunder",
+        "loss": 32.4
+      },
+      "lite": {
+        "grade": "mistake",
+        "loss": 13.5
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: draw",
+      "move": "56. f4",
+      "ply": 111,
+      "full": {
+        "grade": "excellent",
+        "loss": 0.2
+      },
+      "lite": {
+        "grade": "best",
+        "loss": 0
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: draw",
+      "move": "60. Kf3",
+      "ply": 119,
+      "full": {
+        "grade": "best",
+        "loss": 0
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 0.2
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: correspondence",
+      "move": "7. Bg3",
+      "ply": 13,
+      "full": {
+        "grade": "best",
+        "loss": 0
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 1.9
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: correspondence",
+      "move": "7... Be7",
+      "ply": 14,
+      "full": {
+        "grade": "excellent",
+        "loss": 1.9
+      },
+      "lite": {
+        "grade": "good",
+        "loss": 3.8
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: correspondence",
+      "move": "9... Nh5",
+      "ply": 18,
+      "full": {
+        "grade": "best",
+        "loss": 0
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 1.3
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: correspondence",
+      "move": "12. Qc2",
+      "ply": 23,
+      "full": {
+        "grade": "best",
+        "loss": 0
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 0.3
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: correspondence",
+      "move": "14... O-O",
+      "ply": 28,
+      "full": {
+        "grade": "good",
+        "loss": 4.6
+      },
+      "lite": {
+        "grade": "inaccuracy",
+        "loss": 5.4
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: correspondence",
+      "move": "17. Qc3",
+      "ply": 33,
+      "full": {
+        "grade": "best",
+        "loss": 0
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 0.7
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: correspondence",
+      "move": "18... Bxe5",
+      "ply": 36,
+      "full": {
+        "grade": "best",
+        "loss": 0
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 0.9
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: correspondence",
+      "move": "20. Qxa7",
+      "ply": 39,
+      "full": {
+        "grade": "best",
+        "loss": 0
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 0.2
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: correspondence",
+      "move": "20... Ra8",
+      "ply": 40,
+      "full": {
+        "grade": "excellent",
+        "loss": 0.8
+      },
+      "lite": {
+        "grade": "best",
+        "loss": 0
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: correspondence",
+      "move": "22. Rfd1",
+      "ply": 43,
+      "full": {
+        "grade": "good",
+        "loss": 3.2
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 1.6
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: correspondence",
+      "move": "24. Kh1",
+      "ply": 47,
+      "full": {
+        "grade": "excellent",
+        "loss": 0.2
+      },
+      "lite": {
+        "grade": "best",
+        "loss": 0
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: correspondence",
+      "move": "26. Kg1",
+      "ply": 51,
+      "full": {
+        "grade": "best",
+        "loss": 0
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 0.1
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: correspondence",
+      "move": "27... Qh1+",
+      "ply": 54,
+      "full": {
+        "grade": "excellent",
+        "loss": 3
+      },
+      "lite": {
+        "grade": "good",
+        "loss": 4.4
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: correspondence",
+      "move": "29... Qh4",
+      "ply": 58,
+      "full": {
+        "grade": "best",
+        "loss": 0
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 0.1
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: correspondence",
+      "move": "30. a3",
+      "ply": 59,
+      "full": {
+        "grade": "best",
+        "loss": 0
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 0.5
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: correspondence",
+      "move": "31. Qb4+",
+      "ply": 61,
+      "full": {
+        "grade": "excellent",
+        "loss": 0.3
+      },
+      "lite": {
+        "grade": "best",
+        "loss": 0
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: correspondence",
+      "move": "36. Qxd5",
+      "ply": 71,
+      "full": {
+        "grade": "best",
+        "loss": 0
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 0.8
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: correspondence",
+      "move": "37. Qe6+",
+      "ply": 73,
+      "full": {
+        "grade": "excellent",
+        "loss": 0.8
+      },
+      "lite": {
+        "grade": "best",
+        "loss": 0
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: correspondence",
+      "move": "38. Rh1+",
+      "ply": 75,
+      "full": {
+        "grade": "excellent",
+        "loss": 0.2
+      },
+      "lite": {
+        "grade": "best",
+        "loss": 0
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: correspondence",
+      "move": "43. Rh3",
+      "ply": 85,
+      "full": {
+        "grade": "inaccuracy",
+        "loss": 9.5
+      },
+      "lite": {
+        "grade": "mistake",
+        "loss": 12.6
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: correspondence",
+      "move": "44. Kf1",
+      "ply": 87,
+      "full": {
+        "grade": "excellent",
+        "loss": 1.3
+      },
+      "lite": {
+        "grade": "best",
+        "loss": 0
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: liveComputer",
+      "move": "3... d5",
+      "ply": 6,
+      "full": {
+        "grade": "best",
+        "loss": 0
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 0.1
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: liveComputer",
+      "move": "4... a6",
+      "ply": 8,
+      "full": {
+        "grade": "best",
+        "loss": 0
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 0.7
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: liveComputer",
+      "move": "5... cxd4",
+      "ply": 10,
+      "full": {
+        "grade": "best",
+        "loss": 0
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 0.2
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: liveComputer",
+      "move": "7... e6",
+      "ply": 14,
+      "full": {
+        "grade": "excellent",
+        "loss": 0.6
+      },
+      "lite": {
+        "grade": "best",
+        "loss": 0
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: liveComputer",
+      "move": "8... Qb6",
+      "ply": 16,
+      "full": {
+        "grade": "excellent",
+        "loss": 1.3
+      },
+      "lite": {
+        "grade": "best",
+        "loss": 0
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: liveComputer",
+      "move": "11. h3",
+      "ply": 21,
+      "full": {
+        "grade": "good",
+        "loss": 4.8
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 1.3
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: liveComputer",
+      "move": "15... Nge7",
+      "ply": 30,
+      "full": {
+        "grade": "excellent",
+        "loss": 0.5
+      },
+      "lite": {
+        "grade": "best",
+        "loss": 0
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: liveComputer",
+      "move": "16. h4",
+      "ply": 31,
+      "full": {
+        "grade": "excellent",
+        "loss": 1.7
+      },
+      "lite": {
+        "grade": "best",
+        "loss": 0
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: liveComputer",
+      "move": "17. g3",
+      "ply": 33,
+      "full": {
+        "grade": "excellent",
+        "loss": 0.8
+      },
+      "lite": {
+        "grade": "best",
+        "loss": 0
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: liveComputer",
+      "move": "17... Nf5",
+      "ply": 34,
+      "full": {
+        "grade": "excellent",
+        "loss": 1
+      },
+      "lite": {
+        "grade": "best",
+        "loss": 0
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: liveComputer",
+      "move": "18... Rc8",
+      "ply": 36,
+      "full": {
+        "grade": "excellent",
+        "loss": 0.6
+      },
+      "lite": {
+        "grade": "best",
+        "loss": 0
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: liveComputer",
+      "move": "19. Bf4",
+      "ply": 37,
+      "full": {
+        "grade": "inaccuracy",
+        "loss": 7
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 1.9
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: liveComputer",
+      "move": "20. Kg2",
+      "ply": 39,
+      "full": {
+        "grade": "best",
+        "loss": 0
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 0.2
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: liveComputer",
+      "move": "20... Be7",
+      "ply": 40,
+      "full": {
+        "grade": "best",
+        "loss": 0
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 0.9
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: liveComputer",
+      "move": "21. Rb1",
+      "ply": 41,
+      "full": {
+        "grade": "excellent",
+        "loss": 1.6
+      },
+      "lite": {
+        "grade": "best",
+        "loss": 0
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: liveComputer",
+      "move": "22. Bd2",
+      "ply": 43,
+      "full": {
+        "grade": "best",
+        "loss": 0
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 0.1
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: liveComputer",
+      "move": "22... Nc2",
+      "ply": 44,
+      "full": {
+        "grade": "excellent",
+        "loss": 0.9
+      },
+      "lite": {
+        "grade": "best",
+        "loss": 0
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: liveComputer",
+      "move": "23... Rc6",
+      "ply": 46,
+      "full": {
+        "grade": "best",
+        "loss": 0
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 0.3
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: liveComputer",
+      "move": "24. Bf4",
+      "ply": 47,
+      "full": {
+        "grade": "excellent",
+        "loss": 1.2
+      },
+      "lite": {
+        "grade": "good",
+        "loss": 3.1
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: liveComputer",
+      "move": "25. Kh3",
+      "ply": 49,
+      "full": {
+        "grade": "excellent",
+        "loss": 1.5
+      },
+      "lite": {
+        "grade": "good",
+        "loss": 3.2
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: liveComputer",
+      "move": "27. Bxb1",
+      "ply": 53,
+      "full": {
+        "grade": "excellent",
+        "loss": 0.1
+      },
+      "lite": {
+        "grade": "best",
+        "loss": 0
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: liveComputer",
+      "move": "27... Rc3",
+      "ply": 54,
+      "full": {
+        "grade": "best",
+        "loss": 0
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 0.3
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: liveComputer",
+      "move": "28... Rxb3",
+      "ply": 56,
+      "full": {
+        "grade": "best",
+        "loss": 0
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 1.1
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: liveComputer",
+      "move": "29. Bxf5",
+      "ply": 57,
+      "full": {
+        "grade": "best",
+        "loss": 0
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 0.5
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: liveComputer",
+      "move": "30. Ne1",
+      "ply": 59,
+      "full": {
+        "grade": "best",
+        "loss": 0
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 0.9
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: liveComputer",
+      "move": "31... Rc4",
+      "ply": 62,
+      "full": {
+        "grade": "best",
+        "loss": 0
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 0.1
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: liveComputer",
+      "move": "32... a5",
+      "ply": 64,
+      "full": {
+        "grade": "excellent",
+        "loss": 0.2
+      },
+      "lite": {
+        "grade": "best",
+        "loss": 0
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: liveComputer",
+      "move": "35... b3",
+      "ply": 70,
+      "full": {
+        "grade": "best",
+        "loss": 0
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 0.2
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: liveComputer",
+      "move": "36. Rd1",
+      "ply": 71,
+      "full": {
+        "grade": "excellent",
+        "loss": 1.5
+      },
+      "lite": {
+        "grade": "best",
+        "loss": 0
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: liveComputer",
+      "move": "36... a4",
+      "ply": 72,
+      "full": {
+        "grade": "excellent",
+        "loss": 1.7
+      },
+      "lite": {
+        "grade": "best",
+        "loss": 0
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: liveComputer",
+      "move": "37. Rb1",
+      "ply": 73,
+      "full": {
+        "grade": "best",
+        "loss": 0
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 0.5
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: liveComputer",
+      "move": "37... Rc2",
+      "ply": 74,
+      "full": {
+        "grade": "best",
+        "loss": 0
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 1.4
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: liveComputer",
+      "move": "38. Kh2",
+      "ply": 75,
+      "full": {
+        "grade": "excellent",
+        "loss": 2.2
+      },
+      "lite": {
+        "grade": "good",
+        "loss": 3.2
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: liveComputer",
+      "move": "39... Bxg5",
+      "ply": 78,
+      "full": {
+        "grade": "best",
+        "loss": 0
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 0
+      }
+    },
+    {
+      "game": "tests/fixtures/lichess-games.json: liveComputer",
+      "move": "40. hxg5",
+      "ply": 79,
+      "full": {
+        "grade": "best",
+        "loss": 0
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 0
+      }
+    },
+    {
+      "game": "tests/player-games.test.js: the Opera Game",
+      "move": "7... Qe7",
+      "ply": 14,
+      "full": {
+        "grade": "best",
+        "loss": 0
+      },
+      "lite": {
+        "grade": "excellent",
+        "loss": 1.1
+      }
+    },
+    {
+      "game": "tests/player-games.test.js: the Opera Game",
+      "move": "8. Nc3",
+      "ply": 15,
+      "full": {
+        "grade": "excellent",
+        "loss": 1.6
+      },
+      "lite": {
+        "grade": "good",
+        "loss": 3.6
+      }
+    }
+  ]
+}

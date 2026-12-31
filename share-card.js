@@ -5,7 +5,8 @@ import { GRADE_GLYPHS } from "./grade-icons.js";
 
 export const CARD_WIDTH = 1200;
 export const CARD_HEIGHT = 630;
-export const PROJECT_ADDRESS = "github.com/FrankieBiz/ChessBot";
+// The web version: whoever sees the picture can try it at once, and it links to the extension and the source.
+export const PROJECT_ADDRESS = "frankiebiz.github.io/ChessBot";
 
 const COLOR = {
   bg: "#11100e", panel: "#181714", edge: "#1a1916", line: "#2f2c27", text: "#f3f1ec", secondary: "#c8c5be", muted: "#9c998f",
@@ -144,11 +145,12 @@ function boardSvg({ fen, orientation, colors, lastMove, reply, grade }) {
 /**
  * The card as an SVG document. `white` and `black` are { name, rating, accuracy }, `moment` is
  * { grade: { key, label, color, ink }, move, sentence } or null for a game with nothing to point at, and `measure`
- * is a (text, size, weight) => width function when a canvas can measure real text.
+ * is a (text, size, weight) => width function when a canvas can measure real text. `note` is the line at the bottom
+ * right, where the web version names its smaller engine.
  */
 export function shareCardSvg({
   sprite, fen, orientation = "w", colors, lastMove = null, reply = null, moment = null, title = "Game review", white, black,
-  result = "", opening = "", measure = estimateWidth,
+  result = "", opening = "", note = "Free game review", measure = estimateWidth,
 }) {
   const width = COLUMN.right - COLUMN.x;
   const parts = [
@@ -194,7 +196,7 @@ export function shareCardSvg({
   }
   parts.push(tag("rect", { x: COLUMN.x, y: 550, width, height: 1, fill: COLOR.line }));
   parts.push(text(PROJECT_ADDRESS, { x: COLUMN.x, y: 586, size: 18, weight: 600, fill: COLOR.secondary }));
-  parts.push(text("Free game review", { x: COLUMN.right, y: 586, size: 18, anchor: "end", fill: COLOR.muted }));
+  parts.push(text(note, { x: COLUMN.right, y: 586, size: 18, anchor: "end", fill: COLOR.muted }));
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" viewBox="0 0 ${CARD_WIDTH} ${CARD_HEIGHT}" font-family="${xmlText(SANS)}">${spriteDefinitions(sprite)}${parts.join("")}</svg>`;
 }

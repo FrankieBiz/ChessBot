@@ -26,6 +26,8 @@ npm run build
 
 Load `dist/chrome` as an unpacked extension in Chrome, or `dist/firefox/manifest.json` as a temporary add-on in Firefox. Rebuild after each change, then reload the extension.
 
+The build also writes `dist/web`, the no-install version with Stockfish's small network. To build only that, run `node scripts/build.mjs web`, then serve the folder with any static server, such as `python3 -m http.server --directory dist/web`. `npm run check:dist` checks that every import and asset in the built packages points to a file that exists. A push to `main` publishes `dist/web` to GitHub Pages.
+
 ## Translations
 
 The store name and summary are in `_locales/<language>/messages.json` and the store descriptions in `store/translations/`. They haven't been checked by native speakers, so corrections are welcome. `npm test` checks the lengths. The app itself is in English for now.

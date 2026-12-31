@@ -61,6 +61,25 @@ The web version is the same review page without the extension.
 - It asks Chess.com and Lichess for games in the same way as the extension, and only when you ask for a game or a player.
 - It has no AI Coach, so it never asks for an API key, and it adds nothing to other web pages.
 
+## Sharing a review
+
+Share is something you start, and nothing is uploaded when you use it.
+
+- **The image** is drawn on your computer. It shows the position, the move, both players' names and ratings, and the accuracy.
+- **The link** holds the game itself: the moves, the players' names and ratings, the result, the date, the time control and, when they fit, the clock times. All of it comes after the `#` in the address, which browsers do not send to the website. Anyone who has the link can see the game.
+- **Hide player names** replaces the names with White and Black in both. The ratings and the date stay.
+- If you use your device's share sheet, the app you pick receives the image and the link.
+
+A game opened from a shared link is not saved for practice.
+
+## The web version
+
+The [web version](https://frankiebiz.github.io/ChessBot/) runs the same pages without installing anything, and the rest of this policy applies to it with these differences:
+
+- It is hosted on GitHub Pages. Like any website, opening it sends GitHub your IP address and browser details. [GitHub's privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) applies. ChessBot adds no analytics, no cookies and no trackers.
+- Your settings, reviewed games and practice puzzles are kept in this browser's site data for the web version's address. Clearing the site's data deletes them. They are separate from the extension's.
+- AI Coach is not offered, so no API key is stored there.
+
 ## What ChessBot does not do
 
 - It does not sell your data or share it, except as described above.

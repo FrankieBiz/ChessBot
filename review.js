@@ -3,7 +3,7 @@ import { Chess, DEFAULT_POSITION } from "./vendor/chess.js/chess.js";
 import { COLOR, INPUT_EVENT_TYPE } from "./vendor/cm-chessboard/src/Chessboard.js";
 import { MARKER_TYPE } from "./vendor/cm-chessboard/src/extensions/markers/Markers.js";
 import {
-  clearPlayedMove, createBoard, markPlayedMove, normalizePieceSet, renderCoordinates, requestPromotion, setPieceSet,
+  PIECE_SETS, clearPlayedMove, createBoard, markPlayedMove, normalizePieceSet, renderCoordinates, requestPromotion, setPieceSet,
 } from "./board-setup.js";
 import { evalScale, firstSentence, gradeTone, moveActions, openingInvitation } from "./review-guide.js";
 import {
@@ -54,7 +54,7 @@ import { computeDecisionQuality } from "./decision-quality.js";
 import { drillHint, drillPrompt, drillRejection, drillSuccess, judgeDrillAttempt } from "./drills.js";
 import { dueCount, localDate } from "./deck.js";
 import { confirmedSide } from "./weakness.js";
-import { gameKeyFor, loadTraining, webStorageArea } from "./training-store.js";
+import { gameKeyFor, loadTraining, pageStorage, webStorageArea } from "./training-store.js";
 import { describeVariation, moveToUci, parseUciMove, replayVariation } from "./variation.js";
 import {
   HUMAN_MOVE_SEARCH_DEPTH, candidateCpScores, candidateScores, forecastHumanMoves, humanContext, moveFeatureRows,
@@ -71,10 +71,20 @@ import { EXAMPLE_REVIEW } from "./example-review.js";
 import {
   ChessComError, TIME_CLASSES, flaggedMoveText, initialsFor, tally,
 } from "./player-games.js";
+import { EDITION, WEB_VERSION } from "./edition.js";
+import { setupEdition } from "./edition-note.js";
+import { engineLoadingLabel } from "./engine-progress.js";
+import { namingSide } from "./share-card.js";
+import { createShareDialog } from "./share-dialog.js";
+import { LINK_MESSAGES, SharedLinkError, decodeGame, sharedGameCode, sharedGamePayload } from "./share-link.js";
 
 const extension = globalThis.browser ?? globalThis.chrome;
 // Everything ChessBot keeps on this computer. Outside the extension (the web version) it is Web Storage.
-const trainingArea = extension?.storage?.local ?? webStorageArea(globalThis.localStorage);
+const trainingArea = extension?.storage?.local ?? webStorageArea(pageStorage());
+// "Stockfish 19", or "Stockfish 19 lite" in the web version: named wherever the page describes the engine or its depth.
+const ENGINE_NAME = STOCKFISH.name;
+const depthText = (depth) => (EDITION === "web" ? `${ENGINE_NAME}, depth ${depth}` : `Depth ${depth}`);
+const APP_VERSION = extension?.runtime?.getManifest?.().version ?? (WEB_VERSION ? `${WEB_VERSION} (web)` : undefined);
 const SVG_NS = "http://www.w3.org/2000/svg";
 // Arrow kinds for a line played on the board or a variation's best move. Every engine arrow uses the shape layer.
 const ARROW_BEST = "best";
@@ -289,7 +299,7 @@ function badgeTextColor(hex) {
 /** A bug-report link with the version, browser and engine count. It contains no game data. */
 function reportUrl(error = "", engines = null) {
   return problemReportUrl({
-    version: extension?.runtime?.getManifest?.().version, userAgent: navigator.userAgent, engines, error,
+    version: APP_VERSION, userAgent: navigator.userAgent, engines, error,
   });
 }
 
@@ -2057,6 +2067,7 @@ async function runFullAnalysis({ fresh = false, snapshot = null } = {}) {
   const runId = ++state.analysisRunId;
   state.isAnalyzing = true;
   state.engineError = "";
+  webEdition.reviewStarted();
   dom.retryAnalysisBtn.classList.add("hidden");
   updateExportButtons();
   const depth = Number(dom.depthSelect.value) || 16;
@@ -2091,19 +2102,24 @@ async function runFullAnalysis({ fresh = false, snapshot = null } = {}) {
   let pool = null;
   let quickDone = 0;
   let deepTotal = 0;
+  // Stockfish's download, while this review waits for it.
+  const startedAt = performance.now();
+  let download = null;
+  let stopFollowing = () => {};
   let renderQueued = false;
   const touched = new Set();
   const showProgress = () => {
     const size = pool?.size ?? 1;
     const engines = `${size} ${size === 1 ? "engine" : "engines"}`;
     if (quickDone === 0) {
-      dom.progressLabel.textContent = `Loading Stockfish 19 · ${engines}…`;
+      const text = engineLoadingLabel({ name: ENGINE_NAME, engines: size, download, waitedMs: performance.now() - startedAt });
+      if (dom.progressLabel.textContent !== text) dom.progressLabel.textContent = text;
     } else if (quickDone < decisions) {
-      dom.progressLabel.textContent = `Stockfish 19 · quick pass ${quickDone} of ${decisions} moves · depth ${depth} · ${engines}`;
+      dom.progressLabel.textContent = `${ENGINE_NAME} · quick pass ${quickDone} of ${decisions} moves · depth ${depth} · ${engines}`;
       setProgress(quickDone / Math.max(1, decisions) * 50);
     } else {
       const checked = deepTotal - state.pendingPlies.size;
-      dom.progressLabel.textContent = `Stockfish 19 · checking close calls deeper · ${checked} of ${deepTotal} · ${engines}`;
+      dom.progressLabel.textContent = `${ENGINE_NAME} · checking close calls deeper · ${checked} of ${deepTotal} · ${engines}`;
       setProgress(50 + checked / Math.max(1, deepTotal) * 50);
     }
   };
@@ -2155,10 +2171,14 @@ async function runFullAnalysis({ fresh = false, snapshot = null } = {}) {
     resumeBatch = batch.hold();
     dom.progressBarWrap.classList.remove("hidden");
     setProgress(0);
-    dom.progressLabel.textContent = "Loading Stockfish 19…";
+    dom.progressLabel.textContent = `Loading ${ENGINE_NAME}…`;
     const size = enginePoolSize({ cores: navigator.hardwareConcurrency, memoryGB: navigator.deviceMemory });
     pool = enginePool = new EnginePool(() => new StockfishEngine(stockfish), size, engine);
     showProgress();
+    stopFollowing = stockfish.onProgress((progress) => {
+      download = progress;
+      if (quickDone === 0 && !stale()) showProgress();
+    });
 
     await runReview({
       positions: state.positions,
@@ -2189,7 +2209,7 @@ async function runFullAnalysis({ fresh = false, snapshot = null } = {}) {
     pool.close();
     if (enginePool === pool) enginePool = null;
     setProgress(100);
-    dom.progressLabel.textContent = "Stockfish 19 review complete";
+    dom.progressLabel.textContent = `${ENGINE_NAME} review complete`;
     setTimeout(() => {
       if (runId === state.analysisRunId) {
         dom.progressBarWrap.classList.add("hidden");
@@ -2235,6 +2255,7 @@ async function runFullAnalysis({ fresh = false, snapshot = null } = {}) {
     }
     // One after the other: the practice save may prune to make room, and the index write must not take that room.
     saves.push(recordReviewedGame(runId, reviewDepth).then(() => recordReviewIndex(runId, reviewDepth)));
+    webEdition.reviewFinished();
   } catch (err) {
     if (runId !== state.analysisRunId) return;
     pool?.abort();
@@ -2247,6 +2268,7 @@ async function runFullAnalysis({ fresh = false, snapshot = null } = {}) {
     dom.retryAnalysisBtn.classList.remove("hidden");
   } finally {
     Promise.allSettled(saves).then(() => resumeBatch());
+    stopFollowing();
     if (runId === state.analysisRunId) {
       state.isAnalyzing = false;
       dom.reanalyzeBtn.disabled = false;
@@ -2324,7 +2346,8 @@ function updateGuidedCta(ply) {
   if (ply >= lastPly && lastPly > 0) {
     const mistakes = getPlayerMistakePlies();
     if (mistakes.length > 0) {
-      dom.guidedNextBtn.textContent = `Retry your ${mistakes.length} mistake${mistakes.length > 1 ? "s" : ""}`;
+      const owner = forReader("your", state.gameMeta?.playedColor);
+      dom.guidedNextBtn.textContent = `Retry ${owner} ${mistakes.length} mistake${mistakes.length > 1 ? "s" : ""}`;
       dom.guidedNextBtn.disabled = false;
     } else {
       dom.guidedNextBtn.textContent = "Review complete";
@@ -2487,7 +2510,7 @@ async function checkCurrentDecision() {
       `${review.classification.label} → ${deeper.classification.label}`;
     const evidence = { stable: "Two deeper comparisons agree", single: "One deeper comparison", borderline: "Grade still uncertain" };
     state.deepChecks.set(ply, {
-      status: `Depth ${deeper.depth} · ${change} · ${deeper.winLoss.toFixed(1)} pts lost. ${evidence[deeper.searchConfidence]}.`,
+      status: `${depthText(deeper.depth)} · ${change} · ${deeper.winLoss.toFixed(1)} pts lost. ${evidence[deeper.searchConfidence]}.`,
       line: pvToSan(before.fen, comparison.root.pv),
       pv: comparison.root.pv.slice(0, 6),
     });
@@ -2513,6 +2536,11 @@ function moveTitle(ply) {
   return `${move.number}${move.color === "w" ? "." : "..."} ${move.san}`;
 }
 
+/** Coach text says "your" for the side that moved. When nobody knows which side the reader played, name that side. */
+function forReader(text, color) {
+  return state.gameMeta?.sideKnown ? text : namingSide(text, sideName(color));
+}
+
 /** The local coach's explanation of a reviewed move: a title, text and tag. */
 function moveInsight(ply) {
   const review = state.moveReviews[ply];
@@ -2520,7 +2548,7 @@ function moveInsight(ply) {
   if (review.book) {
     return { title: `${posAfter.move.san} is a book move`, text: review.book.name || "Recorded in the bundled opening book.", tag: review.book.eco };
   }
-  return generateLocalCoachInsight({
+  const insight = generateLocalCoachInsight({
     ChessClass: Chess,
     fenBefore: state.positions[ply - 1].fen,
     fenAfter: posAfter.fen,
@@ -2529,6 +2557,7 @@ function moveInsight(ply) {
     evalAfter: { eval: review.playedEval, bestMove: review.playedPv[1] },
     review,
   });
+  return { ...insight, text: forReader(insight.text, posAfter.move.color) };
 }
 
 /** Moves the invitation can consider: every reviewed move with its training priority. */
@@ -2703,7 +2732,7 @@ function renderCoachCard(ply) {
   const evalAfterStr = formatEval(review.playedEval);
   dom.evalDeltaText.textContent = `Best ${evalBeforeStr} · played ${evalAfterStr} · ${review.cpLoss} cp lost`;
   dom.engineLossText.textContent = `Engine expected-score loss ${review.winLoss.toFixed(1)} pts`;
-  dom.engineLossText.title = `Stockfish depth ${review.depth}. Expected-score loss uses the Lichess win-probability curve. This loss drives the move grade and move accuracy; game accuracy uses a Chess.com-compatible calibration.`;
+  dom.engineLossText.title = `${EDITION === "web" ? `${ENGINE_NAME},` : "Stockfish"} depth ${review.depth}. Expected-score loss uses the Lichess win-probability curve. This loss drives the move grade and move accuracy; game accuracy uses a Chess.com-compatible calibration.`;
   dom.moveAccuracyPill.textContent = review.forced ? "Only legal move" : `Move accuracy ${review.accuracy.toFixed(0)}%`;
   dom.moveAccuracyPill.title = review.forced
     ? "The only legal move scores 100%."
@@ -2723,7 +2752,7 @@ function renderCoachCard(ply) {
     single: "One comparison", stable: "Two depths agree", borderline: "Grade uncertain", forced: "Forced move",
     pending: "Checking deeper…",
   };
-  dom.gradeConfidenceText.textContent = `Depth ${review.depth} · ${searchEvidence[review.searchConfidence]}`;
+  dom.gradeConfidenceText.textContent = `${depthText(review.depth)} · ${searchEvidence[review.searchConfidence]}`;
   dom.gradeConfidenceText.classList.remove("hidden");
 
   if (review.pvSan) {
@@ -3599,7 +3628,7 @@ function startDrillModeIfAvailable() {
     dom.drillPromptText.className = "drill-prompt success";
     dom.drillPromptText.textContent = state.isAnalyzing
       ? "Still analyzing your game—mistakes will appear here once Stockfish finishes."
-      : "Zero Mistakes, Misses, or Blunders detected for your side in this game!";
+      : forReader("Zero Mistakes, Misses, or Blunders detected for your side in this game!", state.gameMeta?.playedColor);
     dom.drillControls.classList.add("hidden");
     dom.drillDoneCard.classList.add("hidden");
     return;
@@ -3645,7 +3674,7 @@ function loadCurrentDrillStep() {
   const label = rev.missedMate?.drill ? "Missed mate" : "Mistake";
   dom.drillCounter.textContent = `${label} ${state.drillIndex + 1} of ${state.drillPlies.length} • Move ${moveNum}`;
   dom.drillPromptText.className = "drill-prompt";
-  dom.drillPromptText.textContent = drillPrompt({ playedSan, review: rev });
+  dom.drillPromptText.textContent = forReader(drillPrompt({ playedSan, review: rev }), state.positions[mistakePly].move.color);
   dom.drillNextBtn.classList.add("hidden");
   dom.drillDoneCard.classList.add("hidden");
   renderDrillDots();
@@ -3696,7 +3725,8 @@ async function evaluateDrillAttempt(moveObj, attemptedUci, deliversMate, stillCu
   }
 
   playSound("error");
-  rejectDrillAttempt(drillRejection({ attemptSan: moveObj.san, judgement, review }), beforePos.fen, stillCurrent);
+  const rejection = forReader(drillRejection({ attemptSan: moveObj.san, judgement, review }), state.positions[mistakePly].move.color);
+  rejectDrillAttempt(rejection, beforePos.fen, stillCurrent);
 }
 
 function markDrillSolved(message, bestUci, mistakePly) {
@@ -3900,7 +3930,8 @@ dom.saveSettingsBtn.addEventListener("click", async () => {
 
   try {
     await trainingArea.set({
-      aiSettings: state.aiSettings,
+      // The web version has no AI Coach: its address is shared, so an API key must never be stored there.
+      ...(EDITION === "web" ? {} : { aiSettings: state.aiSettings }),
     });
     dom.settingsSavedMsg.textContent = "Saved locally.";
   } catch {
@@ -3922,7 +3953,7 @@ async function loadSavedSettings() {
       "lichessUsername",
       "soundEnabled",
     ]);
-    if (stored.aiSettings) {
+    if (stored.aiSettings && EDITION !== "web") {
       state.aiSettings = migrateCoachSettings({ ...state.aiSettings, ...stored.aiSettings });
     }
     if (typeof stored.soundEnabled === "boolean") {
@@ -4627,10 +4658,9 @@ function buildAnnotatedPgn() {
       variation: comment ? lineSteps(before.fen, state.evals[ply - 1]?.pv, 8) : null,
     });
   }
-  const version = extension?.runtime?.getManifest?.().version;
   return annotatedPgn({
     headers: state.gameHeaders ?? {}, moves,
-    annotator: `ChessBot${version ? ` ${version}` : ""} (Stockfish 19, depth ${dom.depthSelect.value})`,
+    annotator: `ChessBot${APP_VERSION ? ` ${APP_VERSION}` : ""} (${ENGINE_NAME}, depth ${dom.depthSelect.value})`,
   });
 }
 
@@ -4648,6 +4678,9 @@ function updateExportButtons() {
   }
   dom.copyPgnBtn.title = ready ? "Copy the game as PGN with evaluations, grades, and Stockfish's better lines"
     : "Available when the review finishes";
+  // A review that stopped part-way has no turning point to share.
+  shareBtn.disabled = !ready || !state.moveReviews.slice(1).every(Boolean);
+  shareBtn.title = shareBtn.disabled ? "Available when the review finishes" : "Share an image or a link to this game";
 }
 
 dom.copyPgnBtn.addEventListener("click", async () => {
@@ -4679,6 +4712,90 @@ dom.downloadPgnBtn.addEventListener("click", () => {
   showExportStatus("Saved");
 });
 
+// ── Sharing: an image of one moment, and a link that carries the game after "#" ───────────────────
+const shareBtn = document.getElementById("shareBtn");
+
+/** The board's square colours as they are drawn, so a shared picture follows the theme in Settings. */
+function boardColors() {
+  const fill = (color, fallback) => {
+    const square = dom.boardEl.querySelector(`.square.${color}`);
+    return (square && getComputedStyle(square).fill) || fallback;
+  };
+  return { light: fill("white", "#f0ead6"), dark: fill("black", "#5f7d4e") };
+}
+
+const shareDialog = createShareDialog({
+  onOpen: () => {
+    stopAutoplay();
+    rememberFocus();
+  },
+  onClose: restoreFocus,
+  readReview: () => ({
+    positions: state.positions, headers: state.gameHeaders, invitation: state.invitation, currentPly: state.currentPly,
+    white: state.gameMeta.white, black: state.gameMeta.black, result: state.gameMeta.result, opening: state.gameMeta.opening,
+    timeControl: state.gameMeta.timeControl, accuracy: state.gameAccuracy, orientation: state.orientation,
+    colors: boardColors(), spriteUrl: `./vendor/cm-chessboard/assets/${PIECE_SETS[state.pieceSet]}`,
+    note: EDITION === "web" ? `Reviewed with ${ENGINE_NAME}` : undefined,
+    momentOf: (ply) => {
+      const review = state.moveReviews[ply];
+      if (!review) return null;
+      const { key, label, color } = displayClassification(review);
+      return { grade: { key, label, color, ink: badgeTextColor(color) }, sentence: firstSentence(moveInsight(ply).text), reply: review.coachReply };
+    },
+  }),
+});
+shareBtn.addEventListener("click", () => shareDialog.open());
+
+let sharedLinkRun = 0;
+/**
+ * Load the game in the address's "#g=...". Returns { status } of "none", "loaded", "failed" with an error to show, or
+ * "replaced" when another link was opened while this one was read. The address is cleaned up either way, so a reload
+ * or a copied address never brings the game back by surprise.
+ */
+async function openSharedLink() {
+  const code = sharedGameCode(location.hash);
+  if (code === null) return { status: "none" };
+  const run = ++sharedLinkRun;
+  let error = "";
+  try {
+    const game = await decodeGame(code);
+    if (run !== sharedLinkRun) return { status: "replaced" };
+    shareDialog.close();
+    const result = loadGameFromPayload(sharedGamePayload(game));
+    if (result.ok) goToPly(game.ply, false);
+    else error = LINK_MESSAGES.damaged;
+  } catch (reason) {
+    console.warn("ChessBot: could not open a shared link", reason);
+    if (run !== sharedLinkRun) return { status: "replaced" };
+    error = reason instanceof SharedLinkError ? reason.message : LINK_MESSAGES.damaged;
+  }
+  history.replaceState(null, "", location.pathname);
+  return error ? { status: "failed", error } : { status: "loaded" };
+}
+
+/** A shared link opened in a tab that already shows ChessBot only changes the hash. */
+async function openLinkInThisTab() {
+  const { status, error } = await openSharedLink();
+  if (status === "loaded") {
+    startPanel.close();
+    runFullAnalysis();
+  } else if (status === "failed" && state.positions.length) {
+    showTrainingNotice(error);
+  } else if (status === "failed") {
+    await openStart({ error });
+  }
+}
+
+// ── The web version's own parts (edition-note.js); nothing here in the extension ──────────────────
+const webEdition = setupEdition({
+  area: trainingArea, engineName: ENGINE_NAME, userAgent: navigator.userAgent,
+  reviewSection: document.getElementById("accuracySection"), settingsAnchor: document.getElementById("reportGroup"),
+});
+if (EDITION === "web") {
+  dom.settingsBtn.title = "Settings";
+  dom.depthSelect.title = `Search depth for ${ENGINE_NAME}`;
+}
+
 async function bootstrap() {
   await loadSavedSettings();
   initBoard("w");
@@ -4694,8 +4811,17 @@ async function bootstrap() {
   // A queue that a reload interrupted is offered, never started.
   void batch.offerStored();
   const params = new URLSearchParams(location.search);
+  globalThis.addEventListener("hashchange", openLinkInThisTab);
+  const shared = await openSharedLink();
+  if (shared.status === "replaced") return;
+  if (shared.status === "loaded") {
+    runFullAnalysis();
+    return;
+  }
   if (params.has("batch") && openOwnGamesForBatch(Number(params.get("batch")))) return;
-  const startup = await openStartupGame({ params, area: trainingArea, loadTraining, load: loadGameFromPayload });
+  // A damaged link says so on the start panel, instead of opening whichever game was last reviewed.
+  const startup = shared.status === "failed" ? { ...shared, source: "shared-link" }
+    : await openStartupGame({ params, area: trainingArea, loadTraining, load: loadGameFromPayload });
   if (startup.missingGame) showTrainingNotice("That game is no longer saved for practice.");
   if (startup.status === "loaded") {
     // The Practice page links here with ?game=<gameKey>&ply=<ply> to open a saved game at that move.

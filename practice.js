@@ -27,12 +27,12 @@ import {
 } from "./progress.js";
 import { batchOffer, trendSections } from "./trend-view.js";
 import { EASY_FIND_CHANCE, PHASES, THEMES, reportFilter, weaknessReport } from "./weakness.js";
-import { PUZZLE_PREFIX, TrainingVersionError, loadTraining, saveResult, saveSettings, webStorageArea, withPracticeLock } from "./training-store.js";
+import { PUZZLE_PREFIX, TrainingVersionError, loadTraining, saveResult, saveSettings, pageStorage, webStorageArea, withPracticeLock } from "./training-store.js";
 import { StockfishSource } from "./engine-source.js";
 import { STOCKFISH } from "./vendor/stockfish/engine-config.js";
 
 const extension = globalThis.browser ?? globalThis.chrome;
-const area = extension?.storage?.local ?? webStorageArea(globalThis.localStorage);
+const area = extension?.storage?.local ?? webStorageArea(pageStorage());
 const PHASE_LABELS = { opening: "Opening", middlegame: "Middlegame", endgame: "Endgame" };
 const PIECE_MOTION_MS = 160;
 const NEWER_DATA = "Your saved practice data comes from a newer version of ChessBot. You can practice, but progress won't be saved.";
@@ -330,7 +330,7 @@ function renderScoresheet({ award = null } = {}) {
     dom.momentumText.textContent = momentum
       ? `Momentum ×${multiplierFor(momentum).toFixed(1)}: +${momentum} XP a solve. A missed day takes off 0.1; earned XP never goes down.`
       : "Momentum ×1.0. Each practice day after your first adds 0.1, up to ×1.5.";
-    dom.ratingText.textContent = `Practice rating ${progress.rating}. For this extension only, not a chess rating.`;
+    dom.ratingText.textContent = `Practice rating ${progress.rating}. For ChessBot practice only, not a chess rating.`;
   }
 
   const marks = known ? dayMarks(progress.days) : { days: 0, filled: 0 };
