@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { describeError, describeLoss, explainError } from "../coach-reasons.js";
+import { describeError, describeLoss, explainError, missedMatters } from "../coach-reasons.js";
 
 const explain = (input) => describeError(explainError({ phase: "middlegame", color: "w", ...input }), {
   san: input.san, bestSan: input.bestSan, color: input.color ?? "w",
 });
 
 test("losses cancel equal pieces and name the exchange", () => {
-  assert.deepEqual(describeLoss(["n"], ["p"]), { phrase: "your knight for a pawn", noun: "a piece for a pawn", left: ["n"] });
+  assert.deepEqual(describeLoss(["n"], ["p"]), { phrase: "your knight for a pawn", noun: "a piece for a pawn", left: ["n"], points: 2 });
   assert.equal(describeLoss(["r"], ["b"]).noun, "the exchange");
   assert.equal(describeLoss(["p", "p"], []).noun, "two pawns");
   assert.equal(describeLoss(["b"], ["n"]), null);
@@ -126,7 +126,7 @@ test("a capture later in the line is not blamed on the move unless it is a blund
   const input = {
     fenBefore: "6k1/8/8/4p3/8/8/3B4/K7 b - - 0 1", fenAfter: "6k1/8/8/4p3/8/8/3B4/K7 w - - 0 1",
   };
-  const line = ["g8f7", "d2c3", "f7e6", "a1b2", "e6d5", "b2c2", "d5e4", "c3e5"];
+  const line = ["g8f7", "d2c3", "f7e6", "a1b2", "e6d5", "b2c2", "d5c4", "c3e5"];
   const quiet = explainError({ ...input, fenAfter: "8/5k2/8/4p3/8/8/3B4/K7 w - - 1 2", playedUci: "g8f7", playedPv: line,
     bestPv: ["g8g7"], color: "b", phase: "endgame", winLoss: 8 });
   assert.equal(quiet.consequence, null);
@@ -134,7 +134,7 @@ test("a capture later in the line is not blamed on the move unless it is a blund
     bestPv: ["g8g7"], color: "b", phase: "endgame", winLoss: 31 });
   assert.equal(blunder.consequence.later, true);
   assert.match(describeError(blunder, { san: "Kf7", bestSan: "Kg7", color: "b" }).text,
-    /^Further along Stockfish's line, White wins a pawn: after Bc3 Ke6 Kb2 Kd5 Kc2 Ke4, Bxe5 takes the pawn on e5/);
+    /^Further along Stockfish's line, White wins a pawn: after Bc3 Ke6 Kb2 Kd5 Kc2 Kc4, Bxe5 takes the pawn on e5/);
 });
 
 test("a capture by the better move is described as a capture", () => {
@@ -187,3 +187,14 @@ test("recovering a piece the opponent just took is not a gain", () => {
   assert.equal(reasons.better, null);
 });
 
+
+test("the bigger half of the story comes first: what was missed, or what the move allowed", () => {
+  const loss = (points) => ({ phrase: "a pawn", noun: "a pawn", left: ["p"], points });
+  const material = (points, later = false) => ({ kind: "material", loss: loss(points), key: { san: "Bxh3", square: "h3", piece: "p", lead: [] }, why: "", underDefended: false, later });
+  const gain = { kind: "gain", gain: { phrase: "your rook and a pawn for a knight", noun: "material", left: ["r", "p"], points: 3 } };
+  const first = (consequence) => describeError({ consequence, better: gain, bestFact: null, fact: null, blunder: true }, { san: "gxf3", bestSan: "Nxd4", color: "w" }).text.split(". ")[0];
+  assert.equal(first(material(1)), "Nxd4 wins a rook and a pawn for a knight in Stockfish's line");
+  assert.equal(first(material(9, true)), "Nxd4 wins a rook and a pawn for a knight in Stockfish's line", "a loss far down the line is not the lead");
+  assert.match(first(material(5)), /^Black wins a pawn/, "a bigger immediate loss stays first");
+  assert.equal(missedMatters({ consequence: { kind: "king", checks: ["Qh4+"] }, better: gain }), false);
+});

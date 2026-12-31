@@ -3,17 +3,26 @@ import { Chess, DEFAULT_POSITION } from "./vendor/chess.js/chess.js";
 import { COLOR, INPUT_EVENT_TYPE } from "./vendor/cm-chessboard/src/Chessboard.js";
 import { MARKER_TYPE } from "./vendor/cm-chessboard/src/extensions/markers/Markers.js";
 import {
-  clearPlayedMove, createBoard, markPlayedMove, normalizePieceSet, renderCoordinates, requestPromotion, setPieceSet,
+  PIECE_SETS, clearPlayedMove, createBoard, markPlayedMove, normalizePieceSet, renderCoordinates, requestPromotion, setPieceSet,
 } from "./board-setup.js";
-import { evalScale, firstSentence, gradeTone, moveActions, openingInvitation } from "./review-guide.js";
 import {
-  ACCURACY_MODEL_VERSION,
+  accuracyState, checkPriority, comfortScroll, evalScale, firstSentence, gradeTone, invitationHeadline, invitationLine, invitationStep,
+  moveActions, openingInvitation,
+} from "./review-guide.js";
+import {
+  keyMoments, nextMoment, previousMoment, puzzleLine, resultHeadline, savedPuzzles, walkButton, walkProgress,
+} from "./key-moments.js";
+import { boardTakesKeys, escapeTarget, reviewKeyCommand, tabKeyTarget, trapTarget } from "./review-keys.js";
+import { clockText, clocksAt } from "./move-clocks.js";
+import { attachBoardKeyboard } from "./board-keyboard.js";
+import {
   CLASSIFICATIONS,
   StockfishEngine,
   computeACPL,
   computeGameAccuracy,
   computeProGameAccuracy,
   formatEval,
+  evalToWinForColor,
   evalToWinWhite,
 } from "./engine.js";
 import {
@@ -23,13 +32,17 @@ import {
 } from "./coach.js";
 
 import {
-  analyzeGamePosition, compareRootMoves, deepCheckDecision, displayTagText, effectiveGameResult, parseReviewGame, scoreDecision, terminalPosition,
+  analyzeGamePosition, compareRootMoves, deepCheckDecision, parseReviewGame, scoreDecision, terminalPosition,
 } from "./analysis.js";
 import { EnginePool, enginePoolSize } from "./engine-pool.js";
 import { runReview } from "./review-run.js";
+import { parseUci, pvToSan, scoreMove } from "./review-scoring.js";
+import { createBatchReview, isOwnList } from "./batch-review.js";
+import { createBatchUi } from "./batch-ui.js";
+import { REVIEW_INDEX_KEY, describeGame, savePracticeReview, saveReviewIndex } from "./review-record.js";
+import { createReviewCache, snapshotFits, snapshotReview, unpackSnapshot } from "./review-cache.js";
 import { AI_PRESETS, CoachError, CoachRequests, coachEndpoint, coachErrorMessage, coachFetchError, coachReplyText, coachRequestBody, migrateCoachSettings } from "./coach-api.js";
-import { coachEvidence } from "./coach-evidence.js";
-import { findTactic, reviewTactics } from "./motifs.js";
+import { findTactic } from "./motifs.js";
 import { captureGain, describeThreat, lineSteps, threatFen } from "./lines.js";
 import {
   BOARD_PREF_DEFAULTS, BOARD_PREF_KEYS, BOARD_THEMES, applyBoardPrefsToRoot, boardPrefChanges, normalizeBoardPref,
@@ -38,37 +51,56 @@ import {
 import {
   arrowLine, arrowParts, buildSvg, legendParts, lineArrowKind, makeShape, shapeColor, squareAt, squareCenter, toggleShape,
 } from "./board-shapes.js";
-import { annotatedPgn, GRADE_NAG, mistakeComment, pgnFileName, swingText } from "./annotated-pgn.js";
-import { explainError } from "./coach-reasons.js";
+import { annotatedPgn, annotatorTag, commentReason, GRADE_NAG, mistakeComment, pgnFileName, swingText } from "./annotated-pgn.js";
+import { answerCapture, captureQuestion } from "./capture-question.js";
+import { guardedInsight, hidesAnswer } from "./retry-guard.js";
+import { scoreAfter, swingSentence } from "./swing-text.js";
+import { REPLY_PAUSE_MS, StepTimer, describeWrongTry, solveReason } from "./retry-feedback.js";
 import { problemReportUrl } from "./report.js";
 import {
   advantagePoints, areaPath, formatSeconds, linePath, moveLabel, moveTimes, phaseDivisions, plyAt,
 } from "./eval-chart.js";
-import { bookForReview, findBookMoves } from "./opening-book.js";
 import { BOOK_MAX_PLY } from "./opening-book-data.js";
 import { OPENING_EXPLORER_SAMPLE, openingChoices } from "./opening-explorer.js";
-import { comparePersonalPerformance, peerDecisionPrediction, peerPerformance } from "./performance.js";
+import { comparePersonalPerformance, peerPerformance } from "./performance.js";
 import { trainingPriority } from "./practical-model.js";
 import { computeDecisionQuality } from "./decision-quality.js";
 import { drillHint, drillPrompt, drillRejection, drillSuccess, judgeDrillAttempt } from "./drills.js";
-import { dueCount, localDate, puzzlesFromDecisions } from "./deck.js";
-import { confirmedSide, gameAccuracy, gameDate, pgnSideFor, summarizeGame, userDecisions, userResult } from "./weakness.js";
-import { gameKeyFor, loadTraining, saveReview, webStorageArea } from "./training-store.js";
+import { addDays, dueCount, localDate } from "./deck.js";
+import { confirmedSide } from "./weakness.js";
+import { gameKeyFor, loadTraining, movedGame, pageStorage, webStorageArea } from "./training-store.js";
 import { describeVariation, moveToUci, parseUciMove, replayVariation } from "./variation.js";
 import {
   HUMAN_MOVE_SEARCH_DEPTH, candidateCpScores, candidateScores, forecastHumanMoves, humanContext, moveFeatureRows,
 } from "./human-move-model.js";
 import { HUMAN_MOVE_MODEL } from "./human-move-data.js";
-import { STOCKFISH_WORKER_PATH } from "./vendor/stockfish/engine-config.js";
+import { StockfishSource } from "./engine-source.js";
+import { STOCKFISH } from "./vendor/stockfish/engine-config.js";
 import { MoveListSync } from "./move-list-sync.js";
-import { loadRecentGame, openStartupGame, practiceSaveNotice, recordedRating, stoppedReviewCard } from "./review-start.js";
+import { pgnErrorText } from "./pgn-errors.js";
 import {
-  ChessComError, TIME_CLASSES, createChessComClient, flaggedMoveText, initialsFor, normalizeUsername, pruneReviewIndex,
-  reviewSummary, tally,
+  REVIEW_DEPTH_KEY, endOpenRequest, openStartupGame, pastedGame, practiceSaveNotice, recordedRating, rememberRecentGame, reviewDepthFrom, stoppedReviewCard,
+} from "./review-start.js";
+import { DEFAULT_SITE, SITES, createSiteClients, siteOfGame } from "./game-sites.js";
+import { ANONYMOUS, LichessError } from "./lichess-games.js";
+import { createStartPanel } from "./start-panel.js";
+import { EXAMPLE_REVIEW } from "./example-review.js";
+import {
+  ChessComError, flaggedMoveText, initialsFor, tally,
 } from "./player-games.js";
+import { EDITION, WEB_VERSION } from "./edition.js";
+import { setupEdition } from "./edition-note.js";
+import { engineLoadingLabel } from "./engine-progress.js";
+import { createShareDialog } from "./share-dialog.js";
+import { LINK_MESSAGES, SharedLinkError, decodeGame, sharedGameCode, sharedGamePayload } from "./share-link.js";
 
 const extension = globalThis.browser ?? globalThis.chrome;
-const trainingArea = extension?.storage?.local ?? webStorageArea(globalThis.localStorage);
+// Everything ChessBot keeps on this computer. Outside the extension (the web version) it is Web Storage.
+const trainingArea = extension?.storage?.local ?? webStorageArea(pageStorage());
+// "Stockfish 19", or "Stockfish 19 lite" in the web version: named wherever the page describes the engine or its depth.
+const ENGINE_NAME = STOCKFISH.name;
+const depthText = (depth, engine = state.reviewEngine) => (EDITION === "web" ? `${engine}, depth ${depth}` : `Depth ${depth}`);
+const APP_VERSION = extension?.runtime?.getManifest?.().version ?? (WEB_VERSION ? `${WEB_VERSION} (web)` : undefined);
 const SVG_NS = "http://www.w3.org/2000/svg";
 // Arrow kinds for a line played on the board or a variation's best move. Every engine arrow uses the shape layer.
 const ARROW_BEST = "best";
@@ -218,8 +250,23 @@ const state = {
   answerArrow: null,
   // The engine arrow of a line playing on the board or a variation's best move, on the position it belongs to.
   lineArrow: null,
-  // The review's invitation at the starting position, once the review has finished.
+  // Where the review opens (openingInvitation), once every move has a grade.
   invitation: { kind: "pending" },
+  // Every move has a grade. Deeper checks may still change some of them.
+  graded: false,
+  // The depth of the review on the page. The picker can change without a new review, and a cached one can be deeper.
+  reviewDepth: null,
+  // The engine behind it: the example's isn't always this page's own.
+  reviewEngine: ENGINE_NAME,
+  // The reader has pressed, stepped or picked something since the review began, so nothing moves by itself any more.
+  readerActed: false,
+  // `shown`: the move last opened or offered. `changed`: a deeper check replaced an earlier answer. `watch`: the leading candidates still being checked. `fixed`: they settled.
+  // `open`: the invitation the board is on, while the reader stays there. `offer`: a changed answer, waiting in the footer.
+  lead: { shown: null, changed: false, watch: [], fixed: false, open: null, offer: null },
+  // The guided walk (key-moments.js), and its end.
+  moments: [],
+  recap: false,
+  savedPuzzles: null,
   // The latest evaluation of the variation position, so a threat can be judged against it.
   variationEval: null,
   boardEpoch: 0,
@@ -234,9 +281,19 @@ const state = {
   drillSolvedSet: new Set(),
   drillSolved: false,
   drillChecking: false,
+  // A wrong try is on the board, with or without its reply: Try again, or the next press, puts the puzzle back.
+  drillRefuted: false,
+  // The move that solved the drill, with Stockfish's line for it: { uci, pv }.
+  drillMove: null,
+  // Plies whose better move the player has found or asked to see. Until then the text keeps it back.
+  answerShown: new Set(),
+  // The answer to "What if they take?", for the position `base` it starts from. `run` outdates a search in flight.
+  take: { run: 0, base: -1, text: "", busy: false },
+  // The move the reader was on when the retry began.
+  drillReturnPly: null,
 
-  // The saved Chess.com username from Settings, and the way back to a games list row (see backToGames).
-  savedUsername: "",
+  // The player's own usernames by site, and the way back to a games list row (see backToGames).
+  accounts: { chesscom: "", lichess: "" },
   gamesReturn: null,
   // Each side's game accuracy for the loaded game, as the scoreboard shows it.
   gameAccuracy: { w: null, b: null },
@@ -263,6 +320,9 @@ function reducedMotion() {
 }
 
 let board = null;
+// Every engine on this page runs one shared copy of Stockfish.
+const stockfish = new StockfishSource(STOCKFISH);
+const reviewCache = createReviewCache();
 let engine = null;
 let enginePool = null;
 
@@ -280,7 +340,7 @@ function badgeTextColor(hex) {
 /** A bug-report link with the version, browser and engine count. It contains no game data. */
 function reportUrl(error = "", engines = null) {
   return problemReportUrl({
-    version: extension?.runtime?.getManifest?.().version, userAgent: navigator.userAgent, engines, error,
+    version: APP_VERSION, userAgent: navigator.userAgent, engines, error, edition: EDITION,
   });
 }
 
@@ -295,6 +355,7 @@ const dom = {
   gameMetaSubtitle: document.getElementById("gameMetaSubtitle"),
   depthSelect: document.getElementById("depthSelect"),
   reanalyzeBtn: document.getElementById("reanalyzeBtn"),
+  depthMenuLabel: document.getElementById("depthMenuLabel"),
   pastePgnBtn: document.getElementById("pastePgnBtn"),
   soundToggleBtn: document.getElementById("soundToggleBtn"),
   soundOnIcon: document.getElementById("soundOnIcon"),
@@ -310,10 +371,12 @@ const dom = {
   topPlayerSlot: document.getElementById("topPlayerSlot"),
   topCapturedPieces: document.getElementById("topCapturedPieces"),
   topMaterialLead: document.getElementById("topMaterialLead"),
+  topClock: document.getElementById("topClock"),
 
   bottomPlayerSlot: document.getElementById("bottomPlayerSlot"),
   bottomCapturedPieces: document.getElementById("bottomCapturedPieces"),
   bottomMaterialLead: document.getElementById("bottomMaterialLead"),
+  bottomClock: document.getElementById("bottomClock"),
 
   evalBar: document.getElementById("evalBar"),
   evalFillWhite: document.getElementById("evalFillWhite"),
@@ -375,20 +438,18 @@ const dom = {
   gamesCloseBtn: document.getElementById("gamesCloseBtn"),
   gamesFilter: document.getElementById("gamesFilter"),
   gamesBody: document.getElementById("gamesBody"),
+  gamesClaim: document.getElementById("gamesClaim"),
+  gamesClaimBtn: document.getElementById("gamesClaimBtn"),
   gamesBackBar: document.getElementById("gamesBackBar"),
   gamesBackBtn: document.getElementById("gamesBackBtn"),
   gamesBackLabel: document.getElementById("gamesBackLabel"),
-  reviewEmpty: document.getElementById("reviewEmpty"),
-  emptyGamesBtn: document.getElementById("emptyGamesBtn"),
-  emptyPgnBtn: document.getElementById("emptyPgnBtn"),
-  emptySettingsBtn: document.getElementById("emptySettingsBtn"),
-  emptyUsernameHint: document.getElementById("emptyUsernameHint"),
 
   coachCard: document.getElementById("coachCard"),
   moveBadge: document.getElementById("moveBadge"),
   moveHeadline: document.getElementById("moveHeadline"),
   coachMotifTag: document.getElementById("coachMotifTag"),
   moveSubline: document.getElementById("moveSubline"),
+  moveCost: document.getElementById("moveCost"),
   evalDeltaStrip: document.getElementById("evalDeltaStrip"),
   evalDeltaText: document.getElementById("evalDeltaText"),
   practicalImpactText: document.getElementById("practicalImpactText"),
@@ -410,6 +471,9 @@ const dom = {
   analysisDetails: document.getElementById("analysisDetails"),
   coachMoreText: document.getElementById("coachMoreText"),
   moveAnnouncer: document.getElementById("moveAnnouncer"),
+  reviewAnnouncer: document.getElementById("reviewAnnouncer"),
+  cardContext: document.getElementById("cardContext"),
+  moveTimeText: document.getElementById("moveTimeText"),
   showBestLineBtn: document.getElementById("showBestLineBtn"),
   coachReply: document.getElementById("coachReply"),
   coachReplyText: document.getElementById("coachReplyText"),
@@ -424,7 +488,22 @@ const dom = {
   aiCoachText: document.getElementById("aiCoachText"),
   guidedPrevBtn: document.getElementById("guidedPrevBtn"),
   guidedNextBtn: document.getElementById("guidedNextBtn"),
-  guidedFooter: document.getElementById("guidedFooter"),
+  guidedMomentBtn: document.getElementById("guidedMomentBtn"),
+  walkLabel: document.getElementById("walkLabel"),
+  walkProgress: document.getElementById("walkProgress"),
+  leadOffer: document.getElementById("leadOffer"),
+  leadOfferText: document.getElementById("leadOfferText"),
+  leadOfferBtn: document.getElementById("leadOfferBtn"),
+
+  recapCard: document.getElementById("recapCard"),
+  recapTitle: document.getElementById("recapTitle"),
+  recapDetail: document.getElementById("recapDetail"),
+  recapAccuracy: document.getElementById("recapAccuracy"),
+  recapMomentsWrap: document.getElementById("recapMomentsWrap"),
+  recapMoments: document.getElementById("recapMoments"),
+  recapPuzzles: document.getElementById("recapPuzzles"),
+  recapRetryBtn: document.getElementById("recapRetryBtn"),
+  recapPracticeLink: document.getElementById("recapPracticeLink"),
 
   evalGraphSvg: document.getElementById("evalGraphSvg"),
   evalGraphWrap: document.getElementById("evalGraphWrap"),
@@ -444,6 +523,7 @@ const dom = {
   accWhiteName: document.getElementById("accWhiteName"),
   accWhiteVal: document.getElementById("accWhiteVal"),
   accWhiteYou: document.getElementById("accWhiteYou"),
+  accWhiteState: document.getElementById("accWhiteState"),
   accuracyRefWhite: document.getElementById("accuracyRefWhite"),
   acplWhiteVal: document.getElementById("acplWhiteVal"),
   qualityWhiteVal: document.getElementById("qualityWhiteVal"),
@@ -451,6 +531,7 @@ const dom = {
   accBlackName: document.getElementById("accBlackName"),
   accBlackVal: document.getElementById("accBlackVal"),
   accBlackYou: document.getElementById("accBlackYou"),
+  accBlackState: document.getElementById("accBlackState"),
   allGradesBtn: document.getElementById("allGradesBtn"),
   accuracyRefBlack: document.getElementById("accuracyRefBlack"),
   acplBlackVal: document.getElementById("acplBlackVal"),
@@ -472,6 +553,11 @@ const dom = {
   drillCounter: document.getElementById("drillCounter"),
   drillDots: document.getElementById("drillDots"),
   drillPromptText: document.getElementById("drillPromptText"),
+  drillDetail: document.getElementById("drillDetail"),
+  drillTryAgainBtn: document.getElementById("drillTryAgainBtn"),
+  drillTakeBtn: document.getElementById("drillTakeBtn"),
+  drillTakeText: document.getElementById("drillTakeText"),
+  takeText: document.getElementById("takeText"),
   drillControls: document.getElementById("drillControls"),
   drillHintBtn: document.getElementById("drillHintBtn"),
   drillRevealBtn: document.getElementById("drillRevealBtn"),
@@ -479,6 +565,7 @@ const dom = {
   drillDoneCard: document.getElementById("drillDoneCard"),
   drillDoneSummary: document.getElementById("drillDoneSummary"),
   drillRestartBtn: document.getElementById("drillRestartBtn"),
+  drillExitBtn: document.getElementById("drillExitBtn"),
 
   settingsBackdrop: document.getElementById("settingsBackdrop"),
   settingsDrawer: document.getElementById("settingsDrawer"),
@@ -495,19 +582,14 @@ const dom = {
   aiModelInput: document.getElementById("aiModelInput"),
   aiApiKeyInput: document.getElementById("aiApiKeyInput"),
   fallbackUsernameInput: document.getElementById("fallbackUsernameInput"),
+  lichessUsernameInput: document.getElementById("lichessUsernameInput"),
+  accountsSavedMsg: document.getElementById("accountsSavedMsg"),
+  lichessButtonField: document.getElementById("lichessButtonField"),
+  lichessOnBtn: document.getElementById("lichessOnBtn"),
+  lichessOffBtn: document.getElementById("lichessOffBtn"),
   saveSettingsBtn: document.getElementById("saveSettingsBtn"),
   settingsSavedMsg: document.getElementById("settingsSavedMsg"),
 
-  pgnModalBackdrop: document.getElementById("pgnModalBackdrop"),
-  pgnErrorBanner: document.getElementById("pgnErrorBanner"),
-  closePgnModalBtn: document.getElementById("closePgnModalBtn"),
-  cancelPgnBtn: document.getElementById("cancelPgnBtn"),
-  loadPgnConfirmBtn: document.getElementById("loadPgnConfirmBtn"),
-  pgnColorSelect: document.getElementById("pgnColorSelect"),
-  pgnPracticeCheck: document.getElementById("pgnPracticeCheck"),
-  pgnTextarea: document.getElementById("pgnTextarea"),
-  recentGamesWrap: document.getElementById("recentGamesWrap"),
-  recentGamesList: document.getElementById("recentGamesList"),
 };
 
 function applyBoardTheme(themeName) {
@@ -628,6 +710,24 @@ function setAccuracyValue(valEl, value) {
   valEl.classList.remove("is-empty");
 }
 
+const ACCURACY_STATE_LABEL = { reviewing: "Reviewing", settling: "Checking", stopped: "Not finished" };
+const ACCURACY_STATE_TITLE = {
+  reviewing: "The score appears once every move by this player has a grade",
+  settling: "Deeper checks can still change this score",
+  stopped: "The review stopped before every move had a grade",
+};
+
+/** One side's score and how far to trust it. No number is printed until every move of that side has a grade. */
+function setAccuracyState(valEl, stateEl, value, trust) {
+  const known = trust === "settling" || trust === "final";
+  setAccuracyValue(valEl, known ? value : null);
+  valEl.classList.toggle("is-settling", trust === "settling");
+  stateEl.textContent = ACCURACY_STATE_LABEL[trust] ?? "";
+  stateEl.title = ACCURACY_STATE_TITLE[trust] ?? "";
+  stateEl.classList.toggle("hidden", !stateEl.textContent);
+  return known;
+}
+
 /** The Lichess-style number and, when supplied by the Chess.com API, Chess.com's own score. */
 function setAccuracyDetails(element, lichess, chesscom) {
   const parts = [];
@@ -644,6 +744,9 @@ function availableTab(tabName) {
 
 function switchTab(tabName) {
   tabName = availableTab(tabName);
+  // A retry goes back to where it began, not to the puzzle's position.
+  if (tabName === "drills" && state.activeTab !== "drills") state.drillReturnPly = state.currentPly;
+  if (tabName !== "review" && state.recap) closeRecap();
   state.activeTab = tabName;
   if (tabName !== "review") cancelDeepCheck();
   const map = {
@@ -666,12 +769,9 @@ function switchTab(tabName) {
     exitDrillMode();
   }
   renderDeepCheck(state.currentPly);
+  if (tabName === "moves" && state.positions.length) highlightActiveMoveInList(state.currentPly);
 }
 
-dom.pgnTextarea.addEventListener("input", () => {
-  const side = pgnSideFor(dom.pgnTextarea.value, [dom.fallbackUsernameInput.value]);
-  if (side) dom.pgnColorSelect.value = side;
-});
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) refreshPracticeBadge();
 });
@@ -679,17 +779,34 @@ dom.tabReviewBtn.addEventListener("click", () => switchTab("review"));
 dom.tabMovesBtn.addEventListener("click", () => switchTab("moves"));
 dom.tabDrillsBtn.addEventListener("click", () => switchTab("drills"));
 
-// Arrow keys, Home and End move between the tabs, as in any tab list; they never step through the game here.
-dom.tabReviewBtn.parentElement.addEventListener("keydown", (event) => {
+// The last thing the reader used. Focus that a click moved is not keyboard focus, whatever is pressed next.
+let lastInput = "pointer";
+window.addEventListener("pointerdown", () => { lastInput = "pointer"; }, true);
+window.addEventListener("keydown", () => { lastInput = "key"; }, true);
+
+/** Tells whether focus inside `element` came from the keyboard. A press there means it didn't, until focus comes back. */
+function keyboardFocus(element) {
+  let fromKeyboard = false;
+  element.addEventListener("pointerdown", () => { fromKeyboard = false; }, true);
+  element.addEventListener("focus", () => { fromKeyboard = lastInput === "key"; }, true);
+  return () => fromKeyboard;
+}
+
+// Reached from the keyboard, the tabs take the arrow keys, Home and End, as in any tab list. After a click on a tab
+// those keys keep stepping through the game.
+const tabList = dom.tabReviewBtn.parentElement;
+const tabsFromKeyboard = keyboardFocus(tabList);
+tabList.addEventListener("keydown", (event) => {
   const tabs = [[dom.tabReviewBtn, "review"], [dom.tabMovesBtn, "moves"], [dom.tabDrillsBtn, "drills"]]
     .filter(([, name]) => availableTab(name) === name);
-  const index = tabs.findIndex(([button]) => button === document.activeElement);
-  if (index < 0) return;
-  const next = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: tabs.length - 1 }[event.key];
-  if (next === undefined) return;
+  const next = tabKeyTarget({
+    key: event.key, fromKeyboard: tabsFromKeyboard(), index: tabs.findIndex(([button]) => button === document.activeElement), count: tabs.length,
+  });
+  if (next === null) return;
   event.preventDefault();
   event.stopPropagation();
-  const [button, name] = tabs[(next + tabs.length) % tabs.length];
+  const [button, name] = tabs[next];
+  noteReader();
   switchTab(name);
   button.focus();
 });
@@ -770,16 +887,45 @@ function setupMenu(button, panel, onOpen = () => {}) {
     list[(index + (event.key === "ArrowDown" ? 1 : -1) + list.length) % list.length]?.focus();
   });
   panel.addEventListener("click", (event) => {
-    const item = event.target.closest("[data-proxy]");
+    const item = event.target.closest(".menu-item");
     if (!item) return;
     close(false);
     button.focus({ preventScroll: true });
-    document.getElementById(item.dataset.proxy)?.click();
+    // An item without a proxy is the control itself, and has already done its work.
+    if (item.dataset.proxy) document.getElementById(item.dataset.proxy)?.click();
   });
   document.addEventListener("pointerdown", (event) => {
     if (!panel.contains(event.target) && !button.contains(event.target)) close(false);
   });
 }
+
+const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+
+/** Keep Tab inside an open dialog. A press on its plain text focuses the dialog itself, so Tab still starts from there. */
+function trapFocus(dialog) {
+  dialog.tabIndex = -1;
+  dialog.addEventListener("keydown", (event) => {
+    if (event.key !== "Tab") return;
+    const controls = [...dialog.querySelectorAll(FOCUSABLE)].filter((control) => control.offsetParent !== null);
+    const target = trapTarget({ index: controls.indexOf(document.activeElement), count: controls.length, shift: event.shiftKey });
+    if (target === null) return;
+    event.preventDefault();
+    controls[target].focus();
+  });
+}
+trapFocus(dom.settingsDrawer);
+trapFocus(dom.shortcutsBackdrop.querySelector(".modal"));
+
+/** The header's button says how deep the review on the page went; its menu says what a new one would use. */
+function renderDepthMenu() {
+  const wanted = Number(dom.depthSelect.value);
+  dom.depthMenuLabel.textContent = `Depth ${state.reviewDepth ?? wanted}`;
+  const label = state.reviewDepth && state.reviewDepth !== wanted ? `Re-analyze at depth ${wanted}` : "Re-analyze this game";
+  dom.reanalyzeBtn.textContent = label;
+  document.querySelector('[data-proxy="reanalyzeBtn"]').textContent = label;
+}
+setupMenu(document.getElementById("depthMenuBtn"), document.getElementById("depthMenu"));
+dom.depthSelect.addEventListener("change", renderDepthMenu);
 
 const moreDepthSelect = document.getElementById("moreDepthSelect");
 setupMenu(document.getElementById("moreBtn"), document.getElementById("moreMenu"), () => {
@@ -790,38 +936,11 @@ moreDepthSelect?.addEventListener("change", () => {
   dom.depthSelect.value = moreDepthSelect.value;
   dom.depthSelect.dispatchEvent(new Event("change"));
 });
+// The choice applies to the next review, here and after a reload.
+dom.depthSelect.addEventListener("change", () => {
+  trainingArea.set({ [REVIEW_DEPTH_KEY]: Number(dom.depthSelect.value) }).catch(() => {});
+});
 setupMenu(document.getElementById("boardMenuBtn"), document.getElementById("boardMenu"));
-
-function parseUci(uci) {
-  if (!uci || uci.length < 4) return null;
-  return {
-    from: uci.slice(0, 2),
-    to: uci.slice(2, 4),
-    promotion: uci.length >= 5 ? uci[4].toLowerCase() : undefined,
-  };
-}
-
-function pvToSan(fen, pvUci, maxMoves = 6) {
-  if (!fen || !Array.isArray(pvUci) || pvUci.length === 0) return "";
-  const sim = new Chess(fen);
-  const out = [];
-  for (let i = 0; i < Math.min(pvUci.length, maxMoves); i++) {
-    const parsed = parseUci(pvUci[i]);
-    if (!parsed) break;
-    try {
-      const m = sim.move({
-        from: parsed.from,
-        to: parsed.to,
-        promotion: parsed.promotion || "q",
-      });
-      if (!m) break;
-      out.push(m.san);
-    } catch {
-      break;
-    }
-  }
-  return out.join(" ");
-}
 
 function applyUciToFen(fen, uci) {
   const parsed = parseUci(uci);
@@ -837,26 +956,6 @@ function applyUciToFen(fen, uci) {
   } catch {
     return null;
   }
-}
-
-function extractOpeningName(headers) {
-  if (!headers) return "";
-  if (headers.Opening) return headers.Opening;
-  if (headers.ECOUrl) {
-    const slug = headers.ECOUrl.split("/openings/")[1];
-    if (slug) {
-      try {
-        return decodeURIComponent(slug)
-          .replace(/-/g, " ")
-          .replace(/\b\d+\.\.\.?\S*/g, "")
-          .replace(/\s+/g, " ")
-          .trim();
-      } catch {
-        // A malformed opening URL can appear in an imported PGN.
-      }
-    }
-  }
-  return headers.ECO ? `ECO ${headers.ECO}` : "";
 }
 
 /** Put a position on the board. Every position change goes through here so drawings and the threat follow it. */
@@ -916,6 +1015,10 @@ function updateSquareBadgeOverlay(ply) {
   const row = state.orientation === "w" ? 7 - rank : rank;
 
   const cls = displayClassification(rev);
+  // The same mark on the same square is already there. Redrawing it would pop it in again.
+  const mark = `${ply} ${cls.key} ${state.orientation}`;
+  if (el.dataset.mark === mark && !el.classList.contains("hidden")) return;
+  el.dataset.mark = mark;
   el.replaceChildren(gradeIcon(cls.key));
   el.title = cls.label;
   el.style.background = cls.color;
@@ -945,9 +1048,9 @@ function updateCapturedPieces(fen) {
 
 function handleBoardInput(event) {
   if (event.type === INPUT_EVENT_TYPE.moveInputStarted) {
-    if (state.drillActive && (state.drillSolved || state.drillChecking)) {
-      return false;
-    }
+    if (!boardAcceptsMoves()) return false;
+    // The press itself puts the puzzle back, so the next drag starts from it.
+    if (state.drillRefuted) tryAgain({ animate: false });
     stopAutoplay();
     stopBestLineAnimation();
     // Legal moves depend only on the FEN; the full history is replayed when the move is committed.
@@ -1019,6 +1122,59 @@ function commitBoardMove(activeChess, move) {
   evaluateVariationPosition();
   return true;
 }
+
+/** Whether the board is waiting for a move. A solved puzzle, or one being checked, is not. */
+const boardAcceptsMoves = () => !(state.drillActive && (state.drillSolved || state.drillChecking));
+
+function promoteFromKeyboard(from, to) {
+  const game = getActiveChessInstance();
+  const epoch = state.boardEpoch;
+  requestPromotion(board, game, from, to, (chosen) => {
+    if (!chosen || !commitBoardMove(game, chosen)) showPosition(game.fen(), true);
+  }, () => epoch === state.boardEpoch);
+}
+
+// Retries and variations from the keyboard, as on Practice. The board is rebuilt for a new game or piece set, so the
+// markers go through whichever one is there.
+const boardFromKeyboard = keyboardFocus(dom.boardEl);
+// Before the board's own keys: picking a piece after a wrong try puts the puzzle back first, as a press does. The arrow
+// keys still read the position with the reply on it.
+dom.boardEl.addEventListener("keydown", (event) => {
+  if (state.drillRefuted && (event.key === "Enter" || event.key === " ")) tryAgain({ animate: false });
+});
+const boardKeys = attachBoardKeyboard({
+  element: dom.boardEl,
+  board: { addMarker: (...args) => board?.addMarker(...args), removeMarkers: (...args) => board?.removeMarkers(...args) },
+  context: () => {
+    if (!board || !state.positions.length) return null;
+    if (!boardTakesKeys({ fromKeyboard: boardFromKeyboard(), drilling: state.drillActive })) return null;
+    const game = getActiveChessInstance();
+    return {
+      game,
+      // Spoken squares follow the board as drawn: after a solve or during a line it is no longer the position to move from.
+      view: new Chess(state.shownFen),
+      orientation: state.orientation,
+      color: game.turn(),
+      enabled: boardAcceptsMoves(),
+    };
+  },
+  move: (move) => {
+    noteReader();
+    stopAutoplay();
+    stopBestLineAnimation();
+    const game = getActiveChessInstance();
+    if (!commitBoardMove(game, move)) return false;
+    dom.moveAnnouncer.textContent = `${game.history().at(-1)} played.`;
+    return true;
+  },
+  promote: (from, to) => {
+    noteReader();
+    stopAutoplay();
+    stopBestLineAnimation();
+    promoteFromKeyboard(from, to);
+  },
+  announce: (text) => { dom.moveAnnouncer.textContent = text; },
+});
 
 async function evaluateVariationPosition() {
   if (!state.exploring) return;
@@ -1199,9 +1355,12 @@ function stopBestLineAnimation() {
     clearTimeout(state.bestLineTimer);
     state.bestLineTimer = null;
   }
+  // Whatever stops a line also outdates a capture still being searched.
+  state.take.run++;
+  if (state.take.busy) setTake(state.take.base, "");
 }
 
-function playVariationOnBoard(basePly, pvMoves, arrow, prefix = []) {
+function playVariationOnBoard(basePly, pvMoves, arrow, prefix = [], onEnd = null) {
   const base = state.positions[basePly];
   if (!base || !pvMoves.length) return;
   stopAutoplay();
@@ -1230,6 +1389,7 @@ function playVariationOnBoard(basePly, pvMoves, arrow, prefix = []) {
     if (!state.exploring) return;
     if (step >= pvMoves.length) {
       evaluateVariationPosition();
+      onEnd?.();
       return;
     }
     const parsed = parseUciMove(pvMoves[step]);
@@ -1268,7 +1428,7 @@ function loadGameFromPayload(payload) {
   try {
     game = parseReviewGame(payload.pgn, payload.timeControl);
   } catch (err) {
-    return { ok: false, error: `Could not parse PGN: ${err.message}` };
+    return { ok: false, error: pgnErrorText(err) };
   }
   const { headers, positions } = game;
   state.gameHeaders = headers;
@@ -1286,11 +1446,7 @@ function loadGameFromPayload(payload) {
   state.analysisRunId++;
   state.isAnalyzing = false;
 
-  const whiteName = displayTagText(payload.white?.username || headers.White, "White");
-  const blackName = displayTagText(payload.black?.username || headers.Black, "Black");
-  const result = effectiveGameResult(headers, positions);
-  const bookMoves = findBookMoves(positions);
-  const opening = displayTagText(extractOpeningName(headers)) || bookMoves.findLast((match) => match?.name)?.name || "";
+  const { whiteName, blackName, result, bookMoves, opening } = describeGame({ payload, headers, positions });
   // Trust the signed-in account or saved username over the page's bottom player when choosing a side.
   const knownSide = confirmedSide({
     colorConfirmed: payload.colorConfirmed,
@@ -1298,7 +1454,7 @@ function loadGameFromPayload(payload) {
     accountUsername: payload.accountUsername,
     white: { username: whiteName },
     black: { username: blackName },
-  }, dom.fallbackUsernameInput.value);
+  }, accountNames(payload));
 
   state.gameMeta = {
     ...payload,
@@ -1310,7 +1466,9 @@ function loadGameFromPayload(payload) {
     // Whether the player's side is known. A PGN nobody owns names sides instead of saying "you".
     sideKnown: Boolean(knownSide),
   };
-  state.invitation = { kind: "pending" };
+  state.readerActed = false;
+  state.reviewDepth = null;
+  resetWalk();
 
   state.positions = positions;
   state.bookMoves = bookMoves;
@@ -1336,7 +1494,6 @@ function loadGameFromPayload(payload) {
   state.variationEval = null;
   lineRegistry.clear();
 
-  dom.keyMomentsWrap.classList.add("hidden");
   dom.phaseStrip.classList.add("hidden");
   dom.drillCountBadge.classList.add("hidden");
   renderVariationBanner();
@@ -1363,7 +1520,10 @@ function loadGameFromPayload(payload) {
   }
 
   const tcLabel = state.gameMeta.timeClass ? ` • ${state.gameMeta.timeClass}` : "";
-  dom.gameMetaSubtitle.textContent = `${whiteName} vs ${blackName}${tcLabel} (${positions.length - 1} plies)`;
+  // Moves as players count them, both sides' in one number.
+  const moveCount = positions.at(-1).move.number - positions[1].move.number + 1;
+  dom.plyCounter.textContent = String(moveCount);
+  dom.gameMetaSubtitle.textContent = `${whiteName} vs ${blackName}${tcLabel} • ${moveCount} ${moveCount === 1 ? "move" : "moves"}`;
 
   return { ok: true };
 }
@@ -1371,22 +1531,26 @@ function loadGameFromPayload(payload) {
 // ── Player identity beside the board ──────────────────────────────────────────────────────────────
 // A Chess.com player is one button: photo, handle, rating and Games. A pasted PGN's names are unverified and
 // stay plain labels, as do the generic labels before a game.
-const chessCom = createChessComClient();
+const siteClients = createSiteClients();
 // Photos by handle: undefined before asking, null for none (or one that failed to load), else the URL.
 const avatars = new Map();
 const avatarRequests = new Set();
 
-/** A game that came from Chess.com: the background script and the games list both give it a numeric game ID. */
-function isChessComGame(meta) {
-  return /^\d+$/.test(String(meta?.gameId ?? ""));
-}
+/** The name the site itself said the reader is signed in with, when the open game came from its page. */
+const signedInAs = (site) => (siteOfGame(state.gameMeta?.gameId) === site ? state.gameMeta?.accountUsername ?? null : null);
 
-/** The reader's own Chess.com handle, as typed, when the page knows it. */
-function knownAccount() {
-  for (const name of [state.gameMeta?.accountUsername, state.savedUsername]) {
-    if (normalizeUsername(name)) return name.trim();
+/** The reader's own handle on a site, as typed, when the page knows it. */
+function knownAccount(site) {
+  for (const name of [signedInAs(site), state.accounts[site]]) {
+    if (SITES[site].normalizeName(name)) return name.trim();
   }
   return null;
+}
+
+/** The names that can be the reader in this game: their name on its site, or either name for a pasted PGN. */
+function accountNames(meta) {
+  const site = siteOfGame(meta?.gameId);
+  return (site ? [state.accounts[site]] : Object.values(state.accounts)).filter(Boolean);
 }
 
 function attachPhoto(box, url, handle) {
@@ -1411,7 +1575,7 @@ async function requestAvatar(handle) {
   avatarRequests.add(handle);
   let url = null;
   try {
-    url = (await chessCom.profile(handle))?.avatar ?? null;
+    url = (await siteClients.chesscom.profile(handle))?.avatar ?? null;
   } catch {
     url = null;
   }
@@ -1422,15 +1586,17 @@ async function requestAvatar(handle) {
   }
 }
 
-/** A square photo with the handle's initials underneath, shown until (and unless) the photo loads. */
-function fillAvatar(box, handle, label = handle) {
+/** A square photo with the handle's initials underneath, shown until (and unless) the photo loads. Lichess has no photos. */
+function fillAvatar(box, handle, label = handle, site = DEFAULT_SITE) {
   box.replaceChildren();
   box.classList.remove("has-photo");
-  box.dataset.avatarFor = handle;
+  if (site === "chesscom") box.dataset.avatarFor = handle;
+  else delete box.dataset.avatarFor;
   const initials = document.createElement("span");
   initials.className = "player-initials";
   initials.textContent = initialsFor(label);
   box.append(initials);
+  if (site !== "chesscom") return box;
   const url = avatars.get(handle);
   if (url) attachPhoto(box, url, handle);
   else if (url === undefined) requestAvatar(handle);
@@ -1442,21 +1608,26 @@ function identityFor(color) {
   const meta = state.gameMeta;
   if (meta) {
     const player = color === "w" ? meta.white : meta.black;
+    const site = siteOfGame(meta.gameId);
     return {
       label: player.username,
-      handle: isChessComGame(meta) ? normalizeUsername(player.username) : null,
+      site,
+      // The computer and players without an account have no games list.
+      handle: site && player.username !== ANONYMOUS ? SITES[site].normalizeName(player.username) : null,
       rating: player.rating,
       ratingSource: player.ratingSource,
     };
   }
   if (color === state.orientation) {
-    const me = knownAccount();
-    return me ? { label: me, handle: normalizeUsername(me) } : { label: "You" };
+    const site = Object.keys(SITES).find((id) => knownAccount(id));
+    if (!site) return { label: "You" };
+    const me = knownAccount(site);
+    return { label: me, site, handle: SITES[site].normalizeName(me) };
   }
   return { label: "Opponent" };
 }
 
-function playerIdentity({ label, handle, rating, ratingSource }, color) {
+function playerIdentity({ label, site, handle, rating, ratingSource }, color) {
   const element = document.createElement(handle ? "button" : "div");
   element.className = "player-id";
   const swatch = document.createElement("span");
@@ -1467,14 +1638,15 @@ function playerIdentity({ label, handle, rating, ratingSource }, color) {
     element.type = "button";
     element.classList.add("is-link");
     element.dataset.username = handle;
+    element.dataset.site = site;
     element.dataset.label = label;
     element.title = `${label}'s recent games`;
     element.setAttribute("aria-controls", "gamesPanel");
-    element.setAttribute("aria-expanded", String(games.open && games.username === handle));
+    element.setAttribute("aria-expanded", String(games.open && games.username === handle && games.site === site));
     const avatar = document.createElement("span");
     avatar.className = "player-avatar";
     avatar.setAttribute("aria-hidden", "true");
-    element.append(fillAvatar(avatar, handle, label));
+    element.append(fillAvatar(avatar, handle, label, site));
   }
   const name = document.createElement("span");
   name.className = "player-name";
@@ -1492,7 +1664,7 @@ function playerIdentity({ label, handle, rating, ratingSource }, color) {
     cue.className = "player-games-cue";
     cue.innerHTML = '<span class="cue-text">Games</span><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>';
     element.append(cue);
-    element.addEventListener("click", () => toggleGamesPanel(handle, element));
+    element.addEventListener("click", () => toggleGamesPanel(handle, site, element));
   }
   return element;
 }
@@ -1503,7 +1675,20 @@ function renderPlayerStrips() {
   const topColor = state.orientation === "w" ? "b" : "w";
   dom.topPlayerSlot.replaceChildren(playerIdentity(identityFor(topColor), topColor));
   dom.bottomPlayerSlot.replaceChildren(playerIdentity(identityFor(state.orientation), state.orientation));
+  renderClocks();
   if (focused) stripButtonFor(focused)?.focus({ preventScroll: true });
+}
+
+/** Each player's clock at the selected move, when the PGN has clocks. The side to move has the brighter one. */
+function renderClocks() {
+  const clocks = state.positions.length ? clocksAt(state.positions, state.currentPly) : null;
+  const toMove = state.positions[state.currentPly]?.fen.split(" ")[1];
+  for (const [element, color] of [[dom.topClock, state.orientation === "w" ? "b" : "w"], [dom.bottomClock, state.orientation]]) {
+    element.textContent = clocks ? clockText(clocks[color]) : "";
+    element.classList.toggle("hidden", !element.textContent);
+    element.classList.toggle("is-to-move", color === toMove);
+    element.title = `${sideName(color)}'s clock at this move`;
+  }
 }
 
 function stripButtonFor(handle) {
@@ -1513,9 +1698,9 @@ function stripButtonFor(handle) {
 // ── Games by a player, in the inspector ────────────────────────────────────────────────────────────
 // Nonmodal: the board keeps its position until a game is chosen. Opening remembers the review tab and move;
 // closing before choosing a game restores both. A game opened from the list keeps one way back to its row.
-const REVIEW_INDEX_KEY = "gamesReviewIndex";
 const games = {
   open: false,
+  site: DEFAULT_SITE,
   username: null,
   label: "",
   status: "idle",
@@ -1529,7 +1714,7 @@ const games = {
   returnPly: 0,
   returnPositions: null,
   opener: null,
-  // Review summaries by Chess.com game ID: each side's accuracy and the move worth opening at.
+  // Review summaries by game ID: each side's accuracy and the move worth opening at.
   reviewIndex: {},
 };
 const GAMES_FRESH_MS = 5 * 60 * 1000;
@@ -1556,41 +1741,42 @@ async function loadReviewIndex() {
   }
 }
 
-/** Remember a finished Chess.com review's accuracies and flagged moves, so the games list can show them. */
+/** Remember a finished review's accuracies and flagged moves, so the games list can show them. */
 async function recordReviewIndex(runId, depth) {
-  const meta = state.gameMeta;
-  if (!isChessComGame(meta)) return;
-  const summary = reviewSummary({
-    positions: state.positions, moveReviews: state.moveReviews, accuracy: state.gameAccuracy, depth, reviewedAt: Date.now(),
-  });
+  if (state.gameMeta?.example) return;
   try {
-    const stored = (await trainingArea.get(REVIEW_INDEX_KEY))?.[REVIEW_INDEX_KEY] ?? {};
-    if (runId !== state.analysisRunId) return;
-    const index = pruneReviewIndex({ ...stored, [String(meta.gameId)]: summary });
-    await trainingArea.set({ [REVIEW_INDEX_KEY]: index });
-    games.reviewIndex = index;
-    if (games.open && games.status === "ok") renderGamesBody();
+    const index = await saveReviewIndex({
+      area: trainingArea, gameId: state.gameMeta?.gameId, positions: state.positions, moveReviews: state.moveReviews, depth,
+      isStale: () => runId !== state.analysisRunId,
+    });
+    if (index) showReviewIndex(index);
   } catch {
     // The list simply shows the game as unreviewed.
   }
 }
 
+function showReviewIndex(index) {
+  games.reviewIndex = index;
+  if (games.open && games.status === "ok") renderGamesBody();
+}
+
 function setStripsExpanded() {
   for (const button of document.querySelectorAll(".player-strip .player-id.is-link")) {
-    button.setAttribute("aria-expanded", String(games.open && games.username === button.dataset.username));
+    button.setAttribute("aria-expanded", String(games.open && games.username === button.dataset.username && games.site === button.dataset.site));
   }
 }
 
-function toggleGamesPanel(handle, opener) {
-  if (games.open && games.username === handle) {
+function toggleGamesPanel(handle, site, opener) {
+  if (games.open && games.username === handle && games.site === site) {
     closeGamesPanel();
     return;
   }
-  openGamesPanel(handle, { label: opener?.dataset.label || handle, opener });
+  openGamesPanel(handle, { site, label: opener?.dataset.label || handle, opener });
 }
 
-function openGamesPanel(handle, { label = handle, opener = null, restore = null } = {}) {
-  const switching = games.username !== handle;
+function openGamesPanel(handle, { site = DEFAULT_SITE, label = handle, opener = null, restore = null } = {}) {
+  const switching = games.username !== handle || games.site !== site;
+  startPanel.close();
   if (!games.open) {
     games.returnTab = state.activeTab;
     games.returnPly = state.currentPly;
@@ -1600,7 +1786,7 @@ function openGamesPanel(handle, { label = handle, opener = null, restore = null 
   games.open = true;
   if (switching) {
     games.requestId++;
-    Object.assign(games, { username: handle, label, status: "idle", rows: [], error: null, filter: "all", lastIndex: -1, loadedAt: 0 });
+    Object.assign(games, { site, username: handle, label, status: "idle", rows: [], error: null, filter: "all", lastIndex: -1, loadedAt: 0 });
   }
   if (restore) {
     games.filter = restore.filter;
@@ -1614,7 +1800,8 @@ function openGamesPanel(handle, { label = handle, opener = null, restore = null 
   fadeIn(dom.gamesPanel);
   dom.gamesHandle.textContent = games.label;
   dom.gamesTitle.title = `Games by ${games.label}`;
-  fillAvatar(dom.gamesAvatar, handle, games.label);
+  fillAvatar(dom.gamesAvatar, handle, games.label, site);
+  renderGamesClaim();
   setStripsExpanded();
   if (!wideQuery.matches) dom.inspector.scrollIntoView({ block: "nearest", behavior: reducedMotion() ? "auto" : "smooth" });
 
@@ -1647,6 +1834,11 @@ function closeGamesPanel({ focusStrip = true, restore = true } = {}) {
   }
   fadeIn(document.querySelector(`#inspector > .tab-panel:not(.hidden)`));
   setStripsExpanded();
+  // Before any game the start panel is what the side column holds.
+  if (restore && !state.positions.length) {
+    openStart();
+    return;
+  }
   if (focusStrip) {
     const target = stripButtonFor(games.username) ?? (games.opener?.isConnected ? games.opener : null);
     target?.focus({ preventScroll: true });
@@ -1662,7 +1854,7 @@ async function loadGames() {
   if (games.open) dom.gamesTitle.focus({ preventScroll: true });
   const indexReady = loadReviewIndex();
   try {
-    const result = await chessCom.recentGames(handle, { isCancelled: () => id !== games.requestId });
+    const result = await siteClients[games.site].recentGames(handle, { isCancelled: () => id !== games.requestId });
     if (id !== games.requestId) return;
     games.status = result.status === "ok" ? "ok" : "unavailable";
     games.rows = result.games;
@@ -1787,11 +1979,12 @@ function gamesState({ title, text, action = null, actionLabel = "", tone = "" })
   return box;
 }
 
-function errorCopy(error) {
-  const kind = error instanceof ChessComError ? error.kind : "http";
-  if (kind === "network") return { title: "Couldn't reach Chess.com", text: "Check your connection, then try again." };
-  if (kind === "rate-limited") return { title: "Chess.com is busy", text: "It asked ChessBot to slow down. Wait a moment, then try again." };
-  return { title: "Couldn't load these games", text: error?.message || "Chess.com sent an unexpected answer." };
+function errorCopy(error, site) {
+  const { label } = SITES[site];
+  const kind = error instanceof ChessComError || error instanceof LichessError ? error.kind : "http";
+  if (kind === "network") return { title: `Couldn't reach ${label}`, text: "Check your connection, then try again." };
+  if (kind === "rate-limited") return { title: `${label} is busy`, text: "It asked ChessBot to slow down. Wait a minute, then try again." };
+  return { title: "Couldn't load these games", text: error?.message || `${label} sent an unexpected answer.` };
 }
 
 function renderGamesBody() {
@@ -1802,12 +1995,13 @@ function renderGamesBody() {
   dom.gamesFilter.classList.toggle("hidden", !showFilter);
   for (const button of dom.gamesFilter.querySelectorAll("[data-filter]")) {
     button.setAttribute("aria-pressed", String(button.dataset.filter === games.filter));
+    if (button.dataset.filter === "classical") button.classList.toggle("hidden", games.site !== "lichess");
   }
   dom.gamesBody.setAttribute("aria-busy", String(games.status === "loading"));
 
   let content;
   if (games.status === "loading" || games.status === "idle") {
-    dom.gamesSummary.textContent = "Recent public games from Chess.com";
+    dom.gamesSummary.textContent = `Recent public games from ${SITES[games.site].label}`;
     content = document.createElement("div");
     content.className = "games-loading";
     const list = document.createElement("ul");
@@ -1825,10 +2019,18 @@ function renderGamesBody() {
     content.append(note, list);
   } else if (games.status === "error") {
     dom.gamesSummary.textContent = "";
-    content = gamesState({ ...errorCopy(games.error), action: () => loadGames(), actionLabel: "Try again", tone: "error" });
+    content = gamesState({ ...errorCopy(games.error, games.site), action: () => loadGames(), actionLabel: "Try again", tone: "error" });
   } else if (games.status === "unavailable") {
     dom.gamesSummary.textContent = "";
-    content = gamesState({ title: "This profile isn't available", text: `Chess.com has no public games for ${games.label}.` });
+    // A name typed for the wrong site is the likeliest reason, so the other one is a click away.
+    const other = games.site === "lichess" ? "chesscom" : "lichess";
+    const handle = SITES[other].normalizeName(games.label);
+    content = gamesState({
+      title: "No public games found",
+      text: `${SITES[games.site].label} has no public games for ${games.label}.`,
+      action: handle ? () => openGamesPanel(handle, { site: other, label: games.label }) : null,
+      actionLabel: `Try ${SITES[other].label}`,
+    });
   } else if (!games.rows.length) {
     dom.gamesSummary.textContent = "";
     content = gamesState({ title: "No public standard games yet", text: `Finished standard games by ${games.label} will appear here.` });
@@ -1856,10 +2058,12 @@ function renderGamesBody() {
   dom.gamesBody.replaceChildren(content);
   dom.gamesBody.scrollTop = scrollTop;
   if (Number.isFinite(focusedIndex)) dom.gamesBody.querySelector(`.game-row[data-index="${focusedIndex}"]`)?.focus({ preventScroll: true });
+  batchUi.sync();
 }
 
 /** The last visited row, else the first row, else the panel heading. */
 function focusGamesTarget({ preventScroll = false } = {}) {
+  if (batchUi.focusSummary()) return;
   const rows = [...dom.gamesBody.querySelectorAll(".game-row")];
   const target = rows[games.lastIndex] ?? rows[0] ?? dom.gamesBody.querySelector(".games-state button") ?? dom.gamesTitle;
   focusGameRow(target, { preventScroll });
@@ -1874,42 +2078,50 @@ function focusGameRow(target, { preventScroll = false } = {}) {
 }
 
 function setGamesFilter(filter, { focusList = false } = {}) {
-  games.filter = TIME_CLASSES.includes(filter) ? filter : "all";
+  // Lichess has a time control Chess.com doesn't, so the buttons decide.
+  const offered = [...dom.gamesFilter.querySelectorAll("[data-filter]:not(.hidden)")].some((button) => button.dataset.filter === filter);
+  games.filter = offered ? filter : "all";
   games.lastIndex = -1;
   renderGamesBody();
   dom.gamesBody.scrollTop = 0;
   if (focusList) focusGamesTarget();
 }
 
-function openGameFromRow(row, index) {
+/** `ply` opens the game at that move; without it, at the move the list flags. */
+function openGameFromRow(row, index, ply = null) {
   const scrollTop = dom.gamesBody.scrollTop;
   const result = loadGameFromPayload({
     ...row.payload,
     playedColor: row.color,
     viewColor: row.color,
-    accountUsername: knownAccount(),
+    // A saved name can change in Settings, so it is never kept with the game.
+    accountUsername: signedInAs(games.site),
     source: "games-list",
   });
   if (!result.ok) {
     dom.gamesSummary.textContent = `Couldn't open that game. ${result.error}`;
-    return;
+    return result;
   }
   games.lastIndex = index;
   closeGamesPanel({ focusStrip: false, restore: false });
-  state.gamesReturn = { username: games.username, label: games.label, filter: games.filter, scrollTop, index };
+  state.gamesReturn = { site: games.site, username: games.username, label: games.label, filter: games.filter, scrollTop, index };
   dom.gamesBackLabel.textContent = `Games by ${games.label}`;
   dom.gamesBackBar.classList.remove("hidden");
   const flagged = games.reviewIndex[row.id]?.flagged?.[row.color];
-  if (flagged && state.positions[flagged.ply]?.move?.san === flagged.san) goToPly(flagged.ply, false);
-  runFullAnalysis();
+  const chosen = Boolean(state.positions[ply]?.move);
+  if (chosen) goToPly(ply, false);
+  else if (flagged && state.positions[flagged.ply]?.move?.san === flagged.san) goToPly(flagged.ply, false);
+  rememberOpened(state.gameMeta);
+  runFullAnalysis({ keepPly: chosen });
   dom.gamesBackBtn.focus({ preventScroll: true });
+  return result;
 }
 
 /** From a game opened in the list, back to the same row with the filter and scroll kept. */
 function backToGames() {
   const back = state.gamesReturn;
   if (!back) return;
-  openGamesPanel(back.username, { label: back.label, restore: back });
+  openGamesPanel(back.username, { site: back.site, label: back.label, restore: back });
 }
 
 dom.gamesCloseBtn.addEventListener("click", () => closeGamesPanel());
@@ -1930,21 +2142,74 @@ dom.gamesBody.addEventListener("keydown", (event) => {
   event.stopPropagation();
   focusGameRow(rows[Math.max(0, Math.min(rows.length - 1, next))]);
 });
-dom.emptyGamesBtn.addEventListener("click", () => {
-  const me = knownAccount();
-  if (me) openGamesPanel(normalizeUsername(me), { label: me, opener: dom.emptyGamesBtn });
-});
-dom.emptyPgnBtn.addEventListener("click", () => openPgnModal());
+/** "Is this you?" beside a list the reader opened, until they have a saved name on that site. */
+function renderGamesClaim() {
+  dom.gamesClaim.classList.toggle("hidden", Boolean(state.accounts[games.site]) || Boolean(knownAccount(games.site)));
+}
 
-/** Before any game, the review panel is a short empty state; the scores and charts arrive with a game. */
+dom.gamesClaimBtn.addEventListener("click", () => {
+  saveAccount(games.site, games.label);
+  dom.gamesTitle.focus({ preventScroll: true });
+});
+
+// ── Reviewing many games from the open list ────────────────────────────────────────────────────────
+const batch = createBatchReview({
+  area: trainingArea,
+  reviewCache,
+  engineId: STOCKFISH.id,
+  // One engine fewer than a review uses: that core stays free for the game on the board.
+  createPool: () => new EnginePool(() => new StockfishEngine(stockfish),
+    Math.max(1, enginePoolSize({ cores: navigator.hardwareConcurrency, memoryGB: navigator.deviceMemory }) - 1)),
+  onChange: (snapshot) => batchUi.update(snapshot),
+  onIndex: showReviewIndex,
+});
+
+/** The reader's own accounts. A list by one of them is saved for practice; anyone else's isn't. */
+const myAccounts = () => Object.keys(SITES).flatMap((site) => [state.accounts[site], knownAccount(site)]
+  .filter(Boolean).map((name) => ({ site, name })));
+
+const batchUi = createBatchUi({
+  batch,
+  dom: { gamesPanel: dom.gamesPanel, gamesBody: dom.gamesBody, panel: document.getElementById("batchPanel"),
+    bar: document.getElementById("batchBar"), status: document.getElementById("batchStatus") },
+  getList: () => {
+    const player = { site: games.site, name: games.username, label: games.label };
+    const accounts = myAccounts();
+    return {
+      open: games.open, ready: games.status === "ok", player, rows: games.rows, own: isOwnList(player, accounts),
+      hasAccount: accounts.some(({ site, name }) => site === player.site && name),
+    };
+  },
+  openGame: (item, ply) => {
+    const result = openGameFromRow(item, filteredRows().findIndex((row) => row.id === item.id), ply);
+    return result.ok ? "" : `Couldn't open that game. ${result.error}`;
+  },
+  openList: (player) => openGamesPanel(player.name, { label: player.label, site: player.site }),
+  openSettings: () => {
+    openSettingsDrawer();
+    accountInputs[games.site].focus();
+  },
+  focusList: () => focusGamesTarget(),
+});
+
+/** Practice links here with ?batch=10: open the reader's own games with the form ready. False without an account. */
+function openOwnGamesForBatch(count) {
+  const site = Object.keys(SITES).find((id) => knownAccount(id));
+  if (!site) {
+    showTrainingNotice("Enter your username below to open your recent games, then review several at once.");
+    return false;
+  }
+  const me = knownAccount(site);
+  dom.gameMetaSubtitle.textContent = "Choose which games to review";
+  batchUi.requestForm(count);
+  openGamesPanel(SITES[site].normalizeName(me), { site, label: me });
+  return true;
+}
+
+/** Before any game the inspector holds the start panel; the scores and charts arrive with a game. */
 function renderReviewEmpty() {
   const empty = !state.positions.length;
   dom.inspector.classList.toggle("no-game", empty);
-  const me = knownAccount();
-  dom.emptyGamesBtn.classList.toggle("hidden", !me);
-  dom.emptyUsernameHint.classList.toggle("hidden", Boolean(me));
-  dom.emptyPgnBtn.classList.toggle("btn-primary", !me);
-  dom.emptyPgnBtn.classList.toggle("btn-secondary", Boolean(me));
   // Nothing to re-analyze before a game.
   if (!state.isAnalyzing) dom.reanalyzeBtn.disabled = empty;
 }
@@ -1971,59 +2236,25 @@ async function recordReviewedGame(runId, depth) {
   dom.trainingNotice.classList.add("hidden");
   const meta = state.gameMeta;
   if (!meta?.pgn) return;
-  try {
-    // Read everything from state before the first await: it is consistent only at the end of a finished run.
-    const playedColor = confirmedSide(meta, dom.fallbackUsernameInput.value);
-    if (!playedColor) {
-      if (/^\d+$/.test(String(meta.gameId ?? ""))) {
-        const known = [meta.accountUsername, dom.fallbackUsernameInput.value].some((n) => typeof n === "string" && n.trim());
-        showTrainingNotice(known
-          ? "Not saved for practice: you aren't a player in this game."
-          : "Not saved for practice: ChessBot couldn't tell which side you played. Add your Chess.com username in Settings.");
-      }
-      return;
+  if (meta.example) return;
+  const names = accountNames(meta);
+  const playedColor = confirmedSide(meta, names);
+  if (!playedColor) {
+    const site = siteOfGame(meta.gameId);
+    if (site) {
+      showTrainingNotice([meta.accountUsername, ...names].some((name) => typeof name === "string" && name.trim())
+        ? "Not saved for practice: you aren't a player in this game."
+        : `Not saved for practice: ChessBot doesn't know which side is yours. Add your ${SITES[site].label} username in Settings.`);
     }
-    const { initialFen, history } = state.positions.at(-1).searchOptions;
-    const today = localDate();
-    const source = { positions: state.positions, evals: state.evals, initialRoots: state.initialRoots, moveReviews: state.moveReviews, playedColor };
-    const decisions = userDecisions(source);
-    const accuracy = gameAccuracy(source);
-    const opponent = (playedColor === "w" ? meta.black : meta.white)?.username ?? "";
-    const date = gameDate({ endTime: meta.endTime, headers: state.gameHeaders ?? {} }, today);
-    const result = userResult(meta.result, playedColor, state.positions.at(-1)?.terminal);
-    const { gameId = null, pgn, timeClass, timeControl = null, endTime = null } = meta;
-
-    const data = await loadTraining(trainingArea);
-    if (!data.writable || runId !== state.analysisRunId) return;
-    const gameKey = await gameKeyFor({ gameId, initialFen, history });
-    if (runId !== state.analysisRunId) return;
-    const previous = data.games.get(gameKey);
-
-    const summary = summarizeGame({
-      gameKey,
-      reviewedAt: previous?.accuracyVersion === ACCURACY_MODEL_VERSION ? previous.reviewedAt : Date.now(),
-      date,
-      color: playedColor,
-      result,
-      timeClass,
-      opponent,
-      depth,
-      decisions,
-      ...accuracy,
-      chesscomAccuracy: meta.accuracies ?? meta.chesscomAccuracy ?? null,
+    return;
+  }
+  const isStale = () => runId !== state.analysisRunId;
+  try {
+    const outcome = await savePracticeReview({
+      area: trainingArea, review: state, meta, headers: state.gameHeaders ?? {}, playedColor, depth, isStale,
+      onSummary: (summaries) => renderPersonalPerformance(comparePersonalPerformance(summaries)),
     });
-    const game = { ...summary, gameId, pgn, timeControl, endTime };
-    renderPersonalPerformance(comparePersonalPerformance({ current: game, history: [...data.games.values()] }));
-    // Old summaries use the previous accuracy scale; allow a re-review to replace them even at a
-    // lower depth. A current-version deeper review still wins.
-    if (previous && previous.color === playedColor && previous.depth > depth &&
-        previous.accuracyVersion === ACCURACY_MODEL_VERSION) return;
-    const existing = [...data.puzzles.values()].filter((puzzle) => puzzle.gameKey === gameKey);
-    const { puzzles, removedIds } = puzzlesFromDecisions({
-      gameKey, color: playedColor, opponent, gameDate: date, decisions, today, existing,
-    });
-    await saveReview(trainingArea, { game, puzzles, removedIds });
-    if (runId === state.analysisRunId) await refreshPracticeBadge();
+    if (outcome === "saved" && !isStale()) await refreshPracticeBadge();
   } catch (error) {
     console.warn("ChessBot: practice save failed", error);
     if (runId !== state.analysisRunId) return;
@@ -2036,27 +2267,59 @@ function setProgress(percent) {
   dom.progressFill.style.transform = `scaleX(${(Math.max(0, Math.min(100, percent)) / 100).toFixed(3)})`;
 }
 
-async function runFullAnalysis() {
+/** The key a review is cached under: the same identity Practice uses for the game. */
+function currentGameKey() {
+  const { initialFen, history } = state.positions.at(-1).searchOptions;
+  return gameKeyFor({ gameId: state.gameMeta?.gameId, headers: state.gameHeaders, initialFen, history });
+}
+
+/** Work out one move's grade, reasons and lines from Stockfish's results. */
+function rescoreMove(ply) {
+  const review = scoreMove(state, ply, { provisional: state.pendingPlies.has(ply) });
+  if (!review) return;
+  state.moveReviews[ply] = review;
+  state.coachCache.delete(ply);
+}
+
+/** Fill the page from a stored review. Everything but Stockfish's own results is worked out again. */
+function restoreReview(snapshot) {
+  state.comparisons = snapshot.comparisons;
+  state.initialRoots = snapshot.initialRoots;
+  state.evals = snapshot.evals;
+  for (let ply = 1; ply < state.positions.length; ply++) rescoreMove(ply);
+}
+
+/**
+ * Review the loaded game, from the cache when it has this game at this depth or deeper. `fresh` always searches, and
+ * `snapshot` is a finished review to show as it is, made by `engineName`. With `keepPly` the review stays on the move
+ * the board already shows.
+ */
+async function runFullAnalysis({ fresh = false, snapshot = null, engineName = ENGINE_NAME, keepPly = false } = {}) {
   if (!state.positions.length || state.isAnalyzing) return;
 
   const runId = ++state.analysisRunId;
   state.isAnalyzing = true;
   state.engineError = "";
+  // A reader who came to a certain move (a Practice link, or Re-analyze halfway through) stays on it. The games list only
+  // guesses at one.
+  state.readerActed = state.currentPly > 0 && (state.readerActed || keepPly || !state.gamesReturn);
+  resetWalk();
+  webEdition.reviewStarted();
   dom.retryAnalysisBtn.classList.add("hidden");
   updateExportButtons();
   const depth = Number(dom.depthSelect.value) || 16;
+  state.reviewDepth = depth;
+  state.reviewEngine = snapshot ? engineName : ENGINE_NAME;
+  renderDepthMenu();
 
   cancelDeepCheck();
   state.deepChecks.clear();
   clearPerformanceContext();
-  dom.progressBarWrap.classList.remove("hidden");
+  dom.progressBarWrap.classList.add("hidden");
   dom.reportErrorLink.classList.add("hidden");
-  setProgress(0);
-  dom.progressLabel.textContent = "Loading Stockfish 19…";
   dom.reanalyzeBtn.disabled = true;
   state.evals.fill(null);
   state.moveReviews.fill(null);
-  state.invitation = { kind: "pending" };
   state.coachCache.clear();
   state.coachRequests.invalidate();
   state.humanForecasts.clear();
@@ -2078,19 +2341,24 @@ async function runFullAnalysis() {
   let pool = null;
   let quickDone = 0;
   let deepTotal = 0;
+  // Stockfish's download, while this review waits for it.
+  const startedAt = performance.now();
+  let download = null;
+  let stopFollowing = () => {};
   let renderQueued = false;
   const touched = new Set();
   const showProgress = () => {
     const size = pool?.size ?? 1;
-    const engines = `${size} ${size === 1 ? "engine" : "engines"}`;
+    dom.progressLabel.title = `Stockfish 19 at depth ${depth}, ${size} ${size === 1 ? "engine" : "engines"}`;
     if (quickDone === 0) {
-      dom.progressLabel.textContent = `Loading Stockfish 19 · ${engines}…`;
+      const text = engineLoadingLabel({ name: ENGINE_NAME, engines: size, download, waitedMs: performance.now() - startedAt });
+      if (dom.progressLabel.textContent !== text) dom.progressLabel.textContent = text;
     } else if (quickDone < decisions) {
-      dom.progressLabel.textContent = `Stockfish 19 · quick pass ${quickDone} of ${decisions} moves · depth ${depth} · ${engines}`;
+      dom.progressLabel.textContent = `Grading moves · ${quickDone} of ${decisions}`;
       setProgress(quickDone / Math.max(1, decisions) * 50);
     } else {
       const checked = deepTotal - state.pendingPlies.size;
-      dom.progressLabel.textContent = `Stockfish 19 · checking close calls deeper · ${checked} of ${deepTotal} · ${engines}`;
+      dom.progressLabel.textContent = `Every move is graded. Checking close calls · ${checked} of ${deepTotal}`;
       setProgress(50 + checked / Math.max(1, deepTotal) * 50);
     }
   };
@@ -2109,74 +2377,53 @@ async function runFullAnalysis() {
       renderEvalGraph();
       moveListSync.update(state.positions, touched);
       renderKeyMoments();
+      if (state.graded) updateDrillBadgeCount();
+      refreshOpenDrill();
+      if (state.recap) renderRecap();
       const current = state.currentPly;
       // The open explanation shows this move's grade and the line from the position before it.
       if (touched.has(current) || touched.has(current - 1)) renderMoveExpansion(current);
-      if (touched.has(current) || touched.has(current + 1)) {
-        // A variation on the board keeps its own evaluation and arrows.
-        if (!state.exploring) {
-          updateEvalBar(current);
-          updateArrowsForPly(current);
-        }
-        updateSquareBadgeOverlay(current);
-        renderCoachCard(current);
-      }
+      if (touched.has(current) || touched.has(current + 1)) refreshSelectedMove();
+      // The opening card says whether its answer can still change, which depends on every check, not only this move's.
+      else if (state.lead.open) renderCheckingLabel();
       touched.clear();
     }, 100);
-  };
-  const rescore = (ply) => {
-    const comparison = state.comparisons[ply];
-    if (!comparison) return;
-    const before = state.positions[ply - 1];
-    const pos = state.positions[ply];
-    // Miss depends on the opponent's previous loss, so a move is scored again when that loss changes.
-    const prevOpponentWinLoss = state.moveReviews[ply - 1]?.winLoss ?? 0;
-    const { root } = comparison;
-    const review = scoreDecision(before, pos, comparison, prevOpponentWinLoss);
-    const book = bookForReview(pos.terminal ? null : state.bookMoves[ply], review);
-    state.moveReviews[ply] = {
-      ...review,
-      provisional: state.pendingPlies.has(ply),
-      book,
-      peerDifficulty: peerDecisionPrediction(before, state.initialRoots[ply - 1], pos.move.color),
-      coachReply: coachEvidence(pos, review),
-      tactics: reviewTactics({
-        fenEarlier: state.positions[ply - 2]?.fen, fenBefore: before.fen, fenAfter: pos.fen, playedUci: pos.move.uci, grade: review.classification.key,
-        playedPv: review.playedPv, bestPv: root.pv,
-      }),
-      reasons: ["inaccuracy", "mistake", "miss", "blunder"].includes(review.classification.key) ? explainError({
-        fenEarlier: state.positions[ply - 2]?.fen, fenBefore: before.fen, fenAfter: pos.fen,
-        previousUci: before.move?.uci, previousCaptured: before.move?.captured, playedUci: pos.move.uci,
-        playedPv: review.playedPv, bestPv: root.pv, color: pos.move.color, phase: before.phase, winLoss: review.winLoss,
-      }) : null,
-      bestSan: pvToSan(before.fen, root.pv, 1),
-      pvSan: pvToSan(before.fen, root.pv),
-      pvEvalStr: formatEval(root.eval),
-      secondPvSan: pvToSan(before.fen, root.secondPv, 5),
-      secondEvalStr: root.secondEval ? formatEval(root.secondEval) : "",
-      playedPvSan: pvToSan(before.fen, review.playedPv),
-    };
-    state.coachCache.delete(ply);
   };
   const setComparison = (ply, comparison) => {
     state.comparisons[ply] = comparison;
     state.evals[ply - 1] = comparison.root;
-    rescore(ply);
-    rescore(ply + 1);
+    rescoreMove(ply);
+    rescoreMove(ply + 1);
     queueRender(ply - 1, ply, ply + 1);
   };
 
-  try {
-    engine ??= new StockfishEngine(STOCKFISH_WORKER_PATH);
+  // The depth the finished review was searched at: a cached review can be deeper than asked for.
+  let reviewDepth = depth;
+  state.reviewDepth = depth;
+  // Queued games give way while this one needs the engines, and go on once it is saved: then a queue that holds this
+  // game finds it done instead of reviewing it again.
+  let resumeBatch = () => {};
+  const saves = [];
+  const searchGame = async () => {
+    resumeBatch = batch.hold();
+    dom.progressBarWrap.classList.remove("hidden");
+    setProgress(0);
+    dom.progressLabel.textContent = `Loading ${ENGINE_NAME}…`;
+    announceReview("Reviewing the game.");
     const size = enginePoolSize({ cores: navigator.hardwareConcurrency, memoryGB: navigator.deviceMemory });
-    pool = enginePool = new EnginePool(() => new StockfishEngine(STOCKFISH_WORKER_PATH), size, engine);
+    pool = enginePool = new EnginePool(() => new StockfishEngine(stockfish), size, engine);
     showProgress();
+    stopFollowing = stockfish.onProgress((progress) => {
+      download = progress;
+      if (quickDone === 0 && !stale()) showProgress();
+    });
 
     await runReview({
       positions: state.positions,
       depth,
       pool,
       isCancelled: stale,
+      checkFirst: (ply) => checkPriority(invitationEntry(ply), knownSide()),
       onRoot: (index, root) => {
         state.initialRoots[index] = root;
         // A move's comparison replaces the position's evaluation; the final position keeps its own search.
@@ -2190,41 +2437,66 @@ async function runFullAnalysis() {
           state.pendingPlies.add(ply);
         }
         setComparison(ply, quick.comparison);
+        if (quickDone === decisions) openWhenGraded();
       },
       onFinal: (ply, comparison) => {
         if (!state.pendingPlies.delete(ply)) return;
         setComparison(ply, comparison);
+        settleLead();
       },
     });
     if (stale()) return;
 
     pool.close();
     if (enginePool === pool) enginePool = null;
-    state.isAnalyzing = false;
     setProgress(100);
-    dom.progressLabel.textContent = "Stockfish 19 review complete";
+    dom.progressLabel.textContent = "Review complete";
     setTimeout(() => {
       if (runId === state.analysisRunId) {
         dom.progressBarWrap.classList.add("hidden");
       }
     }, 1200);
+  };
 
-    refreshInvitation();
+  try {
+    engine ??= new StockfishEngine(stockfish);
+    const gameKey = await currentGameKey();
+    const cached = snapshot ?? (fresh ? null : await reviewCache.get(gameKey, { positions: state.positions, depth, engine: STOCKFISH.id }));
+    if (stale()) return;
+    if (cached) {
+      restoreReview(cached);
+      reviewDepth = cached.depth;
+      state.reviewDepth = reviewDepth;
+      renderDepthMenu();
+      // Nothing was searched, so start the engine now for the threat view, variations and drills.
+      engine.init().then(() => {
+        if (!stale() && state.currentPly > 0) requestHumanForecast(state.currentPly);
+      }, () => {});
+    } else {
+      await searchGame();
+      if (stale()) return;
+      saves.push(reviewCache.put(gameKey, snapshotReview({
+        positions: state.positions, comparisons: state.comparisons, initialRoots: state.initialRoots, evals: state.evals,
+        depth, engine: STOCKFISH.id,
+      })));
+    }
+    state.isAnalyzing = false;
+
     updateScoreboard();
-    renderPeerPerformance(depth);
+    renderPeerPerformance(reviewDepth);
     renderEvalGraph();
     renderMoveList();
-    renderKeyMoments();
     updateDrillBadgeCount();
-    if (state.exploring) {
-      // Leave a variation the player is exploring on the board; refresh the move's card around it.
-      renderCoachCard(state.currentPly);
-      updateGuidedCta(state.currentPly);
-    } else {
-      goToPly(state.currentPly, false);
-    }
+    // A restored review has every grade at once, and nothing left to check.
+    if (!state.graded) openWhenGraded();
+    else followInvitation();
+    renderKeyMoments();
+    refreshSelectedMove();
+    if (!cached) announceReview(`Review complete.${state.lead.offer ? ` ${invitationText()}` : ""}`);
     // One after the other: the practice save may prune to make room, and the index write must not take that room.
-    recordReviewedGame(runId, depth).then(() => recordReviewIndex(runId, depth));
+    saves.push(recordReviewedGame(runId, reviewDepth).then(() => recordReviewIndex(runId, reviewDepth)).then(refreshSavedPuzzles));
+    // The example comes from the full engine, so the line about the smaller one would be wrong there.
+    if (state.reviewEngine === ENGINE_NAME) webEdition.reviewFinished();
   } catch (err) {
     if (runId !== state.analysisRunId) return;
     pool?.abort();
@@ -2232,15 +2504,21 @@ async function runFullAnalysis() {
     dom.progressLabel.textContent = `Stockfish stopped: ${err.message}`;
     dom.reportErrorLink.href = reportUrl(err.message, pool?.size);
     dom.reportErrorLink.classList.remove("hidden");
+    announceReview(`The review stopped. ${err.message}`);
     // Recovery sits beside the error: try the review again, or report it.
     state.engineError = err.message || "Stockfish stopped.";
     dom.retryAnalysisBtn.classList.remove("hidden");
   } finally {
+    Promise.allSettled(saves).then(() => resumeBatch());
+    stopFollowing();
     if (runId === state.analysisRunId) {
       state.isAnalyzing = false;
       dom.reanalyzeBtn.disabled = false;
       updateExportButtons();
-      if (state.engineError && state.currentPly === 0 && !state.exploring) renderCoachCard(0);
+      if (state.engineError) {
+        updateScoreboard();
+        if (state.currentPly === 0 && !state.exploring) renderCoachCard(0);
+      }
     }
   }
 }
@@ -2260,17 +2538,23 @@ function markStep() {
   return rapid;
 }
 
-function goToPly(ply, animate = true, withSound = false) {
+/** Show a game move. `lead` is set when the review opens there by itself: the card then heads the move and the reply shows. */
+function goToPly(ply, animate = true, withSound = false, { lead = false } = {}) {
   if (!state.positions.length) return;
+  if (state.recap) closeRecap();
   animate = animate && !markStep() && !reducedMotion();
   stopBestLineAnimation();
   hideLinePreview();
   const clamped = Math.max(0, Math.min(state.positions.length - 1, ply));
   if (clamped !== state.currentPly) cancelDeepCheck();
   state.currentPly = clamped;
-  state.coachReplyPly = null;
+  state.lead.open = lead ? state.invitation : null;
+  if (state.lead.offer === clamped) state.lead.offer = null;
+  state.coachReplyPly = lead ? clamped : null;
   state.boardEpoch++;
+  boardKeys.clear();
   state.drillChecking = false;
+  clearWrongTry();
 
   if (state.exploring) {
     clearVariationState();
@@ -2291,56 +2575,100 @@ function goToPly(ply, animate = true, withSound = false) {
     playSound(pos.move.san.includes("+") ? "check" : pos.move.captured ? "capture" : "move");
   }
 
-  dom.plyCounter.textContent = `${state.positions.length - 1}`;
   updateCapturedPieces(pos.fen);
+  renderClocks();
   updateEvalBar(clamped);
   updateArrowsForPly(clamped);
   updateSquareBadgeOverlay(clamped);
   renderCoachCard(clamped);
   renderOpeningStudy();
   updateGuidedCta(clamped);
+  markMoment(clamped);
   highlightActiveMoveInList(clamped);
+  renderTake();
   announceMove(clamped);
   renderEvalGraph();
 }
 
+/** Redraw what the page says about the selected move from the grades so far. The board's position never changes here. */
+function refreshSelectedMove() {
+  const ply = state.currentPly;
+  // A variation or a retry on the board keeps its own evaluation and arrows.
+  if (!state.exploring && !state.drillActive) {
+    updateEvalBar(ply);
+    updateArrowsForPly(ply);
+  }
+  updateSquareBadgeOverlay(ply);
+  renderCoachCard(ply);
+  updateGuidedCta(ply);
+  if (state.recap) renderRecap();
+}
+
+/** The footer: one step either way, how far along the walk the reader is, and the walk's next stop. */
 function updateGuidedCta(ply) {
   const lastPly = state.positions.length - 1;
-  dom.guidedPrevBtn.disabled = ply <= 0;
-  // At the start the review card holds the choice (the invitation or move 1), so the footer steps aside.
-  dom.guidedFooter.classList.toggle("hidden", ply === 0);
-
-  if (ply >= lastPly && lastPly > 0) {
-    const mistakes = getPlayerMistakePlies();
-    if (mistakes.length > 0) {
-      dom.guidedNextBtn.textContent = `Retry your ${mistakes.length} mistake${mistakes.length > 1 ? "s" : ""}`;
-      dom.guidedNextBtn.disabled = false;
-    } else {
-      dom.guidedNextBtn.textContent = "Review complete";
-      dom.guidedNextBtn.disabled = true;
-    }
-  } else {
-    dom.guidedNextBtn.textContent = "Next move";
-    dom.guidedNextBtn.disabled = lastPly === 0;
-  }
+  dom.guidedPrevBtn.disabled = ply <= 0 && !state.recap;
+  dom.guidedNextBtn.disabled = state.recap || ply >= lastPly;
+  const button = walkButton({ moments: state.moments, ply, graded: state.graded, recap: state.recap });
+  dom.guidedMomentBtn.textContent = button.label;
+  dom.guidedMomentBtn.disabled = Boolean(button.disabled);
+  dom.guidedMomentBtn.dataset.kind = button.kind;
+  dom.guidedMomentBtn.title = button.kind === "start" ? "" : `${button.label} (N)`;
+  dom.walkProgress.textContent = walkProgress(state.moments, state.recap ? lastPly : ply);
+  dom.walkLabel.textContent = state.moments.length ? "Key moments" : state.graded ? "No key moments in this game" : "";
+  renderLeadOffer();
 }
 
 dom.guidedPrevBtn.addEventListener("click", () => {
   stopAutoplay();
-  if (state.exploring) exitVariation();
+  if (state.recap) closeRecap({ redraw: true });
+  else if (state.exploring) exitVariation();
   else goToPly(state.currentPly - 1, true, true);
 });
 
-dom.guidedNextBtn.addEventListener("click", () => {
+/** One move forward. At the last move this does nothing: the recap and the retries are the reader's own choice. */
+function stepForward() {
   stopAutoplay();
-  if (state.currentPly >= state.positions.length - 1) {
-    if (getPlayerMistakePlies().length > 0) {
-      switchTab("drills");
-    }
-    return;
-  }
+  if (state.recap || state.currentPly >= state.positions.length - 1) return;
   goToPly(state.currentPly + 1, true, true);
+}
+dom.guidedNextBtn.addEventListener("click", stepForward);
+
+dom.guidedMomentBtn.addEventListener("click", () => {
+  const { kind } = dom.guidedMomentBtn.dataset;
+  if (kind === "moment") goToMoment(nextMoment(state.moments, state.currentPly)?.ply);
+  else if (kind === "recap") openRecap();
+  // The same button opened the recap: the second half of a double-click must not leave it again.
+  else if (kind === "start" && performance.now() - recapOpenedAt > 500) goToMoment(1);
 });
+
+/** Go to a move the reader chose away from the board, and make sure both the board and its card can be seen. */
+function goToMoment(ply) {
+  if (!ply) return;
+  const pressed = document.activeElement;
+  stopAutoplay();
+  if (state.drillActive) switchTab("review");
+  goToPly(ply, true, true);
+  revealReview();
+  keepKeyboardPlace(pressed);
+}
+
+const canHoldFocus = (element) => Boolean(element) && element !== document.body && element.isConnected && element.offsetParent !== null;
+
+/** `pressed` may have gone with its panel. Someone on the keyboard then goes on from the move card. */
+function keepKeyboardPlace(pressed) {
+  if (lastInput !== "key" || !pressed || pressed === document.body) return;
+  if (canHoldFocus(pressed) || canHoldFocus(document.activeElement)) return;
+  dom.moveHeadline.focus({ preventScroll: true });
+}
+
+function revealReview() {
+  const behavior = reducedMotion() ? "auto" : "smooth";
+  dom.panelReview.querySelector(".inspector-scroll").scrollTo({ top: 0, behavior });
+  // Stacked layouts scroll the page instead: a board scrolled away has to come back.
+  const top = dom.boardThemeWrap.getBoundingClientRect().top;
+  if (top < 0) window.scrollBy({ top: top - 60, behavior });
+}
 
 function updateEvalBarFromData(evalData) {
   // The rail, chart, grades, and accuracy share the Lichess win-probability curve. The title keeps
@@ -2401,6 +2729,7 @@ function showBetterMove(ply = state.currentPly) {
   const best = parseUci(review?.bestMoveUci);
   const before = state.positions[ply - 1];
   if (!best || !before || !board) return;
+  state.answerShown.add(ply);
   stopAutoplay();
   stopBestLineAnimation();
   state.boardEpoch++;
@@ -2421,13 +2750,15 @@ function showBetterMove(ply = state.currentPly) {
   updateEvalBar(ply - 1);
   renderVariationBanner();
   renderCoachCard(ply);
+  renderMoveExpansion(ply);
   dom.snapBackBtn.focus({ preventScroll: true });
 }
 
-dom.playReplyBtn.addEventListener("click", () => {
+function playReplyLine() {
   const ply = state.currentPly;
   playVariationOnBoard(ply, state.moveReviews[ply]?.coachReply?.line ?? [], ARROW_COACH_REPLY);
-});
+}
+dom.playReplyBtn.addEventListener("click", playReplyLine);
 
 function cancelDeepCheck() {
   const check = state.deepCheck;
@@ -2460,7 +2791,7 @@ async function checkCurrentDecision() {
   const before = state.positions[ply - 1];
   const after = state.positions[ply];
   const previousLoss = state.moveReviews[ply - 1]?.winLoss ?? 0;
-  const check = { ply, worker: new StockfishEngine(STOCKFISH_WORKER_PATH) };
+  const check = { ply, worker: new StockfishEngine(stockfish) };
   state.deepCheck = check;
   renderDeepCheck(ply);
   try {
@@ -2476,7 +2807,7 @@ async function checkCurrentDecision() {
       `${review.classification.label} → ${deeper.classification.label}`;
     const evidence = { stable: "Two deeper comparisons agree", single: "One deeper comparison", borderline: "Grade still uncertain" };
     state.deepChecks.set(ply, {
-      status: `Depth ${deeper.depth} · ${change} · ${deeper.winLoss.toFixed(1)} pts lost. ${evidence[deeper.searchConfidence]}.`,
+      status: `${depthText(deeper.depth, ENGINE_NAME)} · ${change} · ${deeper.winLoss.toFixed(1)} of 100 in winning chances lost. ${evidence[deeper.searchConfidence]}.`,
       line: pvToSan(before.fen, comparison.root.pv),
       pv: comparison.root.pv.slice(0, 6),
     });
@@ -2509,42 +2840,194 @@ function moveInsight(ply) {
   if (review.book) {
     return { title: `${posAfter.move.san} is a book move`, text: review.book.name || "Recorded in the bundled opening book.", tag: review.book.eco };
   }
+  const before = state.positions[ply - 1];
   return generateLocalCoachInsight({
     ChessClass: Chess,
-    fenBefore: state.positions[ply - 1].fen,
+    fenEarlier: state.positions[ply - 2]?.fen,
+    fenBefore: before.fen,
     fenAfter: posAfter.fen,
+    previousMove: before.move,
+    phase: before.phase,
     move: posAfter.move,
+    you: isPlayerMove(ply),
     evalBefore: state.evals[ply - 1],
     evalAfter: { eval: review.playedEval, bestMove: review.playedPv[1] },
     review,
   });
 }
 
-/** Moves the invitation can consider: every reviewed move with its training priority. */
-function invitationEntries() {
-  const entries = [];
-  for (let ply = 1; ply < state.positions.length; ply++) {
-    const review = state.moveReviews[ply];
-    if (!review) continue;
-    entries.push({
-      ply, color: state.positions[ply].move.color, key: displayClassification(review).key,
-      provisional: Boolean(review.provisional), priority: trainingPriority(review),
-    });
-  }
-  return entries;
+/** Whether the reader is known to have made this move. Without a known side, or for the opponent, text names the side. */
+function isPlayerMove(ply) {
+  return Boolean(state.gameMeta?.sideKnown) && state.positions[ply].move.color === state.gameMeta.playedColor;
 }
 
-function refreshInvitation() {
-  const sideKnown = Boolean(state.gameMeta?.sideKnown);
-  state.invitation = openingInvitation(invitationEntries(), {
-    playedColor: sideKnown ? state.gameMeta.playedColor : null,
-    analyzing: state.isAnalyzing || !state.moveReviews.some(Boolean),
+/** "your", or the reviewed side's name when nobody knows which side the reader played. */
+function playerWord() {
+  return state.gameMeta?.sideKnown ? "your" : `${sideName(state.gameMeta?.playedColor)}'s`;
+}
+
+/** Whether the better move is still the player's to find. */
+function answerHidden(ply) {
+  const review = state.moveReviews[ply];
+  return Boolean(review) && hidesAnswer({
+    key: displayClassification(review).key, moverIsPlayer: isPlayerMove(ply),
+    sideKnown: Boolean(state.gameMeta?.sideKnown), shown: state.answerShown.has(ply),
   });
 }
 
+/** The explanation's opening, shown on the card, the invitation and in the move list. It never gives away a hidden answer. */
+function leadText(ply) {
+  if (!answerHidden(ply)) return firstSentence(moveInsight(ply).text);
+  const review = state.moveReviews[ply];
+  return guardedInsight({
+    move: state.positions[ply].move, review, bestEval: state.evals[ply - 1]?.eval, replySan: review.coachReply?.san,
+  });
+}
+
+/** The player asked for the answer: the full explanation comes back everywhere at once. */
+function revealAnswer(ply) {
+  state.answerShown.add(ply);
+  if (ply !== state.currentPly) return;
+  renderCoachCard(ply);
+  renderMoveExpansion(ply);
+}
+
+// Open details hold Stockfish's lines, so they close at a move still to be retried and open again after it.
+let detailsParked = false;
+function parkDetails(hidden) {
+  if (hidden && dom.analysisDetails.open) {
+    dom.analysisDetails.open = false;
+    detailsParked = true;
+  } else if (!hidden && detailsParked) {
+    dom.analysisDetails.open = true;
+    detailsParked = false;
+  }
+}
+dom.analysisDetails.querySelector("summary").addEventListener("click", () => {
+  if (dom.analysisDetails.open || !answerHidden(state.currentPly)) return;
+  // This press opens them, so they must not be opened a second time.
+  detailsParked = false;
+  revealAnswer(state.currentPly);
+});
+
+/** The player's side when it is known, or null for a PGN nobody owns. */
+function knownSide() {
+  return state.gameMeta?.sideKnown ? state.gameMeta.playedColor : null;
+}
+
+/** What the invitation and the key moments weigh about one reviewed move. */
+function invitationEntry(ply) {
+  const review = state.moveReviews[ply];
+  if (!review) return null;
+  const { color } = state.positions[ply].move;
+  const before = state.evals[ply - 1]?.eval;
+  return {
+    ply, color, key: displayClassification(review).key, provisional: Boolean(review.provisional), priority: trainingPriority(review),
+    before: before ? evalToWinForColor(before, color) : NaN,
+    after: review.playedEval ? evalToWinForColor(review.playedEval, color) : NaN,
+  };
+}
+
+const invitationEntries = () => state.positions.map((_, ply) => (ply ? invitationEntry(ply) : null)).filter(Boolean);
+
+function refreshInvitation() {
+  const playedColor = knownSide();
+  state.invitation = openingInvitation(invitationEntries(), {
+    playedColor, analyzing: !state.graded, won: state.gameMeta?.result === (playedColor === "w" ? "1-0" : "0-1"),
+  });
+}
+
+/** Forget where the last review opened and how far the reader walked through it. */
+function resetWalk() {
+  state.graded = false;
+  state.invitation = { kind: "pending" };
+  state.lead = { shown: null, changed: false, watch: [], fixed: false, open: null, offer: null };
+  state.moments = [];
+  state.savedPuzzles = null;
+  if (state.recap) closeRecap();
+}
+
+/** Every move has a grade: open the moment that mattered, while deeper checks settle the leading candidates first. */
+function openWhenGraded() {
+  state.graded = true;
+  const side = knownSide();
+  state.lead.watch = invitationEntries().filter((entry) => entry.provisional)
+    .sort((a, b) => checkPriority(b, side) - checkPriority(a, side)).slice(0, 3).map((entry) => entry.ply);
+  followInvitation();
+  announceReview(`Every move has a grade. ${invitationText()}`.trim());
+  settleLead();
+}
+
+/** Once the leading candidates are settled the answer is as good as final, so the page stops moving by itself. */
+function settleLead() {
+  if (!state.graded || state.lead.fixed || state.lead.watch.some((ply) => state.pendingPlies.has(ply))) return;
+  followInvitation();
+  state.lead.fixed = true;
+}
+
+/** Open the invitation, offer it quietly, or leave the page as it is. */
+function followInvitation() {
+  refreshInvitation();
+  const { lead, invitation } = state;
+  // A puzzle or a line on the board is the reader's, however it got there.
+  const readerActed = state.readerActed || state.exploring || state.activeTab === "drills";
+  const step = invitationStep({ next: invitation, shown: lead.shown, at: state.currentPly, readerActed, fixed: lead.fixed });
+  if (!invitation.ply) {
+    // Nothing is worth opening, or a deeper check has just cleared the one move that was.
+    // The board stays: the reader may be on that move, and its card becomes an ordinary one.
+    Object.assign(lead, { shown: null, offer: null, open: null, changed: false });
+    renderKeyMoments();
+    refreshSelectedMove();
+    return;
+  }
+  // The answer went back to a move already opened or offered: there is nothing left to offer.
+  if (step === "keep") lead.offer = lead.offer === invitation.ply ? lead.offer : null;
+  if (step === "offer") lead.offer = invitation.ply;
+  if (lead.shown !== invitation.ply) lead.changed = lead.shown !== null;
+  lead.shown = invitation.ply;
+  if (step === "open") goToPly(invitation.ply, false, false, { lead: true });
+  else renderLeadOffer();
+}
+
+/** Whether a check that is still running could make another move the turning point. */
+function leadMayChange() {
+  if (!state.isAnalyzing || !state.graded) return false;
+  const side = state.invitation.kind === "error" ? knownSide() : null;
+  return [...state.pendingPlies].some((ply) => !side || state.positions[ply].move.color === side);
+}
+
+function invitationText() {
+  const { invitation, lead } = state;
+  return invitation.ply ? invitationLine(invitation, moveTitle(invitation.ply), knownSide(), lead.changed) : "";
+}
+
+/** The quiet line in the footer. It has its own place, so nothing moves when it appears. */
+function renderLeadOffer() {
+  const shown = Boolean(state.lead.offer);
+  dom.leadOffer.classList.toggle("hidden", !shown);
+  if (!shown) return;
+  dom.leadOfferText.textContent = invitationText();
+  dom.leadOffer.title = dom.leadOfferText.textContent;
+  dom.leadOfferBtn.setAttribute("aria-label", `Show ${moveTitle(state.lead.offer)}`);
+}
+
+dom.leadOfferBtn.addEventListener("click", () => goToMoment(state.lead.offer));
+
+/** News about the review itself, for screen readers. */
+function announceReview(text) {
+  dom.reviewAnnouncer.textContent = text;
+}
+
+// A press on the board, the list, the chart or any button, or a step with the keyboard, means the reader has started.
+const noteReader = () => { if (state.positions.length) state.readerActed = true; };
+document.querySelector(".studio").addEventListener("pointerdown", noteReader, true);
+// Enter and Space on a control, and a screen reader's own press, arrive only as a click.
+document.querySelector(".studio").addEventListener("click", noteReader, true);
+for (const element of [dom.boardThemeWrap, dom.panelMoves]) element.addEventListener("wheel", noteReader, { passive: true });
+
 const ACTION_LABELS = {
   retry: "Retry move", reply: "Show reply", hideReply: "Hide reply", better: "Show better move", back: "Back to game",
-  start: "Start from move 1", load: "Load PGN",
+  start: "Start from move 1", load: "Load PGN", playReply: "Play it out",
 };
 
 function actionButton(kind, label, primary) {
@@ -2557,9 +3040,18 @@ function actionButton(kind, label, primary) {
   return button;
 }
 
+let drawnActions = "";
 function renderActions(actions) {
+  // The card is redrawn whenever a grade arrives. The same buttons stay, so a press or focus on one is never lost.
+  const signature = JSON.stringify(actions);
+  if (signature === drawnActions) return;
+  drawnActions = signature;
+  const focused = dom.coachActionsRow.contains(document.activeElement) ? document.activeElement.dataset.action : null;
   dom.coachActionsRow.replaceChildren(...actions.map(({ kind, label, primary }) => actionButton(kind, label, primary)));
   dom.coachActionsRow.classList.toggle("hidden", actions.length === 0);
+  if (focused) {
+    (dom.coachActionsRow.querySelector(`[data-action="${focused}"]`) ?? dom.coachActionsRow.querySelector("button"))?.focus({ preventScroll: true });
+  }
 }
 
 function sideName(color) {
@@ -2574,6 +3066,7 @@ function renderInvitationCard() {
   dom.moveGradeLabel.classList.add("hidden");
   dom.checkingLabel.classList.add("hidden");
   dom.analysisDetails.classList.add("hidden");
+  setCardContext("Starting position");
   if (!meta) {
     dom.moveHeadline.textContent = "Review a game";
     dom.moveSubline.textContent = "Finish a game on Chess.com, or load a PGN, to review it with Stockfish on this device.";
@@ -2592,28 +3085,51 @@ function renderInvitationCard() {
   if (invitation.kind === "pending") {
     dom.moveHeadline.textContent = meta.opening || "Game review";
     dom.moveSubline.textContent = state.isAnalyzing
-      ? "Stockfish is reviewing the game. The moment that mattered most appears here when it finishes; you can start stepping now."
+      ? "Stockfish is grading the moves. As soon as every move has a grade, the board opens on the one that mattered most. You can step through the game now."
       : "Reviewing the game…";
     renderActions([{ ...start, primary: true }]);
     return;
   }
   if (invitation.kind === "start") {
-    dom.moveHeadline.textContent = meta.sideKnown ? "No mistakes to retry" : "A clean game";
-    dom.moveSubline.textContent = meta.sideKnown
-      ? "Stockfish found no mistake, miss or blunder in your moves. Step through from the first move."
-      : "Stockfish found no mistake, miss or blunder in this game. Step through from the first move.";
+    dom.moveHeadline.textContent = "A clean game";
+    dom.moveSubline.textContent = "Neither side made a mistake, miss or blunder. Step through from the first move.";
     renderActions([{ ...start, primary: true }]);
     return;
   }
   const { ply } = invitation;
   const review = state.moveReviews[ply];
   const cls = displayClassification(review);
-  const owner = meta.sideKnown && invitation.color === meta.playedColor ? "Your" : `${sideName(invitation.color)}'s`;
-  dom.moveHeadline.textContent = invitation.kind === "error" ? `${owner} turning point` : `${owner} best moment`;
+  dom.moveHeadline.textContent = invitationHeadline(invitation, knownSide());
   setCardGlyph(cls);
-  const reason = firstSentence(moveInsight(ply).text);
-  dom.moveSubline.textContent = `${moveTitle(ply)} · ${cls.label}. ${reason}`;
+  dom.moveSubline.textContent = `${moveTitle(ply)} · ${cls.label}. ${leadText(ply)}`;
   renderActions([{ kind: "invite", label: `Review ${moveTitle(ply)}`, primary: true }, start]);
+}
+
+const PHASE_NAME = { opening: "Opening", middlegame: "Middlegame", endgame: "Endgame" };
+
+/** The line over the move. It is always there, so the card's height doesn't depend on whether it has something special to say. */
+function setCardContext(text, { lead = false, seconds = null } = {}) {
+  dom.cardContext.textContent = text;
+  dom.cardContext.classList.toggle("is-lead", lead);
+  dom.moveTimeText.textContent = Number.isFinite(seconds) ? `took ${formatSeconds(seconds)}` : "";
+  dom.moveTimeText.classList.toggle("hidden", !Number.isFinite(seconds));
+}
+
+function renderCardContext(ply) {
+  const seconds = moveTimes(state.positions)?.[ply] ?? null;
+  // While the reader stays where the review opened, its heading stays too, even if a deeper check now prefers another move.
+  const lead = state.lead.open ?? (state.graded && state.invitation.ply === ply ? state.invitation : null);
+  if (lead) setCardContext(invitationHeadline(lead, knownSide()), { lead: true, seconds });
+  else if (state.moments.some((moment) => moment.ply === ply)) setCardContext("Key moment", { seconds });
+  else setCardContext(PHASE_NAME[state.positions[ply].phase] ?? "", { seconds });
+}
+
+/** "Checking" on the card: this grade may still change or, on the opening move, another move may turn out to matter more. */
+function renderCheckingLabel() {
+  const review = state.moveReviews[state.currentPly];
+  const leading = Boolean(state.lead.open) && leadMayChange();
+  dom.checkingLabel.classList.toggle("hidden", Boolean(review) && !review.provisional && !leading);
+  dom.checkingLabel.title = leading ? "Deeper checks may still find a move that mattered more" : "A deeper Stockfish search may still change this grade";
 }
 
 /** The card's grade: the bare 16px glyph in the grade's colour. The solid badge is kept for the board square. */
@@ -2643,8 +3159,23 @@ function renderAiCoach(ply) {
   dom.aiCoachOutput.classList.toggle("hidden", view.text === null);
 }
 
+/** After an error, what it cost: where the player stood and where they stand now. */
+function renderMoveCost(ply) {
+  const review = ply > 0 ? state.moveReviews[ply] : null;
+  const { color } = state.positions[ply]?.move ?? {};
+  const text = review && COSTLY_GRADES.has(review.classification.key)
+    // The same scores as beside the board. The move's own comparison can end on a slightly different one.
+    ? swingSentence({
+      before: state.evals[ply - 1]?.eval, after: scoreAfter({ next: state.evals[ply]?.eval, played: review.playedEval, color }), color, you: isPlayerMove(ply),
+    }) : "";
+  dom.moveCost.textContent = text;
+  dom.moveCost.classList.toggle("hidden", !text);
+}
+const COSTLY_GRADES = new Set(["inaccuracy", "mistake", "miss", "blunder"]);
+
 function renderCoachCard(ply) {
   dom.aiCoachOutput.classList.add("hidden");
+  renderMoveCost(ply);
   dom.moveBadge.title = "";
   renderCoachReply(ply);
   renderDeepCheck(ply);
@@ -2658,6 +3189,7 @@ function renderCoachCard(ply) {
   const posAfter = state.positions[ply];
   const review = state.moveReviews[ply];
   dom.moveHeadline.textContent = moveTitle(ply);
+  renderCardContext(ply);
 
   if (!review) {
     dom.moveBadge.className = "grade-mark grade-mark-card is-empty";
@@ -2675,14 +3207,17 @@ function renderCoachCard(ply) {
   setCardGlyph(cls);
   dom.moveGradeLabel.textContent = cls.label;
   dom.moveGradeLabel.style.setProperty("--grade-color", cls.color);
+  dom.moveGradeLabel.dataset.grade = cls.key;
   dom.moveGradeLabel.classList.remove("hidden");
   dom.moveGradeLabel.title = review.book ? `Book · Stockfish grade ${review.classification.label}` : "";
-  dom.checkingLabel.classList.toggle("hidden", !review.provisional);
+  renderCheckingLabel();
 
   // One consequence in ordinary chess language; the rest of the coach's text waits under Analysis details.
-  const consequence = firstSentence(insight.text);
+  // While the move can still be retried, the card keeps the better move back and the details hold the whole text.
+  const hidden = answerHidden(ply);
+  const consequence = leadText(ply);
   dom.moveSubline.textContent = consequence;
-  const more = insight.text.trim().slice(consequence.length).trim();
+  const more = hidden ? insight.text : insight.text.trim().slice(consequence.length).trim();
   dom.coachMoreText.textContent = more;
   dom.coachMoreText.classList.toggle("hidden", !more);
   dom.coachMotifTag.textContent = insight.tag || "";
@@ -2690,9 +3225,9 @@ function renderCoachCard(ply) {
 
   const evalBeforeStr = formatEval(state.evals[ply - 1]?.eval);
   const evalAfterStr = formatEval(review.playedEval);
-  dom.evalDeltaText.textContent = `Best ${evalBeforeStr} · played ${evalAfterStr} · ${review.cpLoss} cp lost`;
-  dom.engineLossText.textContent = `Engine expected-score loss ${review.winLoss.toFixed(1)} pts`;
-  dom.engineLossText.title = `Stockfish depth ${review.depth}. Expected-score loss uses the Lichess win-probability curve. This loss drives the move grade and move accuracy; game accuracy uses a Chess.com-compatible calibration.`;
+  dom.evalDeltaText.textContent = `Best ${evalBeforeStr} · played ${evalAfterStr} · ${(review.cpLoss / 100).toFixed(1)} pawns lost`;
+  dom.engineLossText.textContent = `Winning chances lost: ${review.winLoss.toFixed(1)} of 100`;
+  dom.engineLossText.title = `${depthText(review.depth)}, on Lichess's winning-chances curve. This loss decides the move's grade and accuracy; game accuracy uses a Chess.com-compatible calibration.`;
   dom.moveAccuracyPill.textContent = review.forced ? "Only legal move" : `Move accuracy ${review.accuracy.toFixed(0)}%`;
   dom.moveAccuracyPill.title = review.forced
     ? "The only legal move scores 100%."
@@ -2703,8 +3238,8 @@ function renderCoachCard(ply) {
   dom.practicalImpactText.classList.toggle("hidden", !showImpact);
   if (showImpact) {
     const basis = impact.model === "clock" ? "with the recorded clocks" : "using position evaluations";
-    dom.practicalImpactText.textContent = `Practical impact ≈ ${impact.loss.toFixed(0)} pts lost`;
-    dom.practicalImpactText.title = `Estimated change in expected game score ${basis}, on a 0–100 scale`;
+    dom.practicalImpactText.textContent = `In practice, about ${impact.loss.toFixed(0)} of 100 lost`;
+    dom.practicalImpactText.title = `Estimated change in winning chances ${basis}`;
   }
 
   renderDifficulty(ply, review);
@@ -2712,7 +3247,7 @@ function renderCoachCard(ply) {
     single: "One comparison", stable: "Two depths agree", borderline: "Grade uncertain", forced: "Forced move",
     pending: "Checking deeper…",
   };
-  dom.gradeConfidenceText.textContent = `Depth ${review.depth} · ${searchEvidence[review.searchConfidence]}`;
+  dom.gradeConfidenceText.textContent = `${depthText(review.depth)} · ${searchEvidence[review.searchConfidence]}`;
   dom.gradeConfidenceText.classList.remove("hidden");
 
   if (review.pvSan) {
@@ -2738,6 +3273,7 @@ function renderCoachCard(ply) {
   dom.explainMistakeBtn.classList.remove("hidden");
   renderAiCoach(ply);
   dom.analysisDetails.classList.remove("hidden");
+  parkDetails(hidden);
 
   // One primary action. The better move is offered only when Stockfish's choice differs from the game move.
   const bestUci = review.bestMoveUci;
@@ -2755,10 +3291,20 @@ function renderCoachCard(ply) {
     return ACTION_LABELS[kind];
   };
   const kindFor = (kind) => (kind === "reply" && replyShown ? "hideReply" : kind === "better" && shownBetter ? "back" : kind);
-  renderActions([
+  const actions = [
     ...(primary ? [{ kind: kindFor(primary), label: label(primary), primary: true }] : []),
     ...secondary.map((kind) => ({ kind: kindFor(kind), label: label(kind), primary: false })),
-  ]);
+    ...takeAction(),
+  ];
+  if (state.lead.open) {
+    // The reply is already drawn here, so hiding it can't be the main action; playing it out can.
+    if (actions[0]?.kind === "hideReply") {
+      actions[0].primary = false;
+      actions.unshift({ kind: "playReply", label: ACTION_LABELS.playReply, primary: true });
+    }
+    actions.splice(1, 0, { kind: "start", label: ACTION_LABELS.start, primary: actions.length === 0 });
+  }
+  renderActions(actions);
 }
 
 /** Say the move and its grade once, for screen readers, when the selected move changes. */
@@ -2782,22 +3328,22 @@ function renderDifficulty(ply, review) {
     const level = forecast.variant === "rated" ? "at this Lichess rating" : "in similar positions";
     dom.moveDifficultyText.textContent = `Players find a sound move ≈ ${Math.round(forecast.soundChance / 5) * 5}%`;
     dom.moveDifficultyText.title = `Move-level estimate ${level}: the chance of choosing a move that loses at most ` +
-      `five expected-score points, from Stockfish's score for every legal move`;
+      `five of 100 in winning chances, from Stockfish's score for every legal move`;
     const tempting = forecast.tempting;
     if (tempting && tempting.probability >= 0.08) {
       // For the game move, quote the review's deeper loss so the card shows one figure for it.
       const played = tempting.uci === state.positions[ply].move.uci;
       const loss = played ? review.winLoss : (Number.isFinite(tempting.cpLoss) ? tempting.cpLoss : tempting.loss);
       dom.temptingMoveText.textContent = `Most tempting mistake: ${tempting.san}${played ? ", the game move" : ""} ` +
-        `(≈${Math.round(tempting.probability * 100)}% of players, −${loss.toFixed(0)} pts)`;
-      dom.temptingMoveText.title = "The unsound move the human-choice model rates most likely, with its expected-score loss";
+        `(≈${Math.round(tempting.probability * 100)}% of players, −${loss.toFixed(0)} in winning chances)`;
+      dom.temptingMoveText.title = "The unsound move people are most likely to choose here, with the winning chances it loses";
       dom.temptingMoveText.classList.remove("hidden");
     }
   } else if (difficulty) {
     const rounded = Math.round(difficulty.chance / 5) * 5;
     dom.moveDifficultyText.textContent = `Estimated sound-move find rate ≈ ${rounded}%`;
     const basis = difficulty.model === "lichessRating" ? "at these Lichess ratings and clocks" : "in similar positions";
-    dom.moveDifficultyText.title = `Estimated share of human moves ${basis} that lose at most five position-score points`;
+    dom.moveDifficultyText.title = `Estimated share of human moves ${basis} that lose at most five of 100 in winning chances`;
   }
   if (!forecast) requestHumanForecast(ply);
 }
@@ -2867,15 +3413,19 @@ function runCoachAction(kind) {
     stopAutoplay();
     goToPly(1, !reducedMotion(), true);
   } else if (kind === "load") {
-    openPgnModal();
+    openStart();
   } else if (kind === "reanalyze") {
     runFullAnalysis();
   } else if (kind === "retry") {
     retryCurrentMove();
   } else if (kind === "reply" || kind === "hideReply") {
     toggleReply();
+  } else if (kind === "playReply") {
+    playReplyLine();
   } else if (kind === "better") {
     showBetterMove();
+  } else if (kind === "take") {
+    whatIfTheyTake();
   } else if (kind === "back") {
     exitVariation();
   }
@@ -2889,48 +3439,150 @@ dom.coachActionsRow.addEventListener("click", (event) => {
   // The card re-renders its buttons; keep keyboard focus on the action the player chose.
   const again = dom.coachActionsRow.querySelector(`[data-action="${kind === "reply" ? "hideReply" : kind === "hideReply" ? "reply" : kind}"]`);
   if (again && document.activeElement === document.body) again.focus({ preventScroll: true });
+  keepKeyboardPlace(button);
 });
 
+/** "22. Qg4" with the side that played it and its grade, as a button that goes there. */
+function momentButton({ ply, color, key }, className) {
+  const cls = REVIEW_CLASSIFICATIONS[key];
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = `${className} ${key}`;
+  button.dataset.ply = String(ply);
+  const swatch = document.createElement("span");
+  swatch.className = `player-swatch ${color === "w" ? "white" : "black"}`;
+  swatch.setAttribute("aria-hidden", "true");
+  const move = document.createElement("span");
+  move.className = "moment-move";
+  move.textContent = moveTitle(ply);
+  button.append(swatch, move, gradeIcon(key, "", { small: true }));
+  const owner = color === knownSide() ? "your move" : `${sideName(color)}'s move`;
+  button.setAttribute("aria-label", `${moveTitle(ply)}, ${owner}, ${cls.label}`);
+  button.title = `${cls.label}, ${owner}`;
+  button.addEventListener("click", () => goToMoment(ply));
+  return button;
+}
+
+let drawnMoments = "";
 function renderKeyMoments() {
-  const myColor = state.gameMeta?.playedColor || "w";
-  const moments = [];
-  for (let i = 1; i < state.positions.length; i++) {
-    const pos = state.positions[i];
-    const rev = state.moveReviews[i];
-    if (!pos?.move || !rev) continue;
-    const k = rev.classification.key;
-    if ((k === "blunder" || k === "mistake" || k === "miss") && pos.move.color === myColor) {
-      moments.push({ ply: i, san: pos.move.san, color: pos.move.color, cls: rev.classification, priority: trainingPriority(rev) });
-    } else if (k === "brilliant" || k === "great") {
-      moments.push({ ply: i, san: pos.move.san, color: pos.move.color, cls: rev.classification });
+  state.moments = keyMoments(invitationEntries(), { playedColor: knownSide(), lead: state.lead.open?.ply ?? state.invitation.ply ?? null });
+  dom.keyMomentsWrap.classList.toggle("hidden", state.moments.length === 0);
+  // Results arrive every 100 ms; the pills are only redrawn, and lose focus, when they really change.
+  const signature = JSON.stringify([state.analysisRunId, state.moments]);
+  if (signature !== drawnMoments) {
+    drawnMoments = signature;
+    dom.keyMomentsList.replaceChildren(...state.moments.map((moment) => momentButton(moment, "moment-pill")));
+  }
+  markMoment(state.currentPly);
+  updateGuidedCta(state.currentPly);
+}
+
+function markMoment(ply) {
+  for (const pill of dom.keyMomentsList.children) {
+    if (Number(pill.dataset.ply) === ply) pill.setAttribute("aria-current", "true");
+    else pill.removeAttribute("aria-current");
+  }
+}
+
+let recapOpenedAt = 0;
+/** The end of the walk, over the final position. */
+function openRecap() {
+  recapOpenedAt = performance.now();
+  stopAutoplay();
+  if (state.activeTab !== "review") switchTab("review");
+  goToPly(state.positions.length - 1, false);
+  state.recap = true;
+  dom.panelReview.classList.add("is-recap");
+  dom.recapCard.classList.remove("hidden");
+  renderRecap();
+  updateGuidedCta(state.currentPly);
+  revealReview();
+  dom.recapTitle.focus({ preventScroll: true });
+  void refreshSavedPuzzles();
+}
+
+function closeRecap({ redraw = false } = {}) {
+  state.recap = false;
+  dom.panelReview.classList.remove("is-recap");
+  dom.recapCard.classList.add("hidden");
+  if (redraw) goToPly(state.currentPly, false);
+}
+
+let drawnRecap = "";
+function renderRecapMoments(moments, side) {
+  dom.recapMoments.replaceChildren(...moments.map((moment) => {
+    const item = document.createElement("li");
+    const button = momentButton(moment, "recap-moment");
+    const grade = document.createElement("span");
+    grade.className = "recap-moment-grade";
+    grade.textContent = moment.ply === state.invitation.ply ? invitationHeadline(state.invitation, side) : REVIEW_CLASSIFICATIONS[moment.key].label;
+    button.append(grade);
+    item.append(button);
+    return item;
+  }));
+}
+
+function renderRecap() {
+  const { gameMeta: meta, moments } = state;
+  const side = knownSide();
+  const opponent = side && (side === "w" ? meta.black : meta.white).username;
+  dom.recapTitle.textContent = resultHeadline(meta.result, side);
+  dom.recapDetail.textContent = [opponent ? `against ${opponent}` : `${meta.white.username} against ${meta.black.username}`,
+    meta.result === "*" ? "" : meta.result].filter(Boolean).join(" · ");
+  dom.recapAccuracy.replaceChildren(...["w", "b"].map((color) => {
+    const row = document.createElement("div");
+    const name = document.createElement("dt");
+    name.textContent = (color === "w" ? meta.white : meta.black).username;
+    const value = document.createElement("dd");
+    const [shown, trust] = color === "w" ? [dom.accWhiteVal, dom.accWhiteState] : [dom.accBlackVal, dom.accBlackState];
+    if (!trust.classList.contains("hidden")) {
+      const note = document.createElement("span");
+      note.className = "accuracy-state";
+      note.textContent = trust.textContent;
+      value.append(note);
     }
+    value.append(shown.textContent);
+    row.append(name, value);
+    return row;
+  }));
+  dom.recapMomentsWrap.classList.toggle("hidden", moments.length === 0);
+  // Checks that are still running redraw the recap; a button is only replaced, and loses focus, when it changes.
+  const signature = JSON.stringify([state.analysisRunId, moments, state.invitation.ply, side]);
+  if (signature !== drawnRecap) {
+    drawnRecap = signature;
+    renderRecapMoments(moments, side);
   }
+  const mistakes = getPlayerMistakePlies().length;
+  dom.recapRetryBtn.classList.toggle("hidden", !mistakes);
+  dom.recapRetryBtn.textContent = `Retry ${playerWord()} ${mistakes === 1 ? "mistake" : `${mistakes} mistakes`}`;
+  const today = localDate();
+  const day = (date) => {
+    const [year, month, dayOfMonth] = date.split("-").map(Number);
+    return new Date(year, month - 1, dayOfMonth).toLocaleDateString(undefined, { day: "numeric", month: "long" });
+  };
+  const line = puzzleLine(state.savedPuzzles ?? {}, { today, tomorrow: addDays(today, 1), day });
+  dom.recapPuzzles.textContent = line;
+  dom.recapPuzzles.classList.toggle("hidden", !line);
+  dom.recapPracticeLink.classList.toggle("hidden", !line);
+}
 
-  if (moments.length === 0) {
-    dom.keyMomentsWrap.classList.add("hidden");
-    return;
+dom.recapRetryBtn.addEventListener("click", () => switchTab("drills"));
+
+/** How many of this game's mistakes Practice holds, for the recap. */
+async function refreshSavedPuzzles() {
+  const runId = state.analysisRunId;
+  try {
+    const [gameKey, data] = await Promise.all([currentGameKey(), loadTraining(trainingArea)]);
+    if (runId !== state.analysisRunId) return;
+    // A pasted game that is saved under its site's key keeps its puzzles there.
+    const savedKey = data.games.has(gameKey) ? gameKey : movedGame(data.games.values(), gameKey)?.gameKey ?? gameKey;
+    state.savedPuzzles = savedPuzzles(data.puzzles.values(), savedKey);
+  } catch {
+    // Without a readable practice store the recap leaves the line out.
+    if (runId !== state.analysisRunId) return;
+    state.savedPuzzles = null;
   }
-
-  dom.keyMomentsWrap.classList.remove("hidden");
-  const frag = document.createDocumentFragment();
-  const visibleMoments = moments.sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0))
-    .slice(0, 12).sort((a, b) => a.ply - b.ply);
-  visibleMoments.forEach((m) => {
-    const moveNum = state.positions[m.ply].move.number;
-    const prefix = m.color === "w" ? `${moveNum}.` : `${moveNum}...`;
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = `moment-pill ${m.cls.key}`;
-    btn.textContent = `${prefix}${m.san}`;
-    btn.appendChild(gradeIcon(m.cls.key, m.cls.label, { small: true }));
-    btn.title = `Jump to ${m.cls.label}`;
-    btn.addEventListener("click", () => {
-      if (state.drillActive) exitDrillMode();
-      goToPly(m.ply, true, true);
-    });
-    frag.appendChild(btn);
-  });
-  dom.keyMomentsList.replaceChildren(frag);
+  if (state.recap) renderRecap();
 }
 
 function updatePhaseValue(valEl, score) {
@@ -3019,15 +3671,24 @@ function updateScoreboard() {
   const whiteAcpl = computeACPL(whiteCpLosses);
   const blackAcpl = computeACPL(blackCpLosses);
 
-  setAccuracyValue(dom.accWhiteVal, whiteAcc);
-  setAccuracyValue(dom.accBlackVal, blackAcc);
+  const trust = (color) => accuracyState({
+    total: state.positions.filter((position) => position.move?.color === color).length,
+    graded: reviewsByColor[color].length,
+    pending: reviewsByColor[color].filter(({ provisional }) => provisional).length,
+    analyzing: state.isAnalyzing,
+  });
+  // The reference scores and the phases are accuracies too, so they wait for the same grades.
+  const known = {
+    w: setAccuracyState(dom.accWhiteVal, dom.accWhiteState, whiteAcc, trust("w")),
+    b: setAccuracyState(dom.accBlackVal, dom.accBlackState, blackAcc, trust("b")),
+  };
   state.gameAccuracy = { w: whiteAcc, b: blackAcc };
   const you = state.gameMeta?.sideKnown ? state.gameMeta.playedColor : null;
   dom.accWhiteYou.classList.toggle("hidden", you !== "w");
   dom.accBlackYou.classList.toggle("hidden", you !== "b");
   const reference = state.gameMeta?.accuracies ?? state.gameMeta?.chesscomAccuracy;
-  setAccuracyDetails(dom.accuracyRefWhite, whiteLichess, reference?.white);
-  setAccuracyDetails(dom.accuracyRefBlack, blackLichess, reference?.black);
+  setAccuracyDetails(dom.accuracyRefWhite, known.w ? whiteLichess : null, reference?.white);
+  setAccuracyDetails(dom.accuracyRefBlack, known.b ? blackLichess : null, reference?.black);
   dom.acplWhiteVal.textContent = whiteAcpl !== null ? String(whiteAcpl) : "—";
   dom.acplBlackVal.textContent = blackAcpl !== null ? String(blackAcpl) : "—";
 
@@ -3054,7 +3715,7 @@ function updateScoreboard() {
       playedColor: myColor,
     });
 
-    const hasPhaseScores = [insights.opening, insights.middlegame, insights.endgame].some((score) => score !== null);
+    const hasPhaseScores = known[myColor] && [insights.opening, insights.middlegame, insights.endgame].some((score) => score !== null);
     dom.phaseStrip.classList.toggle("hidden", !hasPhaseScores);
     if (hasPhaseScores) {
       updatePhaseValue(dom.phaseOpeningVal, insights.opening);
@@ -3087,9 +3748,7 @@ function countCell(key, color, count, label) {
       if (review && state.positions[ply].move?.color === color && displayClassification(review).key === key) plies.push(ply);
     }
     const next = plies.find((ply) => ply > state.currentPly) ?? plies[0];
-    if (next === undefined) return;
-    stopAutoplay();
-    goToPly(next, true, true);
+    if (next !== undefined) goToMoment(next);
   });
   cell.appendChild(button);
   return cell;
@@ -3202,7 +3861,8 @@ function rebuildMoveList() {
 function moveExpansion(ply) {
   const review = state.moveReviews[ply];
   const position = state.positions[ply];
-  if (!review || !position?.move) return null;
+  // During a retry, the comment on the move before it may describe the answer.
+  if (!review || !position?.move || (state.drillActive && !state.drillSolved)) return null;
   const cls = displayClassification(review);
   const expansion = document.createElement("div");
   expansion.className = `move-expansion side-${position.move.color}`;
@@ -3219,8 +3879,9 @@ function moveExpansion(ply) {
   const text = document.createElement("p");
   const word = document.createElement("span");
   word.className = "move-expansion-grade";
+  word.dataset.grade = cls.key;
   word.textContent = `${cls.label}${review.provisional ? " · checking" : ""}.`;
-  text.append(word, ` ${firstSentence(moveInsight(ply).text)}`);
+  text.append(word, ` ${leadText(ply)}`);
   const swing = document.createElement("span");
   swing.className = "move-expansion-swing";
   swing.textContent = `${formatEval(state.evals[ply - 1]?.eval)} → ${formatEval(review.playedEval)}`;
@@ -3228,7 +3889,7 @@ function moveExpansion(ply) {
   text.append(" ", swing);
   body.append(text);
 
-  if (!review.book && mistakeComment(review.classification.key, review.bestSan)) {
+  if (!review.book && !answerHidden(ply) && mistakeComment(review.classification.key, review.bestSan)) {
     const steps = lineSteps(state.positions[ply - 1].fen, state.evals[ply - 1]?.pv, 6);
     if (steps.length) {
       const line = document.createElement("div");
@@ -3241,6 +3902,7 @@ function moveExpansion(ply) {
   return expansion;
 }
 
+/** The explanation under the current move, where the list has the width of the panel. Beside the card it would only repeat it. */
 function renderMoveExpansion(ply) {
   const previous = dom.moveList.querySelector(".move-expansion");
   if (previous) {
@@ -3248,7 +3910,7 @@ function renderMoveExpansion(ply) {
     previous.remove();
   }
   const cell = dom.moveList.querySelector(`.move-cell[data-ply="${ply}"]`);
-  const expansion = cell ? moveExpansion(ply) : null;
+  const expansion = cell && !wideQuery.matches ? moveExpansion(ply) : null;
   if (expansion) cell.closest(".move-row").after(expansion);
 }
 
@@ -3259,6 +3921,8 @@ function createMoveCell(ply) {
   btn.type = "button";
   btn.className = "move-cell";
   btn.dataset.ply = String(ply);
+  // One tab stop for the whole list, on the current move: a long game is not a hundred presses of Tab.
+  btn.tabIndex = ply === Math.max(1, state.currentPly) ? 0 : -1;
 
   const sanSpan = document.createElement("span");
   sanSpan.textContent = pos.move.san;
@@ -3300,20 +3964,29 @@ function markMoveCell(ply, active) {
 function highlightActiveMoveInList(ply) {
   renderMoveExpansion(ply);
   moveListSync.select(ply);
-  const cell = dom.moveList.querySelector(`.move-cell[data-ply="${ply}"]`);
+  const cell = dom.moveList.querySelector(`.move-cell[data-ply="${Math.max(1, ply)}"]`);
   if (!cell) return;
+  dom.moveList.querySelector('.move-cell[tabindex="0"]')?.setAttribute("tabindex", "-1");
+  cell.tabIndex = 0;
+  if (document.activeElement !== cell && dom.moveList.contains(document.activeElement)) cell.focus({ preventScroll: true });
+  const behavior = reducedMotion() || document.documentElement.classList.contains("is-stepping") ? "auto" : "smooth";
+  const { top: itemTop, bottom: itemBottom } = cell.getBoundingClientRect();
   if (wideQuery.matches) {
     // The notation column scrolls on its own; the page never moves to follow it.
     const scroller = cell.closest(".inspector-scroll");
-    if (scroller) {
-      const box = scroller.getBoundingClientRect();
-      const rect = cell.getBoundingClientRect();
-      const shift = rect.top < box.top ? rect.top - box.top - 8 : rect.bottom > box.bottom ? rect.bottom - box.bottom + 8 : 0;
-      if (shift) scroller.scrollBy({ top: shift, behavior: reducedMotion() ? "auto" : "smooth" });
-    }
+    // Its title stays put, so the moves have the room below it.
+    const boxTop = scroller.querySelector(".moves-header").getBoundingClientRect().bottom;
+    const shift = comfortScroll({ boxTop, boxBottom: scroller.getBoundingClientRect().bottom, itemTop, itemBottom });
+    if (shift) scroller.scrollBy({ top: shift, behavior });
   } else if (state.activeTab === "moves") {
-    const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
-    cell.scrollIntoView({ block: "nearest", behavior: reduceMotion ? "auto" : "smooth" });
+    const scroller = cell.closest(".inspector-scroll");
+    // Beside the board the panel scrolls; under it the page does, below a board that stays pinned (review-layout.css).
+    const pageScrolls = getComputedStyle(scroller).overflowY === "visible";
+    const column = document.querySelector(".board-column");
+    const pinned = pageScrolls && getComputedStyle(column).position === "sticky";
+    const box = pageScrolls ? { top: pinned ? column.getBoundingClientRect().bottom : 0, bottom: window.innerHeight } : scroller.getBoundingClientRect();
+    const shift = comfortScroll({ boxTop: box.top, boxBottom: box.bottom, itemTop, itemBottom });
+    if (shift) (pageScrolls ? window : scroller).scrollBy({ top: shift, behavior });
   }
 }
 
@@ -3474,7 +4147,7 @@ function showChartHover(ply) {
   if (state.chartMode === "times") {
     const seconds = chartTimes()?.[ply];
     const color = position.move?.color;
-    const left = color && position.practicalContext?.[color === "w" ? "whiteSeconds" : "blackSeconds"];
+    const left = color && position.clock?.[color === "w" ? "whiteSeconds" : "blackSeconds"];
     detail = ply ? `${formatSeconds(seconds)}${Number.isFinite(left) ? ` · ${formatSeconds(left)} left` : ""}` : "";
   } else {
     detail = state.evals[ply] ? formatEval(state.evals[ply].eval) : "…";
@@ -3578,30 +4251,52 @@ function renderDrillDots() {
   dom.drillDots.replaceChildren(frag);
 }
 
-function startDrillModeIfAvailable() {
+function startDrillModeIfAvailable({ moveFocus = true } = {}) {
   stopAutoplay();
   const plies = getPlayerMistakePlies();
   if (plies.length === 0) {
     state.drillActive = false;
-    dom.drillCounter.textContent = "Clean game!";
+    const complete = state.positions.length > 1 && state.moveReviews.slice(1).every(Boolean);
+    dom.drillCounter.textContent = complete ? "Clean game!" : state.isAnalyzing ? "Grading the moves" : "No mistakes to retry";
     dom.drillDots.replaceChildren();
-    dom.drillPromptText.className = "drill-prompt success";
-    dom.drillPromptText.textContent = state.isAnalyzing
-      ? "Still analyzing your game—mistakes will appear here once Stockfish finishes."
-      : "Zero Mistakes, Misses, or Blunders detected for your side in this game!";
+    dom.drillPromptText.className = complete ? "drill-prompt success" : "drill-prompt";
+    if (complete) {
+      dom.drillPromptText.textContent = `Zero Mistakes, Misses, or Blunders detected for ${state.gameMeta?.sideKnown ? "your side" : sideName(state.gameMeta?.playedColor)} in this game!`;
+    } else if (state.isAnalyzing) {
+      dom.drillPromptText.textContent = "Your mistakes appear here as soon as every move has a grade.";
+    } else {
+      dom.drillPromptText.textContent = state.positions.length ? "The review stopped before every move had a grade." : "Review a game first.";
+    }
     dom.drillControls.classList.add("hidden");
     dom.drillDoneCard.classList.add("hidden");
     return;
   }
 
   state.drillActive = true;
-  if (state.drillPlies.length !== plies.length || plies.some((ply, index) => state.drillPlies[index] !== ply)) {
+  // The same mistakes in another order are the same set: go on where the reader was.
+  if (state.drillPlies.length !== plies.length || plies.some((ply) => !state.drillPlies.includes(ply))) {
     state.drillPlies = plies;
     state.drillIndex = 0;
   }
   dom.drillControls.classList.remove("hidden");
   dom.drillDoneCard.classList.add("hidden");
-  loadCurrentDrillStep();
+  loadCurrentDrillStep({ moveFocus });
+}
+
+/** Grades still arriving: start the puzzles once they are known, and add new ones after those already seen. */
+function refreshOpenDrill() {
+  if (state.activeTab !== "drills") return;
+  if (!state.drillActive) {
+    if (state.graded || !state.isAnalyzing) startDrillModeIfAvailable({ moveFocus: false });
+    return;
+  }
+  const seen = state.drillPlies.slice(0, state.drillIndex + 1);
+  const plies = [...seen, ...getPlayerMistakePlies().filter((ply) => !seen.includes(ply))];
+  if (plies.join() === state.drillPlies.join()) return;
+  state.drillPlies = plies;
+  renderDrillCounter();
+  renderDrillDots();
+  if (state.drillSolved) renderDrillNext();
 }
 
 function resetDrillProgress() {
@@ -3611,36 +4306,72 @@ function resetDrillProgress() {
   state.drillSolvedSet.clear();
   state.drillSolved = false;
   state.drillChecking = false;
+  state.answerShown.clear();
+  clearWrongTry();
+  clearTake();
 }
 
+/** Leave the retry for the move the reader was on when it began. */
 function exitDrillMode() {
   state.drillActive = false;
   state.drillSolved = false;
   state.drillChecking = false;
   enableBoardInput();
-  goToPly(state.currentPly, true);
+  // The board would keep the arrow keys that now step through the game.
+  const boardFocused = document.activeElement === dom.boardEl;
+  if (boardFocused) dom.boardEl.blur();
+  goToPly(state.drillReturnPly ?? state.currentPly, true);
+  if (boardFocused) dom.coachActionsRow.querySelector("button")?.focus({ preventScroll: true });
 }
 
-function loadCurrentDrillStep() {
+/** Hint and Show Answer have nothing left to give once the answer is on the board. */
+function showDrillHelp(shown) {
+  const hadFocus = [dom.drillHintBtn, dom.drillRevealBtn].includes(document.activeElement);
+  dom.drillHintBtn.classList.toggle("hidden", !shown);
+  dom.drillRevealBtn.classList.toggle("hidden", !shown);
+  // Hiding the pressed button would drop keyboard focus to the page.
+  if (!shown && hadFocus) [dom.drillNextBtn, dom.drillRestartBtn].find((button) => !button.closest(".hidden"))?.focus({ preventScroll: true });
+}
+
+/** "Mistake 2 of 5 • Move 18". */
+function renderDrillCounter() {
+  const ply = state.drillPlies[state.drillIndex];
+  const label = state.moveReviews[ply].missedMate?.drill ? "Missed mate" : "Mistake";
+  dom.drillCounter.textContent = `${label} ${state.drillIndex + 1} of ${state.drillPlies.length} • Move ${state.positions[ply].move.number}`;
+}
+
+/** After a puzzle: the next one, or the end of the list. */
+function renderDrillNext() {
+  const more = state.drillIndex < state.drillPlies.length - 1;
+  dom.drillNextBtn.classList.toggle("hidden", !more);
+  dom.drillDoneCard.classList.toggle("hidden", more);
+  if (more) dom.drillNextBtn.textContent = "Next Mistake →";
+  else dom.drillDoneSummary.textContent = `You worked through all ${state.drillPlies.length} critical mistake${state.drillPlies.length > 1 ? "s" : ""} from this game.`;
+}
+
+function loadCurrentDrillStep({ moveFocus = true } = {}) {
   const mistakePly = state.drillPlies[state.drillIndex];
   const beforePly = mistakePly - 1;
-  const moveNum = state.positions[mistakePly].move.number;
   const rev = state.moveReviews[mistakePly];
   const playedSan = state.positions[mistakePly].move.san;
 
   state.drillSolved = false;
   state.drillChecking = false;
+  setDrillDetail("");
+  clearTake();
 
-  const label = rev.missedMate?.drill ? "Missed mate" : "Mistake";
-  dom.drillCounter.textContent = `${label} ${state.drillIndex + 1} of ${state.drillPlies.length} • Move ${moveNum}`;
+  renderDrillCounter();
   dom.drillPromptText.className = "drill-prompt";
-  dom.drillPromptText.textContent = drillPrompt({ playedSan, review: rev });
+  dom.drillPromptText.textContent = drillPrompt({ playedSan, review: rev, side: drillSide() });
   dom.drillNextBtn.classList.add("hidden");
   dom.drillDoneCard.classList.add("hidden");
+  showDrillHelp(true);
   renderDrillDots();
 
   goToPly(beforePly, true);
   enableBoardInput();
+  // Whoever got here with the keyboard can play the answer with it at once.
+  if (moveFocus && lastInput === "key") dom.boardEl.focus({ preventScroll: true });
 }
 
 async function evaluateDrillAttempt(moveObj, attemptedUci, deliversMate, stillCurrent) {
@@ -3652,12 +4383,17 @@ async function evaluateDrillAttempt(moveObj, attemptedUci, deliversMate, stillCu
     attemptUci: attemptedUci, gameUci: originalMove.uci, review, color: originalMove.color, deliversMate,
   };
   let judgement = judgeDrillAttempt(attempt);
+  // The review already compared the game move, so its reply is known.
+  let comparison = judgement.verdict === "game-move" ? state.comparisons[mistakePly] : null;
+  setDrillDetail("");
 
-  if (judgement.verdict === "unknown" && engine && engine.ready && !state.isAnalyzing) {
+  // While the review still checks close calls, the search goes ahead of its queue.
+  if (judgement.verdict === "unknown" && (engine?.ready || enginePool)) {
     dom.drillPromptText.className = "drill-prompt";
     dom.drillPromptText.textContent = `Checking ${moveObj.san} with Stockfish...`;
     try {
-      const comparison = await compareRootMoves(engine, beforePos, attemptedUci, review.depth, state.evals[mistakePly - 1]);
+      comparison = await interactiveSearch((searchEngine) => (
+        compareRootMoves(searchEngine, beforePos, attemptedUci, review.depth, state.evals[mistakePly - 1])));
       judgement = judgeDrillAttempt({ ...attempt, comparison });
     } catch {
       // Keep the unverified judgement.
@@ -3680,22 +4416,112 @@ async function evaluateDrillAttempt(moveObj, attemptedUci, deliversMate, stillCu
   if (judgement.verdict === "best" || judgement.verdict === "alternative") {
     playSound("success");
     const message = drillSuccess({ attemptSan: moveObj.san, judgement, review, deliversMate });
-    markDrillSolved(message, review.bestMoveUci, mistakePly);
+    const line = judgement.verdict === "best" ? state.evals[mistakePly - 1] : comparison?.played;
+    markDrillSolved(message, review.bestMoveUci, mistakePly, { uci: attemptedUci, pv: line?.pv ?? [], evaluation: line?.eval });
     return;
   }
 
   playSound("error");
-  rejectDrillAttempt(drillRejection({ attemptSan: moveObj.san, judgement, review }), beforePos.fen, stillCurrent);
+  const wrong = describeWrongTry({
+    fenEarlier: state.positions[mistakePly - 2]?.fen, fenBefore: beforePos.fen, uci: attemptedUci, comparison,
+    best: { uci: review.bestMoveUci, san: review.bestSan }, color: originalMove.color, phase: beforePos.phase,
+    loss: judgement.loss ?? review.winLoss, target: review.missedMate?.drill ? review.missedMate.available : null,
+    gameMove: judgement.verdict === "game-move", you: isPlayerMove(mistakePly),
+  });
+  if (wrong) showWrongTry(wrong);
+  else {
+    rejectDrillAttempt(drillRejection({ attemptSan: moveObj.san, judgement, review, side: drillSide() }), beforePos.fen, stillCurrent);
+  }
 }
 
-function markDrillSolved(message, bestUci, mistakePly) {
+/** The side a drill's text names, or "" when the reader played it. */
+function drillSide() {
+  return state.gameMeta?.sideKnown ? "" : sideName(state.gameMeta?.playedColor);
+}
+
+function setDrillDetail(text) {
+  dom.drillDetail.textContent = text;
+  dom.drillDetail.classList.toggle("hidden", !text);
+}
+
+const retrySteps = new StepTimer();
+
+/** Leave the wrong try on the board, play the reply that refutes it, and wait for Try again or the next drag. */
+function showWrongTry({ text, detail, reply }) {
+  const epoch = state.boardEpoch;
+  state.drillChecking = false;
+  state.drillRefuted = true;
+  dom.drillPromptText.className = "drill-prompt error";
+  dom.drillPromptText.textContent = text;
+  dom.moveAnnouncer.textContent = `${text} Press Enter on the board, or Try again, to put the position back.`;
+  setDrillDetail(detail);
+  dom.drillTryAgainBtn.classList.remove("hidden");
+  if (!reply) return;
+  retrySteps.start([{
+    wait: REPLY_PAUSE_MS,
+    run: () => {
+      showPosition(reply.fen, true);
+      setLineArrow({ fen: reply.fen, from: reply.from, to: reply.to, kind: ARROW_COACH_REPLY });
+    },
+  }], { isCurrent: () => state.drillRefuted && state.boardEpoch === epoch, instant: reducedMotion() });
+}
+
+/** Stop showing a wrong try. The board itself is the caller's to set. */
+function clearWrongTry() {
+  retrySteps.cancel();
+  if (!state.drillRefuted) return;
+  state.drillRefuted = false;
+  dom.drillTryAgainBtn.classList.add("hidden");
+  setLineArrow(null);
+}
+
+/** Put the puzzle back after a wrong try. The explanation stays until the next one. */
+function tryAgain({ animate = true } = {}) {
+  if (!state.drillRefuted) return;
+  const hadFocus = document.activeElement === dom.drillTryAgainBtn;
+  clearWrongTry();
+  showPosition(state.positions[state.currentPly].fen, animate);
+  if (hadFocus) dom.drillHintBtn.focus({ preventScroll: true });
+}
+
+dom.drillTryAgainBtn.addEventListener("click", () => tryAgain());
+window.addEventListener("pagehide", () => {
+  retrySteps.cancel();
+  stopBestLineAnimation();
+});
+
+/** One verified sentence on why the solving move works, or "". */
+function drillReason(mistakePly, { uci, pv, evaluation }) {
+  const before = state.positions[mistakePly - 1];
+  const { move } = state.positions[mistakePly];
+  const review = state.moveReviews[mistakePly];
+  return solveReason({
+    fenEarlier: state.positions[mistakePly - 2]?.fen, fenBefore: before.fen, uci, pv, evaluation,
+    previousUci: before.move?.uci, previousCaptured: before.move?.captured,
+    game: { san: move.san, line: review.playedPv, evaluation: review.playedEval }, color: move.color, phase: before.phase,
+    you: isPlayerMove(mistakePly),
+  });
+}
+
+/** The drill is over, by a solution or by Show Answer. `solved` is the move on the board, with Stockfish's line for it. */
+function markDrillSolved(message, bestUci, mistakePly, solved) {
+  clearWrongTry();
+  setDrillDetail("");
   state.drillChecking = false;
   state.drillSolved = true;
   state.drillSolvedSet.add(mistakePly);
+  state.answerShown.add(mistakePly);
+  state.drillMove = solved;
   renderDrillDots();
+  renderMoveExpansion(state.currentPly);
+  message = [message, drillReason(mistakePly, solved)].filter(Boolean).join(" ");
+  dom.moveAnnouncer.textContent = message;
 
   dom.drillPromptText.className = "drill-prompt success";
   dom.drillPromptText.textContent = message;
+  const [action] = takeAction();
+  dom.drillTakeBtn.textContent = action?.label ?? "";
+  dom.drillTakeBtn.classList.toggle("hidden", !action);
 
   const best = parseUci(bestUci);
   if (best) {
@@ -3703,14 +4529,8 @@ function markDrillSolved(message, bestUci, mistakePly) {
     renderShapeLayer();
   }
 
-  if (state.drillIndex < state.drillPlies.length - 1) {
-    dom.drillNextBtn.textContent = "Next Mistake →";
-    dom.drillNextBtn.classList.remove("hidden");
-  } else {
-    dom.drillNextBtn.classList.add("hidden");
-    dom.drillDoneSummary.textContent = `You worked through all ${state.drillPlies.length} critical mistake${state.drillPlies.length > 1 ? "s" : ""} from this game.`;
-    dom.drillDoneCard.classList.remove("hidden");
-  }
+  renderDrillNext();
+  showDrillHelp(false);
 }
 
 function rejectDrillAttempt(message, resetFen, stillCurrent) {
@@ -3726,6 +4546,8 @@ function rejectDrillAttempt(message, resetFen, stillCurrent) {
 
 dom.drillHintBtn.addEventListener("click", () => {
   if (!state.drillActive || state.drillSolved) return;
+  tryAgain();
+  setDrillDetail("");
   const mistakePly = state.drillPlies[state.drillIndex];
   const best = parseUci(state.moveReviews[mistakePly]?.bestMoveUci);
   if (best) {
@@ -3738,6 +4560,8 @@ dom.drillHintBtn.addEventListener("click", () => {
 
 dom.drillRevealBtn.addEventListener("click", () => {
   if (!state.drillActive) return;
+  if (state.exploring) exitVariation();
+  clearWrongTry();
   const mistakePly = state.drillPlies[state.drillIndex];
   const beforePos = state.positions[mistakePly - 1];
   const review = state.moveReviews[mistakePly];
@@ -3745,7 +4569,82 @@ dom.drillRevealBtn.addEventListener("click", () => {
   if (bestFen) {
     showPosition(bestFen, true);
   }
-  markDrillSolved(`Best move was ${review.bestSan}.`, review.bestMoveUci, mistakePly);
+  const root = state.evals[mistakePly - 1];
+  markDrillSolved(`Best move was ${review.bestSan}.`, review.bestMoveUci, mistakePly,
+    { uci: review.bestMoveUci, pv: root?.pv ?? [], evaluation: root?.eval });
+});
+
+// ── "What if they take?": the capture a better move seems to allow, played out ───────────────────
+const TAKE_DEPTH = 16;
+
+/** The capture question for the better move, once that move is shown or solved: { base, question }, or null. */
+function takeQuestion() {
+  const drill = state.drillActive;
+  if (drill ? !state.drillSolved : !state.answerShown.has(state.currentPly)) return null;
+  const base = drill ? state.currentPly : state.currentPly - 1;
+  const position = state.positions[base];
+  const pv = drill ? state.drillMove?.pv : state.evals[base]?.pv;
+  const uci = drill ? state.drillMove?.uci : pv?.[0];
+  const question = position && uci ? captureQuestion({ fen: position.fen, uci, pv: pv ?? [] }) : null;
+  return question && { base, question };
+}
+
+function takeAction() {
+  const asked = takeQuestion();
+  return asked ? [{ kind: "take", label: asked.question.question, primary: false }] : [];
+}
+
+function renderTake() {
+  const { base, text } = state.take;
+  const drill = state.drillActive;
+  for (const [node, here] of [[dom.takeText, !drill && base === state.currentPly - 1], [dom.drillTakeText, drill && base === state.currentPly]]) {
+    node.textContent = here ? text : "";
+    node.classList.toggle("hidden", !here || !text);
+  }
+}
+
+function setTake(base, text, { busy = false } = {}) {
+  Object.assign(state.take, { base, text, busy });
+  renderTake();
+  if (text) dom.moveAnnouncer.textContent = text;
+}
+
+function clearTake() {
+  state.take.run++;
+  setTake(-1, "");
+  dom.drillTakeBtn.classList.add("hidden");
+}
+
+/** Search the capture, play what follows on the board, and say how it ends once the captures have stopped. */
+async function whatIfTheyTake() {
+  const asked = takeQuestion();
+  if (!asked) return;
+  const { base, question } = asked;
+  const { fen, searchOptions } = state.positions[base];
+  stopAutoplay();
+  stopBestLineAnimation();
+  const run = ++state.take.run;
+  setTake(base, "Stockfish is checking that capture…", { busy: true });
+  let answer = null;
+  try {
+    answer = await interactiveSearch((searchEngine) => (run === state.take.run
+      ? answerCapture(searchEngine, { question, fen, searchOptions, depth: TAKE_DEPTH }) : null));
+  } catch {
+    // Said below, unless the page has moved on.
+  }
+  if (run !== state.take.run) return;
+  if (!answer) {
+    setTake(base, "Couldn't check that capture with Stockfish. Try again.");
+    return;
+  }
+  setTake(base, "");
+  playVariationOnBoard(base, answer.line.slice(1), ARROW_COACH_REPLY, [question.uci], () => setTake(base, answer.text));
+}
+
+dom.drillTakeBtn.addEventListener("click", whatIfTheyTake);
+dom.drillExitBtn.addEventListener("click", () => {
+  switchTab("review");
+  keepKeyboardPlace(dom.drillExitBtn);
 });
 
 dom.drillNextBtn.addEventListener("click", () => {
@@ -3851,10 +4750,6 @@ function closeSettingsDrawer() {
 }
 
 dom.settingsBtn.addEventListener("click", openSettingsDrawer);
-dom.emptySettingsBtn.addEventListener("click", () => {
-  openSettingsDrawer();
-  dom.fallbackUsernameInput.focus({ preventScroll: true });
-});
 dom.closeSettingsBtn.addEventListener("click", closeSettingsDrawer);
 dom.settingsBackdrop.addEventListener("click", closeSettingsDrawer);
 
@@ -3890,15 +4785,11 @@ dom.saveSettingsBtn.addEventListener("click", async () => {
     apiKey: dom.aiApiKeyInput.value.trim(),
   };
   renderAiCoach(state.currentPly);
-  const fallbackUsername = dom.fallbackUsernameInput.value.trim();
-  state.savedUsername = fallbackUsername;
-  renderPlayerStrips();
-  renderReviewEmpty();
 
   try {
-    await extension.storage.local.set({
-      aiSettings: state.aiSettings,
-      fallbackUsername,
+    await trainingArea.set({
+      // The web version has no AI Coach: its address is shared, so an API key must never be stored there.
+      ...(EDITION === "web" ? {} : { aiSettings: state.aiSettings }),
     });
     dom.settingsSavedMsg.textContent = "Saved locally.";
   } catch {
@@ -3914,12 +4805,15 @@ async function loadSavedSettings() {
     // Keep the default board.
   }
   try {
-    const stored = await extension.storage.local.get([
+    const stored = await trainingArea.get([
       "aiSettings",
       "fallbackUsername",
+      "lichessUsername",
       "soundEnabled",
+      REVIEW_DEPTH_KEY,
     ]);
-    if (stored.aiSettings) {
+    dom.depthSelect.value = String(reviewDepthFrom(stored[REVIEW_DEPTH_KEY]));
+    if (stored.aiSettings && EDITION !== "web") {
       state.aiSettings = migrateCoachSettings({ ...state.aiSettings, ...stored.aiSettings });
     }
     if (typeof stored.soundEnabled === "boolean") {
@@ -3930,8 +4824,9 @@ async function loadSavedSettings() {
     dom.aiEndpointInput.value = state.aiSettings.endpoint;
     dom.aiModelInput.value = state.aiSettings.model;
     dom.aiApiKeyInput.value = state.aiSettings.apiKey || "";
-    dom.fallbackUsernameInput.value = stored.fallbackUsername || "";
-    state.savedUsername = stored.fallbackUsername || "";
+    state.accounts = { chesscom: stored.fallbackUsername || "", lichess: stored.lichessUsername || "" };
+    dom.fallbackUsernameInput.value = state.accounts.chesscom;
+    dom.lichessUsernameInput.value = state.accounts.lichess;
   } catch {
     updateSoundIcon();
   }
@@ -3941,88 +4836,196 @@ dom.soundToggleBtn.addEventListener("click", async () => {
   state.soundEnabled = !state.soundEnabled;
   updateSoundIcon();
   try {
-    await extension.storage.local.set({ soundEnabled: state.soundEnabled });
+    await trainingArea.set({ soundEnabled: state.soundEnabled });
   } catch {
     // Ignore
   }
 });
 
-async function openPgnModal() {
-  if (dom.pgnModalBackdrop.classList.contains("hidden")) rememberFocus();
-  dom.pgnErrorBanner.classList.add("hidden");
-  dom.pgnErrorBanner.textContent = "";
-  dom.pgnModalBackdrop.classList.remove("hidden");
-  dom.pgnTextarea.focus({ preventScroll: true });
+// ── Your accounts, and opening a game ─────────────────────────────────────────────────────────────
+const ACCOUNT_KEYS = { chesscom: "fallbackUsername", lichess: "lichessUsername" };
+const accountInputs = { chesscom: dom.fallbackUsernameInput, lichess: dom.lichessUsernameInput };
+
+/** Save one username, or clear it with an empty name. Returns false for a name the site can't have. */
+async function saveAccount(site, name) {
+  const trimmed = name.trim();
+  if (trimmed && !SITES[site].normalizeName(trimmed)) return false;
+  state.accounts[site] = trimmed;
+  accountInputs[site].value = trimmed;
+  startPanel.setAccounts(state.accounts);
+  // The open game and the open list may just have become the reader's own.
+  refreshSide();
+  renderPlayerStrips();
+  renderGamesClaim();
+  batchUi.sync();
   try {
-    const stored = await extension.storage.local.get("recentGames");
-    const recent = Array.isArray(stored.recentGames) ? stored.recentGames : [];
-    if (recent.length > 0) {
-      dom.recentGamesWrap.classList.remove("hidden");
-      const frag = document.createDocumentFragment();
-      recent.slice(0, 6).forEach((g) => {
-        const item = document.createElement("button");
-        item.type = "button";
-        item.className = "recent-item";
-
-        const playersSpan = document.createElement("span");
-        playersSpan.textContent = `${g.white?.username || "White"} vs ${g.black?.username || "Black"}`;
-        const tcSpan = document.createElement("span");
-        tcSpan.textContent = g.timeClass || "";
-
-        item.appendChild(playersSpan);
-        item.appendChild(tcSpan);
-        item.addEventListener("click", () => {
-          loadRecentGame(g, {
-            load: loadGameFromPayload,
-            onLoaded: () => {
-              closePgnModal();
-              runFullAnalysis();
-            },
-            showError: showPgnError,
-          });
-        });
-        frag.appendChild(item);
-      });
-      dom.recentGamesList.replaceChildren(frag);
-    } else {
-      dom.recentGamesWrap.classList.add("hidden");
-    }
+    await trainingArea.set({ [ACCOUNT_KEYS[site]]: trimmed });
   } catch {
-    dom.recentGamesWrap.classList.add("hidden");
+    // Kept for this visit.
   }
+  return true;
 }
 
-function closePgnModal() {
-  dom.pgnModalBackdrop.classList.add("hidden");
-  restoreFocus();
+/** A saved name changed: work out again which side of the open game is the reader's, and save its finished review. */
+function refreshSide() {
+  const { gameMeta: meta } = state;
+  if (!meta || meta.example) return;
+  const side = confirmedSide(meta, accountNames(meta));
+  if (side === knownSide()) return;
+  meta.sideKnown = Boolean(side);
+  if (side && side !== meta.playedColor) {
+    // The puzzles were the other side's.
+    if (state.activeTab === "drills") switchTab("review");
+    resetDrillProgress();
+    meta.playedColor = side;
+  }
+  updateScoreboard();
+  updateDrillBadgeCount();
+  if (state.graded) {
+    noteReader();
+    followInvitation();
+  }
+  renderKeyMoments();
+  refreshSelectedMove();
+  // A review that is still running saves itself when it ends.
+  if (state.isAnalyzing || !state.moveReviews.slice(1).every(Boolean)) return;
+  const runId = state.analysisRunId;
+  void recordReviewedGame(runId, state.reviewDepth).then(refreshSavedPuzzles);
 }
 
-dom.pastePgnBtn.addEventListener("click", openPgnModal);
-dom.closePgnModalBtn.addEventListener("click", closePgnModal);
-dom.cancelPgnBtn.addEventListener("click", closePgnModal);
-dom.loadPgnConfirmBtn.addEventListener("click", () => {
-  const pgn = dom.pgnTextarea.value.trim();
-  if (!pgn) {
-    dom.pgnErrorBanner.textContent = "Please paste a valid PGN first.";
-    dom.pgnErrorBanner.classList.remove("hidden");
-    return;
-  }
-  const payload = {
-    gameId: `manual-${Date.now()}`,
-    pgn,
-    playedColor: dom.pgnColorSelect.value,
-    colorConfirmed: dom.pgnPracticeCheck.checked,
-    timeClass: "Custom PGN",
-  };
-  const res = loadGameFromPayload(payload);
-  if (!res.ok) {
-    dom.pgnErrorBanner.textContent = res.error;
-    dom.pgnErrorBanner.classList.remove("hidden");
-    return;
-  }
-  closePgnModal();
+for (const [site, input] of Object.entries(accountInputs)) {
+  input.addEventListener("change", async () => {
+    const saved = await saveAccount(site, input.value);
+    dom.accountsSavedMsg.textContent = saved ? "Saved on this computer." : `That can't be a ${SITES[site].label} username.`;
+  });
+}
+
+/** Load a game and review it. Returns text for the start panel when it can't be read. */
+function openGame(payload) {
+  const result = loadGameFromPayload(payload);
+  if (!result.ok) return result.error;
+  startPanel.close();
+  startPanel.reset();
+  rememberOpened(state.gameMeta);
   runFullAnalysis();
+  return "";
+}
+
+/** Keep the game in "Opened before", and in this tab's address so a reload brings it back. */
+async function rememberOpened(meta) {
+  if (!meta || meta.example) return;
+  // Only what opening it again needs: page state such as `source` stays out.
+  const { gameId, url, pgn, timeClass, timeControl, rated, endTime, accuracies, playedColor, colorConfirmed, accountUsername, white, black } = meta;
+  const side = ({ username, rating, result }) => ({ username, rating, result });
+  let game = {
+    gameId, url, pgn, timeClass, timeControl, rated, endTime, accuracies, playedColor, colorConfirmed, accountUsername,
+    white: side(white), black: side(black),
+  };
+  // A paste is known by its moves, so pasting the same game again doesn't list it twice.
+  if (!siteOfGame(gameId) && !String(gameId).startsWith("pasted:")) {
+    game = { ...game, gameId: pastedGame(game, { key: await currentGameKey(), white: white.username, black: black.username }).gameId };
+    if (state.gameMeta !== meta) return;
+  }
+  history.replaceState(null, "", `?recent=${encodeURIComponent(game.gameId)}`);
+  void rememberRecentGame(trainingArea, game);
+}
+
+const startPanel = createStartPanel({
+  clients: siteClients,
+  on: {
+    toggle: (open) => {
+      dom.inspector.classList.toggle("is-start", open);
+      if (open) closeGamesPanel({ focusStrip: false, restore: false });
+    },
+    player: ({ name, site }) => {
+      openGamesPanel(SITES[site].normalizeName(name), { site, label: name.trim(), opener: dom.pastePgnBtn });
+    },
+    pgn: ({ pgn, side }) => openGame({
+      gameId: `manual-${Date.now()}`, pgn, playedColor: side, colorConfirmed: Boolean(side), timeClass: "",
+    }),
+    game: openGame,
+    recent: (id) => {
+      const game = recentGames.find((entry) => String(entry.gameId) === id);
+      return game ? openGame(game) : "That game is no longer saved.";
+    },
+    example: openExample,
+    lichess: () => setLichessButton(true),
+  },
 });
+
+let recentGames = [];
+/** "vs Rival", from the reader's side when it is known. */
+function recentRow(game) {
+  const side = confirmedSide(game, accountNames(game));
+  const [white, black] = [game.white?.username || "White", game.black?.username || "Black"];
+  const summary = games.reviewIndex[game.gameId];
+  const accuracy = side ? summary?.accuracy?.[side] : null;
+  const label = SITES[siteOfGame(game.gameId)]?.label ?? "PGN";
+  return {
+    id: String(game.gameId),
+    title: side ? `vs ${side === "w" ? black : white}` : `${white} vs ${black}`,
+    meta: [label, game.endTime ? gameRowDate(game.endTime) : ""].filter(Boolean).join(" · "),
+    accuracy: Number.isFinite(accuracy) ? accuracy.toFixed(1) : "",
+  };
+}
+
+/** Show the start panel: before any game, or over the current one, which stays as it is until another opens. */
+async function openStart({ error = "", focus = true } = {}) {
+  startPanel.open({ focus, error, canClose: state.positions.length > 0 });
+  try {
+    const stored = await trainingArea.get("recentGames");
+    recentGames = (Array.isArray(stored.recentGames) ? stored.recentGames : []).filter((game) => game?.pgn && game.gameId);
+    await loadReviewIndex();
+  } catch {
+    recentGames = [];
+  }
+  startPanel.setRecent(recentGames.slice(0, 6).map(recentRow));
+}
+dom.pastePgnBtn.addEventListener("click", () => openStart());
+
+/** The example: a finished review shipped with ChessBot, so its first screen needs no engine and no network. */
+async function openExample() {
+  const { payload, packed, engineName } = EXAMPLE_REVIEW;
+  if (!loadGameFromPayload({ ...payload, example: true }).ok) return;
+  startPanel.close();
+  let snapshot = null;
+  try {
+    const stored = await unpackSnapshot(Uint8Array.from(atob(packed), (char) => char.charCodeAt(0)));
+    if (snapshotFits(stored, { positions: state.positions, depth: stored.depth, engine: stored.engine })) snapshot = stored;
+  } catch (error) {
+    console.warn("ChessBot: the example review could not be read", error);
+  }
+  runFullAnalysis({ snapshot, engineName });
+}
+
+// The button on Lichess is off until the player asks for it: the browser then asks for access to lichess.org.
+const LICHESS_ACCESS = { origins: ["https://lichess.org/*"] };
+async function renderLichessButton() {
+  let on = null;
+  try {
+    on = extension?.permissions ? await extension.permissions.contains(LICHESS_ACCESS) : null;
+  } catch {
+    on = null;
+  }
+  dom.lichessButtonField.classList.toggle("hidden", on === null);
+  dom.lichessOnBtn.setAttribute("aria-pressed", String(on === true));
+  dom.lichessOffBtn.setAttribute("aria-pressed", String(on === false));
+  dom.lichessOnBtn.classList.toggle("active", on === true);
+  dom.lichessOffBtn.classList.toggle("active", on === false);
+  startPanel.setLichessOffer(on === false && Boolean(state.accounts.lichess || games.site === "lichess" || !state.accounts.chesscom));
+}
+async function setLichessButton(on) {
+  try {
+    // The request must be the first thing the click does, or the browser refuses to ask.
+    if (on) await extension.permissions.request(LICHESS_ACCESS);
+    else await extension.permissions.remove(LICHESS_ACCESS);
+  } catch (error) {
+    console.warn("ChessBot: could not change access to lichess.org", error);
+  }
+  renderLichessButton();
+}
+dom.lichessOnBtn.addEventListener("click", () => setLichessButton(true));
+dom.lichessOffBtn.addEventListener("click", () => setLichessButton(false));
 
 function stopAutoplay() {
   if (state.autoplayTimer) {
@@ -4089,90 +5092,83 @@ dom.flipBoardBtn.addEventListener("click", () => {
   if (pos) updateCapturedPieces(pos.fen);
 });
 
-dom.snapBackBtn.addEventListener("click", exitVariation);
+dom.snapBackBtn.addEventListener("click", () => {
+  exitVariation();
+  keepKeyboardPlace(dom.snapBackBtn);
+});
 
 dom.retryAnalysisBtn.addEventListener("click", () => runFullAnalysis());
 
-dom.reanalyzeBtn.addEventListener("click", () => {
-  if (state.positions.length) {
-    runFullAnalysis();
-  }
-});
+dom.reanalyzeBtn.addEventListener("click", () => runFullAnalysis({ fresh: true }));
+
+const isOpen = (element) => !element.classList.contains("hidden");
+
+const CLOSE = {
+  shortcuts: () => closeShortcuts(),
+  settings: () => closeSettingsDrawer(),
+  start: () => startPanel.close({ restoreFocus: true }),
+  // From the list: close it and return to the player's strip.
+  games: () => closeGamesPanel(),
+  variation: () => exitVariation(),
+  drills: () => switchTab("review"),
+  recap: () => closeRecap({ redraw: true }),
+  // From a game opened in the list: back to its row, filter and scroll kept.
+  gamesReturn: () => backToGames(),
+};
+
+const COMMANDS = {
+  back: () => stepBack(),
+  forward: () => stepForward(),
+  stay: () => {},
+  // Enter takes the card's invitation.
+  accept: () => dom.coachActionsRow.querySelector(".btn-primary")?.click(),
+  first: () => { stopAutoplay(); goToPly(0, true); },
+  last: () => { stopAutoplay(); goToPly(state.positions.length - 1, true, true); },
+  play: () => toggleAutoplay(),
+  flip: () => dom.flipBoardBtn.click(),
+  threat: () => setThreat(!state.showThreat),
+  retry: () => {
+    if (state.drillActive) tryAgain();
+    else if (dom.coachActionsRow.querySelector('[data-action="retry"]')) retryCurrentMove();
+  },
+  nextMoment: () => { if (!state.recap && !dom.guidedMomentBtn.disabled) dom.guidedMomentBtn.click(); },
+  previousMoment: () => goToMoment(previousMoment(state.moments, state.recap ? Infinity : state.currentPly)?.ply),
+  shortcuts: () => openShortcuts(),
+};
 
 document.addEventListener("keydown", (ev) => {
+  // The board's square cursor, or the promotion picker, has already used this key.
+  if (ev.defaultPrevented) return;
   const tag = (ev.target && ev.target.tagName) || "";
-  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+  const inField = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+  // A field keeps its keys, except that Escape still closes the Settings drawer it is in.
+  if (inField && !(ev.key === "Escape" && dom.settingsDrawer.contains(ev.target))) return;
 
   if (ev.key === "Escape") {
     stopAutoplay();
-    if (!dom.shortcutsBackdrop.classList.contains("hidden")) {
-      closeShortcuts();
-    } else if (!dom.settingsDrawer.classList.contains("hidden")) {
-      closeSettingsDrawer();
-    } else if (!dom.pgnModalBackdrop.classList.contains("hidden")) {
-      closePgnModal();
-    } else if (games.open) {
-      // From the list: close it and return to the player's strip.
-      ev.preventDefault();
-      closeGamesPanel();
-    } else if (state.exploring) {
-      exitVariation();
-    } else if (state.gamesReturn) {
-      // From a game opened in the list: back to its row, filter and scroll kept.
-      ev.preventDefault();
-      backToGames();
-    }
+    const target = escapeTarget({
+      shortcuts: isOpen(dom.shortcutsBackdrop), settings: isOpen(dom.settingsDrawer), start: startPanel.isOpen && state.positions.length > 0,
+      games: games.open, variation: state.exploring, drills: state.activeTab === "drills", recap: state.recap, gamesReturn: Boolean(state.gamesReturn),
+    });
+    if (!target) return;
+    ev.preventDefault();
+    CLOSE[target]();
     return;
   }
 
   // Browser shortcuts such as Cmd+F are not ChessBot's.
   if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
-  if (ev.key === "?") {
-    ev.preventDefault();
-    openShortcuts();
-    return;
-  }
-  if (!dom.shortcutsBackdrop.classList.contains("hidden") || !dom.pgnModalBackdrop.classList.contains("hidden")) return;
-  // The games list owns its keys: nothing there steps, flips or plays the game on the board.
-  if (dom.gamesPanel.contains(ev.target)) return;
-  // Buttons and links keep Enter and Space for themselves.
-  const control = tag === "BUTTON" || tag === "A" || tag === "SUMMARY";
-  if (control && (ev.key === "Enter" || ev.key === " ")) return;
-  if (ev.key === "x" || ev.key === "X") {
-    setThreat(!state.showThreat);
-    return;
-  }
-
-  if (state.drillActive) return;
-
-  if (ev.key === "ArrowLeft" || ev.key === "k" || ev.key === "K") {
-    ev.preventDefault();
-    stepBack();
-  } else if (ev.key === "Enter" && state.currentPly === 0) {
-    // Enter takes the card's invitation; the arrow keys keep stepping in order.
-    ev.preventDefault();
-    dom.coachActionsRow.querySelector(".btn-primary")?.click();
-  } else if (ev.key === "ArrowRight" || ev.key === "Enter" || ev.key === "j" || ev.key === "J") {
-    ev.preventDefault();
-    stopAutoplay();
-    if (state.currentPly === 0) goToPly(1, true, true);
-    else dom.guidedNextBtn.click();
-  } else if (ev.key === "ArrowUp" || ev.key === "Home") {
-    ev.preventDefault();
-    stopAutoplay();
-    goToPly(0, true);
-  } else if (ev.key === "ArrowDown" || ev.key === "End") {
-    ev.preventDefault();
-    stopAutoplay();
-    goToPly(state.positions.length - 1, true, true);
-  } else if (ev.key === " ") {
-    ev.preventDefault();
-    toggleAutoplay();
-  } else if (ev.key === "f" || ev.key === "F") {
-    dom.flipBoardBtn.click();
-  } else if ((ev.key === "r" || ev.key === "R") && dom.coachActionsRow.querySelector('[data-action="retry"]')) {
-    retryCurrentMove();
-  }
+  if ([dom.shortcutsBackdrop, dom.settingsDrawer].some(isOpen)) return;
+  // The games list and the start panel own their keys: nothing there steps, flips or plays the game on the board.
+  if (dom.gamesPanel.contains(ev.target) || startPanel.contains(ev.target)) return;
+  const command = reviewKeyCommand(
+    { key: ev.key, onControl: tag === "BUTTON" || tag === "A" || tag === "SUMMARY" },
+    { drilling: state.drillActive, recap: state.recap, ply: state.currentPly, lastPly: state.positions.length - 1 },
+  );
+  if (!command) return;
+  ev.preventDefault();
+  noteReader();
+  COMMANDS[command]();
 });
 
 // ── Engine lines you can hover and click, as in Lichess's analysis board ─────────────────────────
@@ -4488,6 +5484,10 @@ function stepBackInVariation() {
 
 function stepBack() {
   stopAutoplay();
+  if (state.recap) {
+    closeRecap({ redraw: true });
+    return;
+  }
   if (state.exploring) stepBackInVariation();
   else goToPly(state.currentPly - 1, true, true);
 }
@@ -4540,22 +5540,21 @@ function buildAnnotatedPgn() {
     // Each [%eval] is the position's own evaluation, as on the chart, so a comment's change runs from
     // the previous move's [%eval] to this one's.
     const after = state.evals[ply]?.eval ?? review?.playedEval ?? null;
-    const comment = grade ? mistakeComment(grade, review.bestSan) : "";
+    const comment = grade ? mistakeComment(grade, review.bestSan, commentReason(moveInsight(ply).text, position.move.color)) : "";
     moves.push({
       san: position.move.san,
       color: position.move.color,
       number: position.move.number,
       nag: grade ? GRADE_NAG[grade] : undefined,
       eval: after,
-      clock: position.practicalContext?.[position.move.color === "w" ? "whiteSeconds" : "blackSeconds"],
+      clock: position.clock?.[position.move.color === "w" ? "whiteSeconds" : "blackSeconds"],
       comment: comment ? `${swingText(state.evals[ply - 1]?.eval, after)} ${comment}` : "",
       variation: comment ? lineSteps(before.fen, state.evals[ply - 1]?.pv, 8) : null,
     });
   }
-  const version = extension?.runtime?.getManifest?.().version;
   return annotatedPgn({
     headers: state.gameHeaders ?? {}, moves,
-    annotator: `ChessBot${version ? ` ${version}` : ""} (Stockfish 19, depth ${dom.depthSelect.value})`,
+    annotator: annotatorTag({ version: APP_VERSION, engine: state.reviewEngine, depth: state.reviewDepth }),
   });
 }
 
@@ -4573,6 +5572,11 @@ function updateExportButtons() {
   }
   dom.copyPgnBtn.title = ready ? "Copy the game as PGN with evaluations, grades, and Stockfish's better lines"
     : "Available when the review finishes";
+  // A review that stopped part-way has no turning point to share.
+  shareBtn.disabled = !ready || !state.moveReviews.slice(1).every(Boolean);
+  shareBtn.title = shareBtn.disabled ? "Available when the review finishes" : "Share an image or a link to this game";
+  recapShareBtn.disabled = shareBtn.disabled;
+  recapShareBtn.title = shareBtn.title;
 }
 
 dom.copyPgnBtn.addEventListener("click", async () => {
@@ -4604,7 +5608,93 @@ dom.downloadPgnBtn.addEventListener("click", () => {
   showExportStatus("Saved");
 });
 
+// ── Sharing: an image of one moment, and a link that carries the game after "#" ───────────────────
+const shareBtn = document.getElementById("shareBtn");
+const recapShareBtn = document.getElementById("recapShareBtn");
+
+/** The board's square colours as they are drawn, so a shared picture follows the theme in Settings. */
+function boardColors() {
+  const fill = (color, fallback) => {
+    const square = dom.boardEl.querySelector(`.square.${color}`);
+    return (square && getComputedStyle(square).fill) || fallback;
+  };
+  return { light: fill("white", "#f0ead6"), dark: fill("black", "#5f7d4e") };
+}
+
+const shareDialog = createShareDialog({
+  onOpen: () => {
+    stopAutoplay();
+    rememberFocus();
+  },
+  onClose: restoreFocus,
+  readReview: () => ({
+    positions: state.positions, headers: state.gameHeaders, invitation: state.invitation, currentPly: state.currentPly,
+    white: state.gameMeta.white, black: state.gameMeta.black, result: state.gameMeta.result, opening: state.gameMeta.opening,
+    timeControl: state.gameMeta.timeControl, accuracy: state.gameAccuracy, orientation: state.orientation,
+    colors: boardColors(), spriteUrl: `./vendor/cm-chessboard/assets/${PIECE_SETS[state.pieceSet]}`,
+    note: EDITION === "web" ? `Reviewed with ${state.reviewEngine}` : undefined,
+    momentOf: (ply) => {
+      const review = state.moveReviews[ply];
+      if (!review) return null;
+      const { key, label, color } = displayClassification(review);
+      return { grade: { key, label, color, ink: badgeTextColor(color) }, sentence: firstSentence(moveInsight(ply).text), reply: review.coachReply };
+    },
+  }),
+});
+for (const button of [shareBtn, recapShareBtn]) button.addEventListener("click", () => shareDialog.open());
+
+let sharedLinkRun = 0;
+/**
+ * Load the game in the address's "#g=...". Returns { status } of "none", "loaded", "failed" with an error to show, or
+ * "replaced" when another link was opened while this one was read. The address is cleaned up either way, so a reload
+ * or a copied address never brings the game back by surprise.
+ */
+async function openSharedLink() {
+  const code = sharedGameCode(location.hash);
+  if (code === null) return { status: "none" };
+  const run = ++sharedLinkRun;
+  let error = "";
+  try {
+    const game = await decodeGame(code);
+    if (run !== sharedLinkRun) return { status: "replaced" };
+    shareDialog.close();
+    const result = loadGameFromPayload(sharedGamePayload(game));
+    if (result.ok) goToPly(game.ply, false);
+    else error = LINK_MESSAGES.damaged;
+  } catch (reason) {
+    console.warn("ChessBot: could not open a shared link", reason);
+    if (run !== sharedLinkRun) return { status: "replaced" };
+    error = reason instanceof SharedLinkError ? reason.message : LINK_MESSAGES.damaged;
+  }
+  history.replaceState(null, "", location.pathname);
+  return error ? { status: "failed", error } : { status: "loaded" };
+}
+
+/** A shared link opened in a tab that already shows ChessBot only changes the hash. */
+async function openLinkInThisTab() {
+  const { status, error } = await openSharedLink();
+  if (status === "loaded") {
+    startPanel.close();
+    runFullAnalysis();
+  } else if (status === "failed" && state.positions.length) {
+    showTrainingNotice(error);
+  } else if (status === "failed") {
+    await openStart({ error });
+  }
+}
+
+// ── The web version's own parts (edition-note.js); nothing here in the extension ──────────────────
+const webEdition = setupEdition({
+  area: trainingArea, engineName: ENGINE_NAME, userAgent: navigator.userAgent,
+  reviewSection: document.getElementById("accuracySection"), settingsAnchor: document.getElementById("reportGroup"),
+});
+if (EDITION === "web") {
+  dom.settingsBtn.title = "Settings";
+  dom.depthSelect.title = `Search depth for ${ENGINE_NAME}`;
+}
+
 async function bootstrap() {
+  renderDepthMenu();
   await loadSavedSettings();
   initBoard("w");
   applyWideLayout();
@@ -4614,37 +5704,40 @@ async function bootstrap() {
   updateScoreboard();
   refreshPracticeBadge();
 
-  // The Practice page links here with ?game=<gameKey>&ply=<ply> to open a saved game at that move.
+  startPanel.setAccounts(state.accounts);
+  renderLichessButton();
+  // A queue that a reload interrupted is offered, never started.
+  void batch.offerStored();
   const params = new URLSearchParams(location.search);
-  const startup = await openStartupGame({
-    requestedGame: params.get("game"),
-    trainingArea,
-    loadTraining,
-    activeArea: extension?.storage?.local,
-    load: loadGameFromPayload,
-  });
-  if (startup.status === "loaded") {
-    if (startup.source === "practice") {
-      const ply = Number(params.get("ply"));
-      if (Number.isInteger(ply)) goToPly(ply, false);
-    }
+  if (params.has("site")) startPanel.chooseSite(params.get("site"));
+  globalThis.addEventListener("hashchange", openLinkInThisTab);
+  const shared = await openSharedLink();
+  if (shared.status === "replaced") return;
+  if (shared.status === "loaded") {
     runFullAnalysis();
-    if (startup.missingGame) showTrainingNotice("That game is no longer saved for practice.");
     return;
   }
-  const bootError = startup.status === "failed" ? startup.error : null;
-
-  dom.gameMetaSubtitle.textContent = "Finish a game on Chess.com or click Load PGN to begin";
-  // With a known account, the review panel offers that account's games beside Load PGN; otherwise paste a PGN.
-  if (!knownAccount() || bootError) await openPgnModal();
-  if (bootError) showPgnError(bootError);
-  if (startup.source === "practice" && bootError) showTrainingNotice(bootError);
+  if (params.has("batch") && openOwnGamesForBatch(Number(params.get("batch")))) return;
+  // A damaged link says so on the start panel, instead of opening whichever game was last reviewed.
+  const startup = shared.status === "failed" ? { ...shared, source: "shared-link" }
+    : await openStartupGame({ params, area: trainingArea, loadTraining, load: loadGameFromPayload });
   if (startup.missingGame) showTrainingNotice("That game is no longer saved for practice.");
-}
-
-function showPgnError(text) {
-  dom.pgnErrorBanner.textContent = text;
-  dom.pgnErrorBanner.classList.remove("hidden");
+  if (startup.status === "loaded") {
+    // The Practice page links here with ?game=<gameKey>&ply=<ply> to open a saved game at that move.
+    const ply = Number(params.get("ply"));
+    if (startup.source === "practice" && Number.isInteger(ply)) goToPly(ply, false);
+    runFullAnalysis();
+    return;
+  }
+  dom.gameMetaSubtitle.textContent = "Private game review on this computer";
+  await openStart({ error: startup.error ?? "", focus: startup.status !== "find" });
+  if (startup.status === "find") {
+    const { site, account = "" } = startup.request;
+    await startPanel.find({ ...startup.request, account: account || state.accounts[site] || "", savedAccount: !account });
+    // Found, failed or cancelled: a reload must not start this search again.
+    void endOpenRequest(trainingArea, startup.id);
+    if (new URLSearchParams(location.search).has("open")) history.replaceState(null, "", location.pathname);
+  }
 }
 
 bootstrap();

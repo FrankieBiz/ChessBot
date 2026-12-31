@@ -1,0 +1,20 @@
+/* Practice before there is a history: the lead over new mistakes while nothing is due, and the early report. */
+.new-lead {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+}
+
+.new-lead-title {
+  color: var(--text);
+  font-size: var(--fs-title);
+  line-height: var(--lh-title);
+  font-weight: 700;
+}
+
+.new-lead-note,
+.report-early {
+  color: var(--text-secondary);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+}

@@ -706,7 +706,7 @@ check("Today minor: a limit filled in another tab removes the 10 XP offer withou
   const tabs = () => JSON.parse(ab("tab", "list", "--json"));
   const listed = tabs();
   const first = (listed.data?.tabs ?? listed.tabs ?? listed).find((tab) => tab.active)?.tabId;
-  ab("tab", "new", "--label", "writer", `${url}/icons/icon.svg`);
+  ab("tab", "new", "--label", "writer", `${url}/icons/brand-mark.svg`);
   evaluate(`localStorage.setItem(${JSON.stringify(`training:card:${doneElsewhere.id}`)}, ${JSON.stringify(JSON.stringify(doneElsewhere))}); return true;`);
   ab("tab", "close", "writer");
   if (first) ab("tab", first);

@@ -13,17 +13,19 @@ export function phaseDivisions(positions) {
 
 /**
  * Seconds spent on each move, from the clock after it and the same side's clock before it.
- * Returns an array indexed by ply (index 0 is null), or null when the game has no clock data.
+ * Returns an array indexed by ply (index 0 is null), or null when the game has no clock data or its time control
+ * isn't one clock for the whole game. With an estimated control, each side's first move has no known start.
  */
 export function moveTimes(positions) {
-  const control = positions.find((position) => position.practicalContext?.timeControl)?.practicalContext.timeControl;
-  if (!control) return null;
-  const clock = { w: control.base, b: control.base };
+  const control = positions.find((position) => position.clock)?.clock;
+  if (!Number.isFinite(control?.base)) return null;
+  const start = control.estimated ? null : control.base;
+  const clock = { w: start, b: start };
   const times = [null];
   let known = 0;
   for (let ply = 1; ply < positions.length; ply++) {
-    const { move, practicalContext } = positions[ply];
-    const after = practicalContext?.[move.color === "w" ? "whiteSeconds" : "blackSeconds"];
+    const { move, clock: recorded } = positions[ply];
+    const after = recorded?.[move.color === "w" ? "whiteSeconds" : "blackSeconds"];
     if (!Number.isFinite(after) || !Number.isFinite(clock[move.color])) {
       times.push(null);
       clock[move.color] = Number.isFinite(after) ? after : null;

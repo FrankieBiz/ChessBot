@@ -1,0 +1,673 @@
+/* The review page's layout: how big the board is, where the columns meet it, and the parts only this page has.
+   Tokens and components shared with Practice stay in review.css. Nothing here animates. */
+
+/* ── The board's budget ──────────────────────────────────────────────────────────────────────────────────────────
+   Everything around the board has a fixed size, so the board is what is left of the window and never changes while a
+   game is open. From 981px up the height decides: both strips, the transport and the status slot are always on screen. */
+.page-review {
+  --header-h: 52px;
+  /* The review queue's bar, while there is one (batch-review.css). */
+  --bars-h: 0px;
+  --page-y: var(--s-3);
+  --strip-h: 32px;
+  --transport-h: 40px;
+  --slot-h: 40px;
+  --rank-w: 16px;
+  --frame-x: var(--s-2);
+  --frame-y: var(--s-1);
+  /* Beside the board: the frame's padding and border, the 8px rail, the rank gutter and the two 4px gaps between them. */
+  --board-chrome-x: calc(2 * (var(--frame-x) + 1px) + 8px + var(--rank-w) + 2 * var(--s-1));
+  /* Above and below it: the frame, two strips and their gaps, the file gutter, the transport and the slot. */
+  --board-chrome-y: calc(2 * (var(--frame-y) + 1px) + 2 * var(--strip-h) + 2 * var(--s-1) + var(--rank-w) + 2 * var(--s-2) + var(--transport-h) + var(--slot-h));
+  --board-fit: calc(100dvh - var(--header-h) - var(--bars-h) - 2 * var(--page-y) - var(--board-chrome-y));
+  /* The word "Blunder" at 4.5:1 or better on every panel. The badge and the glyph keep the grade colour. */
+  --blunder-text: #e5615e;
+}
+
+[data-coords="hidden"] .page-review { --rank-w: 0px; }
+
+.page-review .board-column {
+  gap: var(--s-2);
+}
+
+.page-review .board-column > * {
+  width: calc(var(--board-size) + var(--board-chrome-x));
+  max-width: 100%;
+  align-self: center;
+}
+
+.page-review .board-frame {
+  padding: var(--frame-y) var(--frame-x);
+  gap: var(--s-1);
+}
+
+.page-review .board-grid { grid-template-columns: var(--rail-w) var(--coord-w) var(--board-size); }
+.page-review .board-container-wrap { width: var(--board-size); max-width: none; }
+.page-review .player-strip { height: var(--strip-h); container-type: inline-size; }
+
+/* Two columns: the board and the inspector meet with one gap, and the inspector takes the rest of the width. A smaller
+   window that is clearly wider than tall gets them too, such as a laptop at 200% zoom. */
+@media (width > 980px), (width > 600px) and (aspect-ratio >= 6/5) {
+  .page-review {
+    --gutter: var(--s-4);
+    --board-min: 320px;
+    --inspector-min: 360px;
+    --inspector-max: 560px;
+    --sides-min: calc(var(--inspector-min) + var(--s-4));
+    --sides-max: calc(var(--inspector-max) + var(--s-4));
+    --board-room: calc(100vw - 2 * var(--gutter) - var(--sides-min) - var(--board-chrome-x));
+    --board-size: clamp(var(--board-min), min(var(--board-fit), var(--board-room)), 1000px);
+    --content-max: calc(var(--board-size) + var(--board-chrome-x) + var(--sides-max) + 2 * var(--gutter));
+  }
+
+  .page-review .studio {
+    max-width: var(--content-max);
+    height: calc(100dvh - var(--header-h) - var(--bars-h));
+    min-height: calc(var(--board-min) + var(--board-chrome-y) + 2 * var(--page-y));
+    padding: var(--page-y) var(--gutter);
+    gap: var(--s-4);
+    grid-template-columns: calc(var(--board-size) + var(--board-chrome-x)) minmax(var(--inspector-min), 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    align-items: stretch;
+  }
+
+  .page-review .inspector { max-height: none; min-height: 0; }
+  /* On a laptop the card, both accuracies and the whole chart fit above the footer. */
+  .page-review .inspector .inspector-scroll { padding-top: var(--s-4); gap: var(--s-4); }
+  .page-review .section-block { gap: var(--s-2); padding-top: var(--s-3); }
+}
+
+/* The smaller of those windows: zooming in must not shrink the board, so it keeps a readable size and the page may scroll. */
+@media (width > 600px) and (width <= 980px) and (aspect-ratio >= 6/5) {
+  .page-review {
+    --page-y: var(--s-2);
+    --board-min: 248px;
+    --inspector-min: 280px;
+  }
+  /* One player per accuracy row, as in every side column (review.css does this from 981px). */
+  .page-review .accuracy-line { grid-template-columns: minmax(0, 1fr); gap: var(--s-2); }
+  .page-review .accuracy-player:last-child { padding-bottom: 0; border-bottom: 0; }
+  .page-review .guided-footer { padding-inline: var(--s-4); }
+  .page-review .guided-footer .btn { padding-inline: var(--s-2); }
+}
+
+/* Three columns: the notation gets its own column, and both sides share the width the board leaves. */
+.notation-column { display: none; }
+
+@media (min-width: 1200px) {
+  .page-review {
+    --notation-min: 192px;
+    --inspector-min: 368px;
+    --sides-min: calc(var(--notation-min) + var(--inspector-min) + 2 * var(--s-4));
+    --sides-max: calc(300px + 540px + 2 * var(--s-4));
+  }
+
+  /* review.css sizes a desktop board from its column, for Practice. Here the window has already decided. */
+  .page-review .board-column { container-type: normal; --board-size: inherit; }
+
+  .page-review .studio {
+    grid-template-columns: minmax(var(--notation-min), 240fr) calc(var(--board-size) + var(--board-chrome-x)) minmax(var(--inspector-min), 432fr);
+  }
+
+  .notation-column {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+  }
+
+  /* A compact scoresheet in the narrow column. Equal move columns keep every grade glyph aligned. */
+  .notation-column .tab-panel { flex: 1; min-height: 0; }
+  .notation-column .inspector-scroll { padding: var(--s-3); gap: var(--s-3); }
+  /* The title and its buttons stay put while the moves scroll under them. */
+  .notation-column .moves-header {
+    position: sticky;
+    top: calc(-1 * var(--s-3));
+    z-index: 1;
+    margin: calc(-1 * var(--s-3)) calc(-1 * var(--s-3)) 0;
+    padding: var(--s-3) var(--s-3) var(--s-2);
+    background: var(--bg-elevated);
+  }
+  .notation-column .move-list { --move-num-w: 24px; font-size: var(--fs-caption); }
+  .notation-column .move-row { gap: 2px; }
+  .notation-column .move-num { padding-right: var(--s-1); }
+  .notation-column .move-cell {
+    grid-template-columns: minmax(0, 1fr) 14px;
+    column-gap: var(--s-1);
+    padding: 5px var(--s-1);
+    font-size: var(--fs-caption);
+  }
+  .notation-column .move-cell > span:first-child { overflow: hidden; text-overflow: ellipsis; }
+  .notation-column .move-cell .grade-icon { width: 14px; height: 14px; }
+}
+
+/* One column: the board, its transport, then the panels. The board takes the width but leaves the card's first lines on
+   screen, because the explanation belongs one glance from the board. The page scrolls, so the panels don't; the walk's
+   footer stays at the bottom of the window, and the status slot floats just above it instead of holding a place. */
+@media (width <= 600px), (width <= 980px) and (aspect-ratio < 6/5) {
+  .page-review {
+    --slot-h: 0px;
+    --footer-h: 64px;
+    --card-peek: 200px;
+    /* What the window's height allows once the card has its lines, but never less than a board worth reading. */
+    --board-stacked: max(260px, min(392px, var(--board-fit)), var(--board-fit) - var(--card-peek));
+  }
+
+  .page-review .studio {
+    /* The panels are as wide as the board's frame, unless that is too narrow to read. */
+    max-width: calc(max(var(--board-stacked) + var(--board-chrome-x), 560px) + 2 * var(--gutter));
+    grid-template-columns: minmax(0, 1fr);
+    padding: var(--page-y) var(--gutter) calc(var(--s-6) + 44px);
+    gap: var(--s-3);
+  }
+
+  .page-review .board-column {
+    container-type: inline-size;
+    --board-size: min(100cqw - var(--board-chrome-x), var(--board-stacked));
+  }
+
+  .page-review .inspector { overflow: clip; }
+  .page-review .inspector-scroll { overflow-y: visible; }
+
+  .page-review .guided-footer {
+    position: sticky;
+    bottom: 0;
+    z-index: 10;
+    grid-template-columns: minmax(0, 1fr) auto auto minmax(200px, auto);
+    align-items: center;
+    padding-block: 11px;
+  }
+  .page-review .walk-status { grid-column: auto; flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; }
+  .page-review .walk-status > * { max-width: 100%; }
+
+  /* Only what has something to say: a hint isn't worth covering the page for. */
+  .page-review .status-slot {
+    position: fixed;
+    inset: auto var(--gutter) calc(var(--s-2) + env(safe-area-inset-bottom, 0px));
+    z-index: 30;
+    width: auto;
+    height: auto;
+  }
+  .page-review:has(#tabReviewBtn.active):not(:has(.no-game)) .status-slot { bottom: calc(var(--footer-h) + var(--s-1)); }
+  .page-review #boardHint { display: none; }
+  .page-review .status-slot > .slot-line,
+  .page-review .status-slot > .banner {
+    min-height: 40px;
+    padding: var(--s-1) var(--s-3);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    box-shadow: var(--shadow-float);
+  }
+  .page-review .status-slot > .banner-threat:not(.is-minor) { border-color: var(--danger); }
+  /* There is room to grow upwards here, so nothing is cut short. */
+  .page-review #threatText { overflow: visible; white-space: normal; }
+  .page-review #threatLine { flex-wrap: wrap; white-space: normal; }
+}
+
+/* The Moves tab under the board: the board stays put while the list scrolls. On a short window there is no room for both. */
+@media (width <= 600px) and (height >= 600px), (width <= 980px) and (aspect-ratio < 6/5) and (height >= 600px) {
+  .page-review:has(#tabMovesBtn.active) .board-column {
+    position: sticky;
+    top: var(--header-h);
+    z-index: 20;
+    padding-bottom: var(--s-2);
+    background: var(--bg);
+    --board-size: min(100cqw - var(--board-chrome-x), min(var(--board-stacked), 46dvh));
+  }
+}
+
+/* ── Header ──────────────────────────────────────────────────────────────────────────────────────────────────────── */
+.compact-only { display: none; }
+
+/* The review's progress, on the header's lower edge. It takes no room of its own. */
+.progress-line {
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 2px;
+  background: var(--border-strong);
+  overflow: hidden;
+}
+
+.menu-note {
+  max-width: 232px;
+  padding: 0 var(--s-3) var(--s-2);
+  color: var(--text-muted);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+}
+
+/* Up to 800px (a 1280px laptop at 200% zoom is 640px): the game's title, Practice and More on one row. Depth,
+   re-analysis, loading, sound and settings live in More. */
+@media (max-width: 800px) {
+  .compact-only { display: block; }
+
+  .page-review .topbar-left { flex: 1 1 auto; }
+  .page-review .topbar-controls { flex: none; }
+  .page-review .depth-menu-anchor,
+  .page-review #pastePgnBtn,
+  .page-review #soundToggleBtn,
+  .page-review #settingsBtn { display: none; }
+}
+
+@media (max-width: 600px) {
+  .page-review { --header-h: 0px; }
+  .page-review .topbar {
+    position: relative;
+    flex-direction: row;
+    align-items: center;
+    gap: var(--s-2);
+    min-height: 56px;
+    padding: var(--s-1) var(--gutter);
+  }
+  .page-review .topbar-left { gap: var(--s-2); }
+  .page-review .topbar-controls { gap: var(--s-2); }
+  .page-review .brand-icon { width: 24px; height: 24px; }
+  .page-review .brand-title-row { display: none; }
+  .page-review .game-meta {
+    font-size: var(--fs-body);
+    line-height: var(--lh-body);
+    font-weight: 600;
+    color: var(--text);
+  }
+  .page-review #practiceBtn .ico { display: none; }
+  .page-review #practiceBtn .tab-count {
+    min-width: 18px;
+    padding: 0 var(--s-1);
+    text-align: center;
+    background: var(--surface-hover);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-xs);
+    color: var(--text);
+  }
+}
+
+/* ── Player strips ───────────────────────────────────────────────────────────────────────────────────────────────── */
+.captured-strip { flex-shrink: 0; }
+
+/* Beside a small board the name keeps its room: "Games" shrinks to its arrow first, then the rating goes. */
+@container (max-width: 500px) {
+  .player-games-cue { margin-left: 0; padding-left: var(--s-1); }
+  .player-games-cue .cue-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@container (max-width: 400px) {
+  .player-strip .player-rating { display: none; }
+}
+
+/* A clock keeps one width, so the captured pieces beside it stay where they are. */
+.player-clock {
+  min-width: 7ch;
+  padding: 2px var(--s-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  font-weight: 600;
+  text-align: right;
+}
+
+.player-clock.is-to-move { background: var(--surface-hover); color: var(--text); }
+
+/* ── Transport ───────────────────────────────────────────────────────────────────────────────────────────────────── */
+.page-review .nav-controls { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+.page-review .btn-nav { height: var(--transport-h); }
+.btn-shortcuts { font-family: var(--font-mono); font-size: var(--fs-title); font-weight: 600; }
+
+/* ── The status slot under the transport ─────────────────────────────────────────────────────────────────────────── */
+/* Always there and always one height. It shows the first of these that applies: the variation and threat banners, the
+   review's progress, a notice, or a hint. */
+.status-slot {
+  display: flex;
+  align-items: stretch;
+  gap: var(--s-2);
+  height: var(--slot-h);
+}
+
+.status-slot > * { flex: 1 1 0; min-width: 0; }
+
+.slot-line {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-3);
+  color: var(--text-muted);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  text-align: center;
+}
+
+.status-slot:has(> .banner:not(.hidden)) > .slot-line,
+.page-review:has(#progressBarWrap.hidden) #progressStatus,
+.page-review:not(:has(#progressBarWrap.hidden)) :is(#trainingNotice, #boardHint),
+.status-slot:has(> #trainingNotice:not(.hidden)) > #boardHint,
+.page-review:has(.inspector.no-game) #boardHint,
+.page-review:has(#tabDrillsBtn.active) #boardHint { display: none; }
+
+.progress-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.training-notice { color: var(--warning); }
+
+.status-slot .banner {
+  padding: 3px var(--s-1) 3px var(--s-3);
+  line-height: var(--lh-caption);
+  overflow: hidden;
+}
+
+.status-slot .variation-info { flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; }
+.status-slot .variation-pill { flex-shrink: 0; padding: 0 var(--s-2); }
+.status-slot #snapBackBtn { flex-shrink: 0; white-space: nowrap; }
+
+/* A long line keeps two rows. */
+#variationMovesText {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.status-slot .banner-threat { justify-content: center; gap: 0; }
+.status-slot .threat-info,
+.status-slot .threat-detail { flex-wrap: nowrap; align-items: center; min-width: 0; }
+.status-slot .threat-pill { flex-shrink: 0; padding: 0 6px; }
+#threatText { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#threatLine { flex-wrap: nowrap; overflow: hidden; white-space: nowrap; }
+
+/* Both at once: each keeps the words that matter, on two lines. */
+.status-slot > .banner-variation:not(.hidden):has(~ .banner-threat:not(.hidden)) .variation-pill,
+.status-slot > .banner-variation:not(.hidden) ~ .banner-threat .threat-detail { display: none; }
+.status-slot > .banner-variation:not(.hidden) ~ .banner-threat #threatText {
+  display: -webkit-box;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* ── The move card ───────────────────────────────────────────────────────────────────────────────────────────────── */
+/* The card keeps the height of its longest usual form (a heading, two lines, two rows of buttons), so the blocks
+   under it stay where they are while the reader steps through the game. */
+.page-review .coach-card { flex-shrink: 0; min-height: 232px; gap: var(--s-2); padding: 0; }
+
+.card-context-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  min-height: var(--lh-title);
+}
+
+.card-context {
+  color: var(--text-muted);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  font-weight: 600;
+}
+
+.card-context.is-lead {
+  color: var(--text);
+  font-size: var(--fs-title);
+  line-height: var(--lh-title);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.move-time {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+}
+
+.page-review .coach-title-row { margin-bottom: 0; }
+/* Without a grade there is no mark to make room for, and a long opening name starts on the first line. */
+.page-review .grade-mark-card.is-empty { display: none; }
+.page-review .coach-actions { gap: var(--s-2); }
+
+.move-grade-label[data-grade="blunder"],
+.move-expansion-grade[data-grade="blunder"] { color: var(--blunder-text); }
+
+/* ── Game accuracy while the review runs ─────────────────────────────────────────────────────────────────────────── */
+.accuracy-name { flex: 1 1 auto; }
+
+.accuracy-state {
+  flex-shrink: 0;
+  padding: 0 var(--s-1);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  color: var(--text-muted);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  font-weight: 600;
+}
+
+.accuracy-value.is-settling { color: var(--text-secondary); }
+
+/* ── Key moments ─────────────────────────────────────────────────────────────────────────────────────────────────── */
+.key-moments { align-items: flex-start; flex-direction: column; }
+.key-moments-list { gap: var(--s-1); }
+
+.moment-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 var(--s-2);
+}
+
+.moment-pill .player-swatch,
+.recap-moment .player-swatch { width: 9px; height: 9px; border-radius: 2px; }
+.moment-pill .grade-icon-small { margin: 0; }
+.moment-pill[aria-current="true"] { background: var(--surface-hover); outline: 1px solid var(--text-secondary); }
+.moment-pill[aria-current="true"]:focus-visible { outline: 2px solid var(--accent-bright); }
+
+/* A count is a link to a move: at least 24px square, with the digits still ending on the column's edge. */
+.count-jump {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 24px;
+  min-height: 24px;
+}
+.page-review .breakdown-table td { padding-block: var(--s-1); }
+
+.page-review .chart-tabs button { min-height: 24px; }
+.analysis-details .line-move,
+.move-expansion .line-move { min-height: 24px; }
+
+/* ── The walk's footer ───────────────────────────────────────────────────────────────────────────────────────────── */
+.guided-footer {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  gap: var(--s-2);
+  padding: var(--s-3) var(--s-5);
+  background: var(--bg-elevated);
+  border-top: 1px solid var(--border);
+}
+
+.guided-footer .btn { min-height: 40px; padding-inline: var(--s-3); white-space: nowrap; }
+
+.guided-moment-btn {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+}
+
+.walk-status {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  min-height: var(--lh-caption);
+  color: var(--text-muted);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+}
+
+.walk-progress { flex-shrink: 0; }
+.walk-count { color: var(--text-secondary); font-weight: 600; }
+
+.lead-offer {
+  display: flex;
+  gap: var(--s-2);
+  min-width: 0;
+  color: var(--text-secondary);
+}
+
+/* An offer needs the line more than the counter's label does. */
+.walk-status:has(.lead-offer:not(.hidden)) #walkLabel { display: none; }
+
+#leadOfferText { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The line is one caption tall; the press area reaches past it instead of pushing the buttons down. */
+.lead-offer .link-btn {
+  position: relative;
+  flex-shrink: 0;
+  min-height: 0;
+  color: var(--text);
+  font-weight: 600;
+}
+.lead-offer .link-btn::after { content: ""; position: absolute; inset: -12px -10px -6px; }
+
+/* ── The recap ───────────────────────────────────────────────────────────────────────────────────────────────────── */
+.is-recap .coach-card,
+.is-recap .accuracy-block,
+.is-recap .key-moments { display: none; }
+
+.recap-card { display: flex; flex-direction: column; flex-shrink: 0; gap: var(--s-3); }
+.recap-card > .card-context { line-height: var(--lh-title); }
+.recap-card #recapTitle { font-size: 24px; line-height: 32px; }
+.recap-card #recapTitle:focus,
+.page-review #moveHeadline:focus { outline: none; }
+.recap-detail { margin-top: calc(-1 * var(--s-2)); color: var(--text-secondary); }
+
+.recap-scores {
+  padding-block: var(--s-2);
+  border-block: 1px solid var(--border-subtle);
+}
+
+.recap-accuracy > div { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-3); }
+.recap-accuracy dt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.recap-accuracy .accuracy-state { margin-right: var(--s-2); }
+.recap-accuracy dd { font-size: var(--fs-title); line-height: var(--lh-title); font-weight: 700; }
+
+.recap-subhead {
+  margin-bottom: var(--s-1);
+  color: var(--text-muted);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  font-weight: 600;
+}
+
+.recap-moment-list { list-style: none; }
+
+.recap-moment {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  width: calc(100% + 2 * var(--s-2));
+  min-height: var(--control-h);
+  margin-inline: calc(-1 * var(--s-2));
+  padding: 0 var(--s-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-label);
+  text-align: left;
+  cursor: pointer;
+}
+
+.recap-moment .moment-move { font-family: var(--font-mono); font-weight: 600; }
+.recap-moment .grade-icon-small { width: 12px; height: 12px; }
+.recap-moment-grade { margin-left: auto; color: var(--text-secondary); font-size: var(--fs-caption); }
+.recap-moment:focus-visible { outline-offset: -2px; }
+.recap-moment:active { background: var(--surface-2); }
+
+@media (hover: hover) and (pointer: fine) {
+  .recap-moment:hover { background: var(--surface-hover); }
+  .guided-moment-btn:hover:not(:disabled) { background: var(--surface-2); }
+}
+
+/* ── Retry ───────────────────────────────────────────────────────────────────────────────────────────────────────── */
+.drill-top-row .btn { flex-shrink: 0; margin-right: calc(-1 * var(--s-2)); }
+
+/* ── Notation header: "Copied" has the title's line to itself ────────────────────────────────────────────────────── */
+.moves-header { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s-2); }
+.moves-header .export-status { text-align: right; }
+.moves-header .moves-export {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: var(--s-2);
+}
+.moves-header .btn { white-space: nowrap; }
+
+/* ── Settings ────────────────────────────────────────────────────────────────────────────────────────────────────── */
+.drawer:focus,
+.modal:focus { outline: none; }
+.drawer-group:empty { display: none; }
+.drawer-group:empty + .drawer-group { padding-top: 0; border-top: 0; }
+#boardGroup + .drawer-group,
+.drawer-group + .report-field { padding-top: var(--s-4); border-top: 1px solid var(--border-subtle); }
+
+/* ── Phones ──────────────────────────────────────────────────────────────────────────────────────────────────────── */
+@media (max-width: 600px) {
+  .page-review {
+    --page-y: var(--s-1);
+    --transport-h: 44px;
+    --frame-x: 0px;
+    --footer-h: 61px;
+  }
+
+  /* The board runs to the edges of the screen: no side border, and only the rail and the ranks beside it. */
+  .page-review .board-frame {
+    margin-inline: calc(-1 * var(--gutter));
+    width: calc(100% + 2 * var(--gutter));
+    max-width: none;
+    padding-inline: var(--s-2);
+    border-inline: 0;
+    border-radius: 0;
+  }
+  .page-review .board-column,
+  .page-review:has(#tabMovesBtn.active) .board-column { --board-size: calc(100cqw + 2 * var(--gutter) - 2 * var(--s-2) - 8px - 14px - 2 * var(--s-1)); }
+
+  .page-review .nav-controls { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px; }
+  .page-review .btn-shortcuts { display: none; }
+
+  /* Back and Next move are under the board; the footer keeps the walk. */
+  .page-review .guided-footer { grid-template-columns: auto minmax(0, 1fr); gap: var(--s-1) var(--s-3); padding: var(--s-2) var(--s-4); }
+  .page-review .walk-status:has(.lead-offer:not(.hidden)) { grid-column: 1 / -1; flex-direction: row; justify-content: space-between; }
+  .page-review .walk-status:has(.lead-offer:not(.hidden)) ~ .guided-moment-btn { grid-column: 1 / -1; }
+  .page-review .guided-back-btn,
+  .page-review .guided-next-btn { display: none; }
+  .page-review .coach-card { min-height: 256px; }
+}
+
+/* Touch targets. */
+@media (max-width: 600px), (pointer: coarse) {
+  .moment-pill { min-height: 44px; padding: 0 var(--s-3); }
+  .count-jump { min-width: 44px; min-height: 44px; }
+  .page-review .breakdown-table td { padding-block: 0; height: 44px; }
+  .recap-moment,
+  .page-review .move-cell,
+  .page-review .chart-tabs button { min-height: 44px; }
+  .page-review .guided-footer .btn { min-height: 44px; }
+}
+
+/* What an error cost, under the reason: a quieter second line. */
+.move-cost { color: var(--text-muted); }

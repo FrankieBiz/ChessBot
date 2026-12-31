@@ -6,7 +6,7 @@ Security fixes go into the latest release.
 
 | Version | Supported |
 | --- | --- |
-| 3.10.x | Yes |
+| The latest release | Yes |
 | Earlier | No |
 
 ## Reporting a vulnerability
@@ -24,8 +24,8 @@ You should get a reply within seven days. Once a fix is released, the report can
 Reports are especially welcome about:
 
 - API keys for AI providers, which are stored in extension storage and should only ever be sent to the provider the user chose
-- Content injected into Chess.com pages
-- Parsing of PGNs and Chess.com game data
+- Content injected into Chess.com and Lichess pages
+- Parsing of PGNs, share links, and game data from Chess.com and Lichess
 - Host permissions requested at runtime
 
 Problems in Stockfish, chess.js, or cm-chessboard themselves should go to those projects. Tell us too if ChessBot ships an affected version.

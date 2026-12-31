@@ -1,0 +1,14 @@
+{
+  "extensionName": {
+    "message": "ChessBot: Free Chess Review & Analysis",
+    "description": "The store name. At most 45 characters. Starts with ChessBot and names no other site, browser or engine."
+  },
+  "extensionDescription": {
+    "message": "Checked reasons for the mistakes in your Chess.com and Lichess games. Free, no limits, no account. See what keeps going wrong.",
+    "description": "The store summary. At most 132 characters. Order: checked reasons for the mistakes, free without limits or an account, recurring mistakes."
+  },
+  "actionTitle": {
+    "message": "Open ChessBot",
+    "description": "The tooltip of the toolbar button."
+  }
+}

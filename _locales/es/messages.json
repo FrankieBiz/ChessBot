@@ -1,0 +1,11 @@
+{
+  "extensionName": {
+    "message": "ChessBot: análisis de ajedrez gratis"
+  },
+  "extensionDescription": {
+    "message": "Motivos comprobados de tus errores en las partidas de Chess.com y Lichess. Gratis, sin límites ni cuenta. Descubre qué se repite."
+  },
+  "actionTitle": {
+    "message": "Abrir ChessBot"
+  }
+}

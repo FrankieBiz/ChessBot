@@ -125,3 +125,73 @@
 .clgr-status-text.clgr-success {
   color: #5b9228;
 }
+
+/* The username field and the Reload button. They bring their own surface, because the button can sit on a light or
+   a dark part of Chess.com's page. */
+.clgr-name-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid #45423d;
+  border-radius: 8px;
+  background: #262421;
+  color: #f3f1ec;
+  font-size: 13px;
+  line-height: 20px;
+  text-align: left;
+  box-sizing: border-box;
+}
+
+.clgr-name-label {
+  grid-column: 1 / -1;
+  font-weight: 600;
+}
+
+.clgr-name-input {
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid #7c7974;
+  border-radius: 6px;
+  background: #181714;
+  color: #f3f1ec;
+  /* Below 16px, iOS zooms the page when the field takes focus. */
+  font: inherit;
+  font-size: 16px;
+  box-sizing: border-box;
+}
+
+.clgr-name-input[aria-invalid="true"] {
+  border-color: #ec8a87;
+}
+
+.clgr-small-btn {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid #45423d;
+  border-radius: 6px;
+  background: #302e2a;
+  color: #f3f1ec;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .clgr-small-btn:hover {
+    border-color: #7c7974;
+  }
+}
+
+.clgr-name-input:focus-visible,
+.clgr-small-btn:focus-visible {
+  outline: 2px solid #81b64c;
+  outline-offset: 2px;
+}
+
+/* On Lichess the button sits in the game's own panel, which sets no spacing for it. */
+.clgr-on-lichess {
+  margin: 8px 0 0;
+}

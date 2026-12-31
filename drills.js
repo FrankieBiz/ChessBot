@@ -38,18 +38,22 @@ export function judgeDrillAttempt({ attemptUci, gameUci, review, color, delivers
     : { verdict: "rejected", reason: "loses", mate, loss };
 }
 
-/** Prompt shown when a drill opens. */
-export function drillPrompt({ playedSan, review }) {
+/** Prompt shown when a drill opens. `side` names who played the move when it isn't known to be the reader. */
+export function drillPrompt({ playedSan, review, side = "" }) {
   const missed = review.missedMate?.drill ? review.missedMate : null;
+  const played = side ? `In the game ${side} played` : "In the game you played";
   if (missed) {
     const goal = missed.available === 1 ? "a checkmate in 1" : `a forced mate in ${missed.available}`;
-    return `In the game you played ${playedSan}, but there was ${goal}. Find it!`;
+    return `${played} ${playedSan}, but there was ${goal}. Find it!`;
   }
-  return `In the game you played ${playedSan} (${review.classification.label}). Drag a piece on the board to find a stronger move!`;
+  return `${played} ${playedSan} (${review.classification.label}). Drag a piece on the board to find a stronger move!`;
 }
 
-/** Feedback for a rejected or unverified attempt. */
-export function drillRejection({ attemptSan, judgement, review }) {
+/**
+ * Feedback for an unverified attempt, or for a wrong one when Stockfish's reply to it isn't known. With the reply,
+ * describeWrongTry (retry-feedback.js) says what goes wrong instead.
+ */
+export function drillRejection({ attemptSan, judgement, review, side = "" }) {
   if (judgement.verdict === "unknown") {
     return `Couldn't check ${attemptSan} with Stockfish. Try another move.`;
   }
@@ -59,14 +63,13 @@ export function drillRejection({ attemptSan, judgement, review }) {
     return `${result}, but there is ${goal} here. Look at every check first!`;
   }
   if (judgement.reason === "loses") {
-    return `Not quite — ${attemptSan} still loses ${judgement.loss.toFixed(1)} points of expected score. Try again!`;
+    return `${attemptSan} isn't the move: the position gets worse. Try again.`;
   }
   if (judgement.verdict === "game-move") {
-    return review.missedMate?.drill
-      ? `That's the ${attemptSan} you played in the game. It doesn't finish the game — look for checks.`
-      : `That's the ${attemptSan} you played in the game (-${review.winLoss.toFixed(0)} points of expected score). Try a stronger idea!`;
+    const game = `That's the ${attemptSan} ${side || "you"} played in the game.`;
+    return review.missedMate?.drill ? `${game} It doesn't mate. Look at every check.` : `${game} There is a stronger move.`;
   }
-  return `Not quite — ${attemptSan} isn't the best move here. Try again or click Hint.`;
+  return `${attemptSan} isn't the best move here. Try again, or press Hint.`;
 }
 
 /** Feedback for a solved drill. */

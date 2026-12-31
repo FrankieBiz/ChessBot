@@ -21,6 +21,7 @@ export const WINNING_SCORE = 85;
 export const LOW_CLOCK_FLOOR = 15;
 export const LOW_CLOCK_SHARE = 0.1;
 export const PHASES = ["opening", "middlegame", "endgame"];
+const OPENING_MAX_LENGTH = 160;
 
 /** Report rows, in tie-break order. Each Mistake, Miss, or Blunder gets one row from its coach tag. */
 export const THEMES = [
@@ -97,7 +98,6 @@ export function userDecisions({ positions, evals, moveReviews, playedColor }) {
       evalAfter: { eval: review.playedEval, bestMove: review.playedPv?.[1] },
       review,
     }).tag : null;
-    const context = before.practicalContext;
     decisions.push({
       ply,
       fen: before.fen,
@@ -107,7 +107,7 @@ export function userDecisions({ positions, evals, moveReviews, playedColor }) {
       review,
       root,
       theme: mistake ? themeForTag(tag) : null,
-      lowClock: isLowClock(context?.[clockKey], context?.timeControl?.base),
+      lowClock: isLowClock(before.clock?.[clockKey], before.clock?.base),
       findChance: Number.isFinite(review.difficulty?.chance) ? review.difficulty.chance : null,
       expectedBefore: sideScore(root.winWhite, playedColor),
     });
@@ -138,8 +138,11 @@ export function gameAccuracy({ positions, evals, initialRoots, moveReviews, play
   };
 }
 
-/** The stored summary of one reviewed game. */
-export function summarizeGame({ gameKey, reviewedAt, date, color, result, timeClass, opponent, depth, decisions,
+/**
+ * The stored summary of one reviewed game. `opening` is the opening's name, or "" for a game without one; summaries
+ * from before it was saved have no such field, so a report can tell "none" from "not known".
+ */
+export function summarizeGame({ gameKey, reviewedAt, date, color, result, timeClass, opponent, opening, depth, decisions,
   accuracy, phaseAccuracy, accuracyVersion = ACCURACY_MODEL_VERSION, lichessAccuracy = null, chesscomAccuracy = null }) {
   const lowDecisions = decisions.filter((d) => d.lowClock === true).length;
   const otherDecisions = decisions.filter((d) => d.lowClock === false).length;
@@ -148,6 +151,8 @@ export function summarizeGame({ gameKey, reviewedAt, date, color, result, timeCl
     gameKey, reviewedAt, date, color, result,
     timeClass: timeClass || "",
     opponent: opponent || "",
+    // A pasted PGN can carry a tag of any length; names in opening books stay well under this.
+    ...(typeof opening === "string" ? { opening: opening.slice(0, OPENING_MAX_LENGTH) } : {}),
     depth,
     decisions: decisions.length,
     phaseMoves: Object.fromEntries(PHASES.map((phase) => [phase, decisions.filter((d) => d.phase === phase).length])),
@@ -258,14 +263,14 @@ export function reportFilter(kind, value) {
 
 /**
  * The user's side when it is known: chosen in Load PGN, reopened from the Practice page, or the signed-in
- * Chess.com account (or the username saved in Settings) matching one of the players. Null otherwise,
+ * account (or a username saved in Settings; one name or a list) matching one of the players. Null otherwise,
  * including an explicit opt-out (`colorConfirmed: false`) from Load PGN.
  */
 export function confirmedSide({ colorConfirmed, playedColor, accountUsername, white, black }, fallbackUsername = null) {
   if (colorConfirmed === false) return null;
   if (colorConfirmed) return playedColor ?? null;
   const players = { w: white?.username?.toLowerCase(), b: black?.username?.toLowerCase() };
-  for (const name of [accountUsername, fallbackUsername]) {
+  for (const name of [accountUsername].concat(fallbackUsername)) {
     const user = typeof name === "string" ? name.trim().toLowerCase() : "";
     if (!user) continue;
     if (players.w === user) return "w";

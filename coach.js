@@ -1,6 +1,7 @@
 import { PIECE_VALUES, computeGameAccuracy, formatEval } from "./engine.js";
 import { PIECE_NAME, TACTIC_LABEL, describeTactic, tacticName } from "./motifs.js";
 import { describeError } from "./coach-reasons.js";
+import { PRAISED, describeGoodMove } from "./coach-praise.js";
 
 const PIECE_NAMES = {
   p: "pawn",
@@ -70,14 +71,23 @@ export function computeCapturedAndMaterial(fen) {
   };
 }
 
+/**
+ * The coach's title, text and tag for one reviewed move. `you` says whether the reader made the move: only then does
+ * the text say "you" and "your"; otherwise it names the side. `fenEarlier`, `previousMove` ({ uci, captured }) and
+ * `phase` give a sound move's facts their context and are optional.
+ */
 export function generateLocalCoachInsight({
   ChessClass,
+  fenEarlier,
   fenBefore,
   fenAfter,
+  previousMove,
+  phase,
   move,
   evalBefore,
   evalAfter,
   review,
+  you = true,
 }) {
   if (!move || !review) {
     return {
@@ -90,6 +100,8 @@ export function generateLocalCoachInsight({
   const cls = review.classification;
   const isWhite = move.color === "w";
   const oppLabel = isWhite ? "Black" : "White";
+  const You = you ? "You" : isWhite ? "White" : "Black";
+  const your = you ? "your" : `${You}'s`;
   const bestSan = review.bestSan || "";
   const tactics = review.tactics ?? {};
   const opponentColor = isWhite ? "b" : "w";
@@ -138,13 +150,14 @@ export function generateLocalCoachInsight({
   if (oppNowHasMate && !oppAlreadyHadMate) {
     const mateIn = Math.abs(afterEvalObj.value);
     const reply = inspectUci(fenAfter, evalAfter?.bestMove);
-    const replyHint = reply ? ` starting with ${reply.san}` : "";
     const ownMate = review.missedMate?.drill
-      ? `You had a forced mate in ${review.missedMate.available} with ${bestSan || "the top engine move"} instead.`
-      : bestSan ? `Compare that with the engine line after ${bestSan}.` : "";
+      ? `${You} had a forced mate in ${review.missedMate.available} with ${bestSan || "the top engine move"} instead.`
+      : bestSan ? `${bestSan} was the stronger move.` : "";
+    const threat = mateIn === 1 && reply ? `${oppLabel} can now checkmate with ${reply.san}.`
+      : `${oppLabel} can now force checkmate in ${mateIn}${reply ? `, starting with ${reply.san}` : ""}.`;
     return {
       title: `${move.san} allows checkmate in ${mateIn}`,
-      text: `This leaves your king vulnerable—${oppLabel} can now force checkmate in ${mateIn}${replyHint}. ${ownMate}`,
+      text: `${threat} ${ownMate}`.trim(),
       tag: review.missedMate?.drill ? "Missed Mate" : "Missed Defense",
     };
   }
@@ -170,92 +183,15 @@ export function generateLocalCoachInsight({
     const mateIn = Math.abs(beforeEvalObj.value);
     return {
       title: `${move.san} missed a forced checkmate`,
-      text: `You had a forced checkmate in ${mateIn} with ${bestSan || "the top engine move"}. ${moverStillHasMate ? `The played move leaves mate in ${Math.abs(afterEvalObj.value)}.` : "The engine no longer shows a forced mate after the played move."}`,
+      text: `${You} had a forced checkmate in ${mateIn} with ${bestSan || "the top engine move"}. ${moverStillHasMate ? `The played move leaves mate in ${Math.abs(afterEvalObj.value)}.` : "The engine no longer shows a forced mate after the played move."}`,
       tag: "Missed Mate",
     };
   }
 
-  // A named tactic from Stockfish's line explains a strong move better than the generic praise.
-  const praiseTitle = {
-    brilliant: `${move.san} is Brilliant!`, great: `${move.san} is a Great move!`,
-    best: `${move.san} is the best move`, excellent: `${move.san} is an excellent move`,
-  }[cls.key];
-  if (praiseTitle && tactics.found) {
-    return {
-      title: praiseTitle,
-      text: describeTactic(tactics.found, { owner: "player", color: move.color }),
-      tag: TACTIC_LABEL[tactics.found.kind],
-    };
-  }
-
-  // 1. Brilliant (!!)
-  if (cls.key === "brilliant") {
-    return {
-      title: `${move.san} is Brilliant!`,
-      text: "You sacrificed material to seize the initiative and keep a strong advantage. That's the kind of forcing calculation that wins games.",
-      tag: "Tactical Sacrifice",
-    };
-  }
-
-  // 2. Great (!) — Only Move found (MultiPV 2 gap >= 10%)
-  if (cls.key === "great") {
-    const gapText = review.pvGap >= 10 ? ` (${review.pvGap.toFixed(0)} expected-score points ahead of the next engine line)` : "";
-    return {
-      title: `${move.san} is a Great move!`,
-      text: `You found a critical move in a sharp position${gapText}.`,
-      tag: "Critical Move",
-    };
-  }
-
-  // 3. Best / Excellent / Good
-  if (cls.key === "best") {
-    if (bestSan && bestSan !== move.san) {
-      return {
-        title: `${move.san} matches the best evaluation`,
-        text: `Stockfish gives ${move.san} and ${bestSan} equivalent evaluations.`,
-        tag: "Equally Strong",
-      };
-    }
-    if (move.san === "O-O" || move.san === "O-O-O") {
-      return {
-        title: `${move.san} is the best move`,
-        text: "Great king safety—tucking your king away and connecting your rooks sets up a solid middlegame.",
-        tag: "King Safety",
-      };
-    }
-    if (move.captured) {
-      const capName = PIECE_NAMES[move.captured] || "piece";
-      return {
-        title: `${move.san} is the best move`,
-        text: `Sharp capture—taking the ${capName} on ${move.to} was Stockfish's top choice in this position.`,
-        tag: "Tactical Precision",
-      };
-    }
-    return {
-      title: `${move.san} is the best move`,
-      text: "You found Stockfish's top choice, keeping maximum pressure and control of the position.",
-      tag: "Top Engine Move",
-    };
-  }
-
-  if (cls.key === "excellent") {
-    return {
-      title: `${move.san} is an excellent move`,
-      text: bestSan && bestSan !== move.san
-        ? `Very strong play—nearly as accurate as ${bestSan}, keeping your position in great shape.`
-        : "Very accurate move that maintains your advantage.",
-      tag: "Strong Move",
-    };
-  }
-
-  if (cls.key === "good") {
-    return {
-      title: `${move.san} is a solid move`,
-      text: bestSan && bestSan !== move.san
-        ? `A playable move that keeps you in the game, though ${bestSan} offered a bit more activity.`
-        : "A solid, practical move that keeps your position together.",
-      tag: "Solid Play",
-    };
+  if (PRAISED.has(cls.key)) {
+    return describeGoodMove({
+      key: cls.key, move, review, root: evalBefore, fenEarlier, fenBefore, fenAfter, previousMove, phase, you,
+    });
   }
 
   // An error that allows a tactic, or misses one, gets the tactic by name with its squares.
@@ -263,8 +199,8 @@ export function generateLocalCoachInsight({
   if (isError && (tactics.allowed || tactics.missed)) {
     const { allowed, missed } = tactics;
     const parts = [];
-    if (allowed) parts.push(describeTactic(allowed, { owner: "opponent", color: opponentColor }));
-    if (missed) parts.push(describeTactic(missed, { owner: "player", color: move.color, missed: true }));
+    if (allowed) parts.push(describeTactic(allowed, { owner: "opponent", color: opponentColor, you }));
+    if (missed) parts.push(describeTactic(missed, { owner: "player", color: move.color, missed: true, you }));
     else if (bestSan) parts.push(`${bestSan} was the stronger move.`);
     const lead = allowed ?? missed;
     const name = tacticName(lead);
@@ -273,7 +209,7 @@ export function generateLocalCoachInsight({
     if (lead.kind === "free capture") {
       const [target] = lead.targets;
       title = allowed
-        ? `${move.san} hangs your ${PIECE_NAME[target.piece]} on ${target.square}`
+        ? `${move.san} hangs ${your} ${PIECE_NAME[target.piece]} on ${target.square}`
         : `${move.san} missed a free ${PIECE_NAME[target.piece]}`;
     }
     // Tags feed the weakness report's themes. A Miss keeps its own theme.
@@ -286,7 +222,7 @@ export function generateLocalCoachInsight({
 
   // Otherwise, the verified reasons from Stockfish's lines and the board.
   const errorTitle = `${move.san} is ${cls.key === "inaccuracy" ? "an Inaccuracy" : `a ${cls.label}`}`;
-  const described = isError ? describeError(review.reasons, { san: move.san, bestSan, color: move.color }) : null;
+  const described = isError ? describeError(review.reasons, { san: move.san, bestSan, color: move.color, you }) : null;
   // Without a concrete consequence, the evaluation change and Stockfish's line complete the picture.
   const evalLine = isError && review.reasons && beforeEvalObj && afterEvalObj
     ? `Stockfish's evaluation goes from ${formatEval(beforeEvalObj)} to ${formatEval(afterEvalObj)} after ${move.san}.` +
@@ -312,7 +248,7 @@ export function generateLocalCoachInsight({
   if (cls.key === "miss") {
     return {
       title: `${move.san} missed a big opportunity`,
-      text: `${oppLabel} just made a major error, and ${bestSan || "the top engine move"} would have punished it immediately (-${review.winLoss.toFixed(0)} expected-score points).`,
+      text: `${oppLabel}'s last move was a mistake, and ${bestSan || "Stockfish's top choice"} would have punished it.`,
       tag: "Missed Refutation",
     };
   }
@@ -326,7 +262,7 @@ export function generateLocalCoachInsight({
     if (oppBestReply.to === move.to && lostVal >= 3) {
       return {
         title: `${move.san} allows ${oppBestReply.san}`,
-        text: `In the engine line, ${oppLabel} captures your ${lostPiece} on ${move.to} with ${oppBestReply.san}. ${bestSan ? `Compare the continuation after ${bestSan}.` : ""}`,
+        text: `In the engine line, ${oppLabel} captures ${your} ${lostPiece} on ${move.to} with ${oppBestReply.san}. ${bestSan ? `Compare the continuation after ${bestSan}.` : ""}`,
         tag: "Hanging Piece",
       };
     }
@@ -334,7 +270,7 @@ export function generateLocalCoachInsight({
     if (lostVal >= 3) {
       return {
         title: `${move.san} allows a capture on ${oppBestReply.to}`,
-        text: `${oppLabel}'s ${replyPiece} can capture your ${lostPiece} with ${oppBestReply.san}. ${bestSan ? `Compare that reply with the ${bestSan} line.` : ""}`,
+        text: `${oppLabel}'s ${replyPiece} can capture ${your} ${lostPiece} with ${oppBestReply.san}. ${bestSan ? `Compare that reply with the ${bestSan} line.` : ""}`,
         tag: "Engine Capture",
       };
     }
@@ -347,7 +283,7 @@ export function generateLocalCoachInsight({
     if (missedVal >= 3) {
       return {
         title: `${move.san} missed a capture`,
-        text: `You could have captured ${oppLabel}'s ${missedCap} on ${bestMoveObj.to} with ${bestMoveObj.san}. Before moving, scan every capture on the board!`,
+        text: `${You} could have captured ${oppLabel}'s ${missedCap} on ${bestMoveObj.to} with ${bestMoveObj.san}.`,
         tag: "Missed Tactic",
       };
     }
@@ -356,7 +292,7 @@ export function generateLocalCoachInsight({
   if (bestMoveObj && bestMoveObj.promotion) {
     return {
       title: `${move.san} missed a pawn promotion`,
-      text: `Pushing with ${bestMoveObj.san} promoted your pawn immediately and locked in a winning advantage.`,
+      text: `${bestMoveObj.san} would have promoted ${your} pawn at once.`,
       tag: "Promotion",
     };
   }
@@ -364,7 +300,7 @@ export function generateLocalCoachInsight({
   if (bestMoveObj && bestMoveObj.san.includes("+")) {
     return {
       title: `${move.san} missed a strong check`,
-      text: `The forcing check ${bestMoveObj.san} seized the initiative and disrupted ${oppLabel}'s coordination (costing ${review.winLoss.toFixed(0)} expected-score points).`,
+      text: `Stockfish preferred the check ${bestMoveObj.san}.`,
       tag: "Missed Check",
     };
   }
@@ -373,8 +309,8 @@ export function generateLocalCoachInsight({
     cls.key === "blunder"
       ? "gives away a major advantage"
       : cls.key === "mistake"
-      ? "weakens your position noticeably"
-      : "lets some of your edge slip";
+      ? `weakens ${your} position noticeably`
+      : `lets some of ${your} edge slip`;
 
   return {
     title: `${move.san} is ${cls.key === "inaccuracy" ? "an Inaccuracy" : `a ${cls.label}`}`,

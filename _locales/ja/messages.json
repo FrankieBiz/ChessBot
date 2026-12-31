@@ -1,0 +1,11 @@
+{
+  "extensionName": {
+    "message": "ChessBot: チェスの棋譜を無料で解析"
+  },
+  "extensionDescription": {
+    "message": "Chess.comとLichessの対局のミスについて、盤面で確かめた理由を示します。無料、回数制限なし、アカウント不要。繰り返すミスも分かります。"
+  },
+  "actionTitle": {
+    "message": "ChessBotを開く"
+  }
+}

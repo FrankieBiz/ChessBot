@@ -15,6 +15,9 @@ import { compareRootMoves } from "./analysis.js";
 import { StockfishEngine } from "./engine.js";
 import { drillHint, drillPrompt, drillRejection, drillSuccess, judgeDrillAttempt } from "./drills.js";
 import { TACTIC_LABEL, describeTactic } from "./motifs.js";
+import { answerCapture, captureQuestion } from "./capture-question.js";
+import { lineSteps, lineText } from "./lines.js";
+import { LINE_STEP_MS, REPLY_PAUSE_MS, StepTimer, describeWrongTry, solveReason } from "./retry-feedback.js";
 import { moveToUci, parseUciMove, replayGame } from "./variation.js";
 import {
   OUTCOMES, addDays, advanceQueue, applyResult, buildSession, currentId, dueCount, isDue, isRepeat,
@@ -25,12 +28,15 @@ import {
   findsLabel, levelInfo, masteryFor, momentumOn, multiplierFor, newAttempt, puzzleRatingFor, qualifies, readProgress,
   recap, sessionRating, todayRing, verifiedFind, xpOf,
 } from "./progress.js";
-import { EASY_FIND_CHANCE, PHASES, reportFilter, weaknessReport } from "./weakness.js";
-import { PUZZLE_PREFIX, TrainingVersionError, loadTraining, saveResult, saveSettings, webStorageArea, withPracticeLock } from "./training-store.js";
-import { STOCKFISH_WORKER_PATH } from "./vendor/stockfish/engine-config.js";
+import { batchOffer, trendSections } from "./trend-view.js";
+import { EASY_FIND_CHANCE, PHASES, THEMES, reportFilter, weaknessReport } from "./weakness.js";
+import { earlyReport, hasPractised, hasSolved, newMistakes, newMistakesLead, newMistakesRecap } from "./practice-start.js";
+import { PUZZLE_PREFIX, TrainingVersionError, loadTraining, saveResult, saveSettings, pageStorage, webStorageArea, withPracticeLock } from "./training-store.js";
+import { StockfishSource } from "./engine-source.js";
+import { STOCKFISH } from "./vendor/stockfish/engine-config.js";
 
 const extension = globalThis.browser ?? globalThis.chrome;
-const area = extension?.storage?.local ?? webStorageArea(globalThis.localStorage);
+const area = extension?.storage?.local ?? webStorageArea(pageStorage());
 const PHASE_LABELS = { opening: "Opening", middlegame: "Middlegame", endgame: "Endgame" };
 const PIECE_MOTION_MS = 160;
 const NEWER_DATA = "Your saved practice data comes from a newer version of ChessBot. You can practice, but progress won't be saved.";
@@ -59,6 +65,9 @@ const dom = {
   sideToMove: byId("sideToMove"),
   momentumText: byId("momentumText"),
   ratingText: byId("ratingText"),
+  newLead: byId("newLead"),
+  newLeadTitle: byId("newLeadTitle"),
+  newLeadNote: byId("newLeadNote"),
   ringRow: byId("ringRow"),
   ringFill: byId("ringFill"),
   ringText: byId("ringText"),
@@ -67,6 +76,10 @@ const dom = {
   sessionCounter: byId("sessionCounter"),
   puzzleContext: byId("puzzleContext"),
   puzzlePrompt: byId("puzzlePrompt"),
+  retryDetail: byId("retryDetail"),
+  tryAgainBtn: byId("tryAgainBtn"),
+  takeBtn: byId("takeBtn"),
+  takeText: byId("takeText"),
   rewardLine: byId("rewardLine"),
   saveError: byId("saveError"),
   saveRetryBtn: byId("saveRetryBtn"),
@@ -110,14 +123,23 @@ const state = {
   progress: { status: "loading", progress: null },
   loadFailed: false,
   queue: startQueue([]),
+  // "daily" (what is due), "theme" (a report row) or "new" (new mistakes while nothing is due: nothing is recorded).
   mode: "daily",
   themeLabel: "",
+  // First results in "new" mode by card ID, for its recap only.
+  newResults: new Map(),
   tab: "session",
   puzzle: null,
   game: null,
   attempt: newAttempt(),
   finished: false,
   checking: false,
+  // A wrong try is on the board, with or without its reply: Try again, or the next move, puts the puzzle back.
+  refuted: false,
+  // "What if they take?" for the move that ended the puzzle, and its line while it is stepped by hand.
+  question: null,
+  takeRun: 0,
+  takeStep: null,
   epoch: 0,
   skipped: 0,
   // This session's first-pass results by card ID, for the recap. Counts come only from confirmed saves.
@@ -151,13 +173,16 @@ const showCoordinates = (orientation) => renderCoordinates(byId("rankCoords"), b
 showCoordinates("w");
 const userColor = (puzzle) => (puzzle.color === "b" ? COLOR.black : COLOR.white);
 
-/** The best move after a puzzle ends, drawn with the review's arrow component in the shape layer. */
+/**
+ * The one engine arrow on the board, drawn with the review's arrow component in the shape layer: the best move after
+ * a puzzle ends, or with `kind` "reply" the opponent's answer to a wrong try.
+ */
 let bestArrowMove = null;
-function showBestArrow(move) {
-  bestArrowMove = move ? { from: move.from, to: move.to } : null;
+function showBestArrow(move, kind = move?.kind ?? "best") {
+  bestArrowMove = move ? { from: move.from, to: move.to, kind } : null;
   const layer = byId("shapeLayer");
   if (!layer) return;
-  const arrow = move ? arrowParts({ ...bestArrowMove, kind: "best" }, board.getOrientation(), boardPrefs.arrowWidth) : null;
+  const arrow = move ? arrowParts(bestArrowMove, board.getOrientation(), boardPrefs.arrowWidth) : null;
   layer.replaceChildren(...(arrow ? [buildSvg(arrow)] : []));
 }
 let engine = null;
@@ -223,6 +248,8 @@ function dailySession() {
   const reserved = allPuzzles().filter((p) => pending.has(p.id) && p.schedule.lastReviewed === today).length;
   return buildSession(offerable(), { today, cap: dailyCap() - reserved });
 }
+/** New mistakes to try now, or none while anything is due or a result still waits to be saved. */
+const newMistakesNow = () => (dueCount(playable(), today) || state.failedSaves.size ? [] : newMistakes(offerable(), today));
 const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 const canSave = () => state.data.writable && !previewing;
 const shortDate = (iso) => {
@@ -234,7 +261,7 @@ const shortDate = (iso) => {
 async function readyEngine() {
   if (engineFailed) return null;
   try {
-    engine ??= new StockfishEngine(STOCKFISH_WORKER_PATH);
+    engine ??= new StockfishEngine(new StockfishSource(STOCKFISH));
     await engine.init();
     return engine;
   } catch {
@@ -302,33 +329,35 @@ function renderScoresheet({ award = null } = {}) {
 
   const { status, progress } = state.progress;
   const known = status === "ok" || status === "absent";
-  const info = known ? levelInfo(xpOf(progress)) : null;
+  // A level and momentum say nothing until there is a first solve behind them.
+  const info = known && hasSolved(progress) ? levelInfo(xpOf(progress)) : null;
   dom.ringLevel.textContent = info && !state.detailsOpen ? ` · Level ${info.level}` : "";
-  dom.scoresheet.classList.toggle("hidden", !state.detailsOpen || status === "loading");
+  dom.scoresheet.classList.toggle("hidden", !state.detailsOpen || status === "loading" || (state.mode === "new" && !info));
   dom.levelText.textContent = info ? `Level ${info.level}` : "Progress";
   dom.levelNext.textContent = info ? `${info.toNext} XP to level ${info.next}` : "";
   const early = earlyThemePuzzle();
-  const extra = state.mode === "theme" && (early || atLimit);
+  const extra = state.mode === "new" || (state.mode === "theme" && (early || atLimit));
   // A first-pass result can itself fill the limit. Keep its badge until Next.
   if (state.puzzle && (isRepeat(state.queue) || !state.results.has(state.puzzle.id))) {
     dom.sessionBadge.textContent = state.mode === "theme"
       ? `${extra ? "Extra practice" : "Practice"} · ${state.themeLabel}`
-      : "Daily review";
+      : state.mode === "new" ? "Extra practice · New mistakes" : "Daily review";
   }
-  dom.ruleText.textContent = atLimit ? "Extra practice · Daily limit reached."
+  dom.ruleText.textContent = state.mode === "new" ? "Extra practice · No XP."
+    : atLimit ? "Extra practice · Daily limit reached."
     : early ? "Extra practice · This puzzle isn't due." : "Solve a due puzzle first try for 10 XP.";
   // An offer computed from cards another tab has since changed could be stale: say nothing until the refresh lands.
   dom.ruleText.classList.toggle("hidden", !known || !canSave() || state.dailyRefreshNeeded);
 
   // Momentum and the practice rating: labelled practice features, separate from the five-day scoresheet.
-  dom.momentumText.classList.toggle("hidden", !known || extra);
+  dom.momentumText.classList.toggle("hidden", !info || extra);
   dom.ratingText.classList.toggle("hidden", !known || !progress.rated);
   if (known) {
     const momentum = momentumOn(progress, today);
     dom.momentumText.textContent = momentum
       ? `Momentum ×${multiplierFor(momentum).toFixed(1)}: +${momentum} XP a solve. A missed day takes off 0.1; earned XP never goes down.`
       : "Momentum ×1.0. Each practice day after your first adds 0.1, up to ×1.5.";
-    dom.ratingText.textContent = `Practice rating ${progress.rating}. For this extension only, not a chess rating.`;
+    dom.ratingText.textContent = `Practice rating ${progress.rating}. For ChessBot practice only, not a chess rating.`;
   }
 
   const marks = known ? dayMarks(progress.days) : { days: 0, filled: 0 };
@@ -387,6 +416,7 @@ function switchTab(name, { focus = false } = {}) {
   if (name !== "session") {
     // Browsing pauses the puzzle: no board input, no playback.
     stopLine();
+    tryAgain({ animate: false });
     board.disableMoveInput();
     hidePromotionPicker();
   } else if (leaving !== "session" && state.puzzle && !state.finished) {
@@ -417,6 +447,7 @@ function stopLine() {
   state.lineTimer = null;
   state.lineStep = null;
   dom.showLineBtn.textContent = "Show best line";
+  stopTake();
 }
 
 // Another tab can review cards without changing the limit. Read both from one snapshot
@@ -473,7 +504,21 @@ async function startSession({ filter = null, label = "" } = {}) {
   state.deferred = 0;
   state.mode = filter ? "theme" : "daily";
   state.themeLabel = label;
-  state.queue = startQueue(filter ? buildSession(offerable(), { today, cap: dailyCap(), filter }) : dailySession());
+  let set = filter ? buildSession(offerable(), { today, cap: dailyCap(), filter }) : dailySession();
+  if (!filter && !set.length) {
+    // Nothing is due. The mistakes a review has just saved are still worth trying, with the first one on the board.
+    const fresh = newMistakesNow();
+    set = fresh.slice(0, dailyCap());
+    if (set.length) {
+      state.mode = "new";
+      const nextDue = shortDate(fresh.map((puzzle) => puzzle.schedule.due).sort()[0]);
+      const lead = newMistakesLead({ shown: set.length, total: fresh.length, nextDue });
+      dom.newLeadTitle.textContent = lead.title;
+      dom.newLeadNote.textContent = lead.note;
+    }
+  }
+  state.queue = startQueue(set);
+  state.newResults = new Map();
   state.skipped = 0;
   state.results = new Map();
   state.detailsOpen = true;
@@ -494,6 +539,8 @@ function reconcileQueue() {
   // Theme practice allows early cards, but never a missing or mastered one.
   const eligible = queue.ids.slice(queue.index, queue.firstPass).filter((id) => {
     const card = state.data.puzzles.get(id);
+    // A new mistake that became due since belongs to today's review, where solving it counts.
+    if (state.mode === "new") return card && newMistakes([card], today).length > 0;
     return card && (state.mode === "theme" ? !card.schedule.mastered : isDue(card, today));
   });
   let remaining = eligible;
@@ -515,6 +562,8 @@ function loadCurrentPuzzle() {
   reconcileQueue();
   stopLine();
   cancelMotion();
+  clearWrongTry();
+  setDetail("");
   state.epoch++;
   hidePromotionPicker();
   keyboard.reset();
@@ -523,7 +572,7 @@ function loadCurrentPuzzle() {
     finishSession();
     return;
   }
-  const puzzle = isRepeat(state.queue) ? state.results.get(id)?.puzzle : state.data.puzzles.get(id);
+  const puzzle = (isRepeat(state.queue) ? state.results.get(id)?.puzzle : null) ?? state.data.puzzles.get(id);
   let game;
   try {
     game = replayGame(puzzle.initialFen, puzzle.history);
@@ -535,7 +584,7 @@ function loadCurrentPuzzle() {
     loadCurrentPuzzle();
     return;
   }
-  Object.assign(state, { puzzle, game, attempt: newAttempt(), finished: false, checking: false });
+  Object.assign(state, { puzzle, game, attempt: newAttempt(), finished: false, checking: false, question: null });
   dom.themeWrap.classList.remove("is-idle");
   document.body.classList.remove("board-idle");
 
@@ -552,6 +601,9 @@ function loadCurrentPuzzle() {
   if (state.tab === "session") board.enableMoveInput(handleBoardInput, userColor(puzzle));
 
   const { firstPass, index } = state.queue;
+  dom.newLead.classList.toggle("hidden", state.mode !== "new");
+  // The invitation has done its work after the first puzzle; the line about the schedule stays.
+  dom.newLeadTitle.classList.toggle("hidden", index > 0);
   dom.sessionCounter.textContent = isRepeat(state.queue) ? "One more try" : `Puzzle ${index + 1} of ${firstPass}`;
   const moveNumber = puzzle.fen.split(" ")[5];
   const side = game.turn() === "b" ? "Black" : "White";
@@ -560,7 +612,7 @@ function loadCurrentPuzzle() {
   dom.controls.classList.remove("hidden");
   dom.hintBtn.classList.remove("hidden");
   dom.revealBtn.classList.remove("hidden");
-  for (const node of [dom.showLineBtn, dom.openGameLink, dom.nextBtn, dom.done, dom.rewardLine]) node.classList.add("hidden");
+  for (const node of [dom.takeBtn, dom.showLineBtn, dom.openGameLink, dom.nextBtn, dom.done, dom.rewardLine]) node.classList.add("hidden");
   renderScoresheet();
   readyEngine();
 }
@@ -568,6 +620,8 @@ function loadCurrentPuzzle() {
 function handleBoardInput(event) {
   if (event.type === INPUT_EVENT_TYPE.moveInputStarted) {
     if (!state.puzzle || state.finished || state.checking) return false;
+    // The press itself puts the puzzle back, so the next drag starts from it.
+    tryAgain({ animate: false });
     collapseDetails();
     const moves = state.game.moves({ square: event.squareFrom, verbose: true });
     board.removeMarkers(MARKER_TYPE.dot);
@@ -597,6 +651,8 @@ function commitMove(move) {
     return false;
   }
   if (!played) return false;
+  clearWrongTry();
+  setDetail("");
   collapseDetails();
   const deliversMate = state.game.isCheckmate();
   board.setPosition(state.game.fen(), true);
@@ -623,6 +679,11 @@ function showSideToMove(turn) {
   dom.sideToMove.textContent = turn ? `${turn === "b" ? "Black" : "White"} to move` : "";
 }
 
+// Before the board's own keys: picking a piece after a wrong try puts the puzzle back first. The arrow keys still read
+// the position with the reply on it.
+dom.board.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" || event.key === " ") tryAgain({ animate: false });
+});
 const keyboard = attachBoardKeyboard({
   element: dom.board,
   board,
@@ -681,13 +742,14 @@ async function judgeAttempt(san, uci, deliversMate, epoch) {
   const attempt = { attemptUci: uci, gameUci: puzzle.gameMove.uci, review, color: puzzle.color, deliversMate };
   let judgement = judgeDrillAttempt(attempt);
   let comparison = null;
-  if (judgement.verdict === "unknown") {
+  // The game move needs no verdict, but its line shows what goes wrong.
+  if (judgement.verdict === "unknown" || judgement.verdict === "game-move") {
     // Moves in the saved lines are compared without a search, so they never wait for Stockfish.
     const stored = puzzle.root.lines.some((line) => line.pv[0] === uci);
     if (!stored) setPrompt(`Checking ${san}…`);
     try {
       comparison = await compareRootMoves(stored ? null : await readyEngine(), puzzlePosition(puzzle), uci, puzzle.depth, puzzle.root);
-      judgement = judgeDrillAttempt({ ...attempt, comparison });
+      if (judgement.verdict === "unknown") judgement = judgeDrillAttempt({ ...attempt, comparison });
     } catch {
       // Still unknown: Stockfish is unavailable or the comparison didn't finish.
     }
@@ -707,7 +769,10 @@ async function judgeAttempt(san, uci, deliversMate, epoch) {
     });
     // The tactic is read only from the engine line that starts with this exact move.
     const tactic = credit ? verifiedFind(puzzle, evidenceLine({ puzzle, uci, verdict, comparison })) : null;
-    let message = drillSuccess({ attemptSan: san, judgement, review, deliversMate });
+    const solved = verdict === "best"
+      ? { uci, pv: puzzle.best.pv, evaluation: puzzle.root.eval }
+      : { uci, pv: comparison?.played.pv ?? [], evaluation: comparison?.played.eval };
+    let message = withReason(drillSuccess({ attemptSan: san, judgement, review, deliversMate }), puzzle, solved);
     if (step.record && !isRepeat(state.queue)) {
       if (before.lastResult === OUTCOMES.fail) message = `You found it this time. ${message}`;
       recordOutcome(step.record, { credit: credit ? { kind: tactic?.kind ?? null } : null, san, uci, tactic });
@@ -715,21 +780,181 @@ async function judgeAttempt(san, uci, deliversMate, epoch) {
       markRecovered(puzzle.id);
       message = `${message} You found it. Try it again tomorrow.`;
     }
-    finishPuzzle(message, "success");
+    finishPuzzle(message, "success", solved);
     playMotion(dom.puzzlePrompt, "is-entering");
     return;
   }
-  if (verdict === "unknown") {
-    setPrompt(`Couldn't check ${san}. Try another move or show the answer.`, "error");
-  } else {
+  if (verdict !== "unknown") {
     if (step.record) recordOutcome(step.record);
-    setPrompt(drillRejection({ attemptSan: san, judgement, review }), "error");
+    const wrong = describeWrongTry({
+      fenEarlier: lastMove()?.before, fenBefore: puzzle.fen, uci, comparison, best: puzzle.best, color: puzzle.color,
+      phase: puzzle.phase, loss: judgement.loss ?? puzzle.winLoss, gameMove: verdict === "game-move",
+      target: review.missedMate?.drill ? review.missedMate.available : null,
+    });
+    if (wrong) {
+      showWrongTry(wrong, epoch);
+      return;
+    }
   }
+  setPrompt(verdict === "unknown" ? `Couldn't check ${san}. Try another move or show the answer.`
+    : drillRejection({ attemptSan: san, judgement, review }), "error");
   announce(dom.puzzlePrompt.textContent);
-  setTimeout(() => {
-    if (epoch === state.epoch && !state.finished) board.setPosition(puzzle.fen, !state.reducedMotion);
-  }, state.reducedMotion ? 0 : 420);
+  retrySteps.start([{ wait: 420, run: () => board.setPosition(puzzle.fen, !state.reducedMotion) }], {
+    isCurrent: () => epoch === state.epoch && !state.finished && !state.checking, instant: state.reducedMotion,
+  });
 }
+
+/** The opponent's last move before the puzzle, or undefined at the start of a game. */
+const lastMove = () => state.game.history({ verbose: true }).at(-1);
+
+/** The message with one verified sentence on why the solving move works, when there is one. */
+function withReason(message, puzzle, { uci, pv, evaluation }) {
+  const previous = lastMove();
+  const gameLine = puzzle.root.lines.find((line) => line.pv[0] === puzzle.gameMove.uci);
+  const reason = solveReason({
+    fenEarlier: previous?.before, fenBefore: puzzle.fen, uci, pv, evaluation,
+    previousUci: previous && moveToUci(previous), previousCaptured: previous?.captured,
+    game: gameLine ? { san: puzzle.gameMove.san, line: gameLine.pv, evaluation: gameLine.eval } : null,
+    color: puzzle.color, phase: puzzle.phase,
+  });
+  return reason ? `${message} ${reason}` : message;
+}
+
+/* A wrong try: the reply that refutes it, on the board and in words */
+
+const retrySteps = new StepTimer();
+
+function setDetail(text) {
+  dom.retryDetail.textContent = text;
+  dom.retryDetail.classList.toggle("hidden", !text);
+}
+
+/** Leave the wrong try on the board, play the reply that refutes it, and wait for Try again or the next move. */
+function showWrongTry({ text, detail, reply }, epoch) {
+  state.refuted = true;
+  setPrompt(text, "error");
+  setDetail(detail);
+  announce(`${text} Press Enter on the board, or Try again, to put the position back.`);
+  dom.tryAgainBtn.classList.remove("hidden");
+  if (!reply) return;
+  retrySteps.start([{
+    wait: REPLY_PAUSE_MS,
+    run: () => {
+      board.setPosition(reply.fen, !state.reducedMotion);
+      showBestArrow(reply, "reply");
+    },
+  }], { isCurrent: () => state.refuted && epoch === state.epoch, instant: state.reducedMotion });
+}
+
+/** Stop showing a wrong try. The board itself is the caller's to set. */
+function clearWrongTry() {
+  retrySteps.cancel();
+  if (!state.refuted) return;
+  state.refuted = false;
+  dom.tryAgainBtn.classList.add("hidden");
+  showBestArrow(null);
+}
+
+/** Put the puzzle back after a wrong try. The explanation stays until the next one. */
+function tryAgain({ animate = true } = {}) {
+  if (!state.refuted) return;
+  const hadFocus = document.activeElement === dom.tryAgainBtn;
+  clearWrongTry();
+  board.setPosition(state.puzzle.fen, animate && !state.reducedMotion);
+  if (hadFocus) dom.board.focus();
+}
+
+dom.tryAgainBtn.addEventListener("click", () => tryAgain());
+globalThis.addEventListener("pagehide", () => {
+  retrySteps.cancel();
+  stopLine();
+});
+
+/* "What if they take?": the capture the solving move seems to allow, played out */
+
+const TAKE_DEPTH = 16;
+const takeSteps = new StepTimer();
+
+/** The capture's result, with its line in small print. */
+function setTakeText(text, line = "") {
+  dom.takeText.replaceChildren(text, ...(line ? [element("span", "retry-detail take-line", line)] : []));
+  dom.takeText.classList.toggle("hidden", !text);
+}
+
+/** End the capture's search or line, wherever it is. */
+function stopTake() {
+  state.takeRun++;
+  takeSteps.cancel();
+  state.takeStep = null;
+  setTakeText("");
+  dom.takeBtn.textContent = state.question?.question ?? "";
+}
+
+/** Search the capture, play what follows on the board, and say how it ends once the captures have stopped. */
+async function whatIfTheyTake() {
+  const { puzzle, question } = state;
+  if (!puzzle || !question || !state.finished) return;
+  if (state.takeStep) {
+    state.takeStep();
+    return;
+  }
+  stopLine();
+  const run = state.takeRun;
+  setTakeText("Stockfish is checking that capture…");
+  announce(dom.takeText.textContent);
+  let answer = null;
+  try {
+    const searchEngine = await readyEngine();
+    if (searchEngine && run === state.takeRun) {
+      answer = await answerCapture(searchEngine, {
+        question, fen: puzzle.fen, searchOptions: puzzlePosition(puzzle).searchOptions, depth: TAKE_DEPTH,
+      });
+    }
+  } catch {
+    // Said below, unless the page has moved on.
+  }
+  if (run !== state.takeRun) return;
+  if (!answer) {
+    setTakeText("Couldn't check that capture with Stockfish. Try again.");
+    announce(dom.takeText.textContent);
+    return;
+  }
+  const steps = lineSteps(puzzle.fen, answer.line, answer.line.length);
+  setTakeText("");
+  const show = (index) => {
+    board.setPosition(steps[index].fen, !state.reducedMotion);
+    showBestArrow(steps[index], index % 2 ? "reply" : "best");
+  };
+  const finish = () => {
+    setTakeText(answer.text, lineText(steps));
+    announce(answer.text);
+  };
+  show(0);
+  if (!state.reducedMotion) {
+    takeSteps.start([
+      ...steps.slice(1).map((_, index) => ({ wait: LINE_STEP_MS, run: () => show(index + 1) })),
+      { wait: LINE_STEP_MS, run: finish },
+    ], { isCurrent: () => run === state.takeRun });
+    return;
+  }
+  // Reduced motion: one move per press, as with the best line.
+  let index = 0;
+  const label = () => { dom.takeBtn.textContent = `Next move (${index + 1} of ${steps.length})`; };
+  state.takeStep = () => {
+    show(++index);
+    announce(steps[index].label);
+    if (index < steps.length - 1) {
+      label();
+      return;
+    }
+    state.takeStep = null;
+    dom.takeBtn.textContent = question.question;
+    finish();
+  };
+  label();
+}
+
+dom.takeBtn.addEventListener("click", whatIfTheyTake);
 
 /** A card that failed earlier this session and is now solved: counted once in the recap. */
 function markRecovered(id) {
@@ -743,6 +968,11 @@ function markRecovered(id) {
  */
 function recordOutcome(outcome, { credit = null, san = null, uci = null, tactic = null } = {}) {
   if (isRepeat(state.queue)) return;
+  if (state.mode === "new") {
+    // Unscheduled: remembered for this set's recap and nowhere else.
+    state.newResults.set(state.puzzle.id, outcome);
+    return;
+  }
   // A result entered after midnight belongs to the new day.
   if (dayChanged()) today = localDate();
   const puzzle = state.puzzle;
@@ -919,9 +1149,15 @@ function showReward(result) {
   announce(text);
 }
 
-function finishPuzzle(message, tone) {
+/** End the puzzle. `solved` is the move on the board, with Stockfish's line for it: { uci, pv }. */
+function finishPuzzle(message, tone, solved) {
   const { puzzle } = state;
   state.finished = true;
+  clearWrongTry();
+  setDetail("");
+  state.question = captureQuestion({ fen: puzzle.fen, uci: solved.uci, pv: solved.pv });
+  dom.takeBtn.textContent = state.question?.question ?? "";
+  dom.takeBtn.classList.toggle("hidden", !state.question);
   board.disableMoveInput();
   hidePromotionPicker();
   keyboard.reset();
@@ -983,8 +1219,10 @@ function showExampleOnBoard(example) {
 
 async function finishSession() {
   const epoch = state.epoch;
-  const played = state.results.size > 0;
+  const played = state.results.size > 0 || state.newResults.size > 0;
   state.puzzle = null;
+  dom.newLead.classList.add("hidden");
+  state.question = null;
   board.disableMoveInput();
   showBestArrow(null);
   board.removeMarkers(MARKER_TYPE.circle);
@@ -995,7 +1233,8 @@ async function finishSession() {
   dom.puzzleContext.textContent = "";
   dom.sessionCounter.textContent = "";
   showSideToMove(null);
-  dom.sessionBadge.textContent = state.mode === "theme" ? `Practice · ${state.themeLabel}` : "Daily review";
+  dom.sessionBadge.textContent = state.mode === "theme" ? `Practice · ${state.themeLabel}`
+    : state.mode === "new" ? "Extra practice · New mistakes" : "Daily review";
   dom.done.classList.remove("hidden");
   state.detailsOpen = true;
   if (state.saving.size) {
@@ -1019,6 +1258,7 @@ function renderSummary() {
   const attempted = summary.reviewed + summary.unsaved + summary.unverified > 0 || state.results.size > 0;
   const example = attempted ? recapExample() : null;
   const next = upcoming ? `Next review on ${shortDate(upcoming)}.` : "";
+  const fresh = state.mode === "theme" ? [] : newMistakesNow();
   let title;
   let text = "";
   const notes = [];
@@ -1032,6 +1272,10 @@ function renderSummary() {
   } else if (!puzzles.length) {
     title = "No puzzles yet";
     text = "Review a game to start tomorrow. Your Mistakes, Misses and Blunders come back here as puzzles.";
+  } else if (state.mode === "new" && (state.newResults.size || due > 0)) {
+    // At midnight the rest of the set can become today's review before anything was tried.
+    title = state.newResults.size ? "Practice complete" : "Today's puzzles are ready";
+    text = newMistakesRecap(state.newResults, { nextDue: due > 0 ? "today" : shortDate(upcoming ?? today) });
   } else if (state.skipped > 0 && !attempted) {
     title = "Couldn't load these puzzles";
     text = "Their saved positions couldn't be rebuilt. Reviewing the game again rebuilds them.";
@@ -1070,15 +1314,18 @@ function renderSummary() {
     title = "All saved puzzles mastered";
     text = "Review another game to add new puzzles.";
   } else {
-    title = "All caught up";
+    title = hasPractised(puzzles, state.progress.progress) ? "All caught up" : "Nothing due yet";
     text = next;
   }
 
   if (state.mode === "daily" && more > 0) {
     dom.backToDailyBtn.textContent = `Keep going (${more})`;
     dom.backToDailyBtn.classList.remove("hidden");
-  } else if (state.mode === "theme") {
+  } else if (state.mode === "theme" || (state.mode === "new" && due > 0)) {
     dom.backToDailyBtn.textContent = "Back to today";
+    dom.backToDailyBtn.classList.remove("hidden");
+  } else if (fresh.length) {
+    dom.backToDailyBtn.textContent = state.mode === "new" ? "Practice them again" : `Practice ${plural(fresh.length, "new mistake")}`;
     dom.backToDailyBtn.classList.remove("hidden");
   }
   dom.doneTitle.textContent = title;
@@ -1202,6 +1449,8 @@ dom.hintBtn.addEventListener("click", () => {
   if (step.record) recordOutcome(step.record);
   const best = parseUciMove(state.puzzle.best.uci);
   if (!best) return;
+  tryAgain();
+  setDetail("");
   board.removeMarkers(MARKER_TYPE.circle);
   board.addMarker(MARKER_TYPE.circle, best.from);
   setPrompt(drillHint({ review: puzzleReview(state.puzzle), fromSquare: best.from }));
@@ -1226,7 +1475,9 @@ dom.revealBtn.addEventListener("click", () => {
       // Keep the puzzle position.
     }
   }
-  finishPuzzle(`Best move was ${state.puzzle.best.san}.`, "");
+  const { puzzle } = state;
+  const solved = { uci: puzzle.best.uci, pv: puzzle.best.pv, evaluation: puzzle.root.eval };
+  finishPuzzle(withReason(`Best move was ${puzzle.best.san}.`, puzzle, solved), "", solved);
 });
 
 dom.showLineBtn.addEventListener("click", () => {
@@ -1350,8 +1601,11 @@ async function renderReport() {
   try {
     const report = weaknessReport([...state.data.games.values()]);
     if (!report.ready) {
-      dom.reportBody.replaceChildren(element("p", "report-empty",
-        `The report appears after ${report.needed} reviewed games. You've reviewed ${report.games} so far.`));
+      const early = earlyReport([...state.data.games.values()]);
+      dom.reportBody.replaceChildren(batchOffer(report), ...(early
+        ? [element("p", "report-early", early.note), reportSection("Mistakes so far", ...early.rows.map((row) => reportRow(row.label,
+          `${plural(row.count, "time")} in ${plural(row.games, "game")}`, practiceButton(reportFilter("theme", row.id), row.label))))]
+        : []));
       return;
     }
     const parts = [element("p", "report-summary", `Based on ${report.games} games and ${report.moves} of your moves.`)];
@@ -1372,6 +1626,8 @@ async function renderReport() {
       parts.push(reportSection("Less common", ...lessCommon.map((row) => reportRow(row.label,
         plural(row.count, "time"), practiceButton(reportFilter("theme", row.id), row.label)))));
     }
+
+    parts.push(...trendSections([...state.data.games.values()]));
 
     const { easy, rated, unrated } = report.easy;
     const easyMeta = rated
@@ -1461,6 +1717,9 @@ globalThis.addEventListener?.("storage", (event) => {
   }
 });
 
+// A summary of several reviews links here with ?theme=<id> to practise one type of mistake.
+const requestedTheme = THEMES.find(({ id }) => id === new URLSearchParams(location.search).get("theme"));
+
 async function loadAndStart() {
   state.loadFailed = false;
   try {
@@ -1473,7 +1732,7 @@ async function loadAndStart() {
   if (!state.data.writable) showNotice(NEWER_DATA);
   dom.capInput.value = String(dailyCap());
   updateCounts();
-  startSession();
+  startSession(requestedTheme ? { filter: reportFilter("theme", requestedTheme.id), label: requestedTheme.label } : {});
   renderReport();
 }
 
@@ -1485,7 +1744,7 @@ async function init() {
       // Back on this tab: a change made elsewhere while it was hidden is checked now.
       if (document.visibilityState === "visible" && state.dailyRefreshNeeded) needDailyRefresh();
       // Only between puzzles, so a puzzle in progress is never lost; the page is never reloaded.
-      if (document.visibilityState !== "visible" || !dayChanged() || state.puzzle || state.mode !== "daily") return;
+      if (document.visibilityState !== "visible" || !dayChanged() || state.puzzle || state.mode === "theme") return;
       // A recap on screen stays, redrawn for the new day; an empty home starts the new day's set.
       if (state.results.size) {
         today = localDate();

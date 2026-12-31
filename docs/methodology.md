@@ -43,13 +43,29 @@ A named tactic must win one of the attacked pieces, following a piece that moves
 
 ## Explaining a mistake
 
-Every Inaccuracy, Mistake, Miss, and Blunder gets the most concrete reason ChessBot can verify. A named tactic comes first. Otherwise ChessBot replays Stockfish's line after the played move, counting material over six plies plus any exchange still under way, from before the move. When the line wins material, the card names the capture that decides it and whether that piece was undefended or attacked more often than defended. A Blunder with no loss in that window is checked over twelve plies, and the card says the loss comes further along the line. Two or more checks against the king, and a passed pawn that advances twice or promotes, are named too.
+Every Inaccuracy, Mistake, Miss, and Blunder gets the most concrete reason ChessBot can verify. A named tactic comes first. Otherwise ChessBot replays Stockfish's line after the played move, counting material over six plies plus any exchange still under way, from before the move. A trade the line breaks off in the middle of is played to its end, and a promoted pawn that is taken again counts as a pawn. When the line wins material, the card names the capture that decides it and whether that piece was undefended or attacked more often than defended. A Blunder with no loss in that window is checked over twelve plies, and the card says the loss comes further along the line. Two or more checks against the king, and a passed pawn that advances twice or promotes, are named too.
 
 For the better move, ChessBot names a recapture the game move skipped, or the material Stockfish's best line wins. Taking back the piece the opponent just captured does not count as a win. Without a concrete consequence, the card states facts about the move: a king move that gives up castling, a pawn moved in front of the castled king, the queen's first move while minor pieces are still at home, or a retreat that leaves a piece with at least three fewer moves. It also says what the better move does, such as castling, developing a piece, taking a piece, or using an open file. A Blunder's explanation never rests on such a fact alone; without a concrete consequence, the card shows the evaluation change and Stockfish's best line.
+
+Under the reason, the card says what the move cost in words, such as "You were ahead (+2.8). Now you are behind (−2.9)." The words come from winning chances: winning from 80%, ahead from 65%, slightly ahead above 55%, level from 45%, slightly behind above 35%, behind above 20%, and losing below that. When a mistake both allowed something and missed something, the card leads with whichever was worth more.
+
+While you can still retry a mistake, the card says what the played move allowed, or that there was something better, and never names the better move or its squares.
+
+## Praise
+
+A good move gets a sentence only when a fact about it can be checked: it stops a mate or saves a piece the opponent could win, it wins material in Stockfish's line, it takes back a piece, it leaves a piece that seems hanging but can't be taken at a profit, or it is much better than the second choice. Otherwise the card says where the move ranks and nothing more.
+
+## Which move the review opens on
+
+When every move has a quick grade, ChessBot opens your own error that lost the most, by the engine's score or by the practical impact below, whichever is larger. If you made no Mistake, Miss or Blunder, it opens the opponent's error that changed who was winning (in a won game, the last one), and without such an error your Brilliant or Great move. The key moments are that move, your other Mistakes, Misses and Blunders, the opponent's errors that changed who was winning, and Great or Brilliant moves, up to eight. Deeper checks can still change a grade. If they change the turning point, ChessBot offers the new one instead of moving the board.
 
 ## Practice drills
 
 The Mistakes tab replays every Mistake, Miss, and Blunder for your side, starting with the largest expected-score or practical loss. Missed mates rank as if they had lost at least 20 points. A missed-mate drill asks for a mate at least as fast as the one available, so another winning move doesn't solve it. Other drills accept Stockfish's move or any move within three expected-score points. Repeating the game move is never accepted.
+
+After a wrong try, ChessBot searches the position it leads to, plays the best reply and explains it with the same evidence as a mistake in the game: a tactic, lost material, or checks against the king. When none of those can be verified, it gives the evaluation and the line.
+
+**What if they take?** appears when the better move leaves a piece where it can be captured for an apparent loss of at least two pawns. ChessBot searches the capture itself at depth 16, then follows the line until the captures stop, and only then counts what each side won. If the captures run past the end of the line, it searches further, and says so when they still don't stop.
 
 Dragging a pawn to the last rank opens a piece picker, so underpromotions can be played. Moves you explore on the board keep the game's history. Stockfish and the repetition check therefore see earlier positions, and the variation tag notes when a draw can be claimed under the threefold or 50-move rule.
 
@@ -70,6 +86,14 @@ The card shows two things:
 
 Lichess games with supported ratings use the rated model, and other games use the unrated one. Until the extra search finishes, or if it can't run, the card shows the earlier cohort estimate. That estimate uses only the root evaluation and position features.
 
+## Reviews that are kept
+
+ChessBot stores Stockfish's results for your last 500 reviewed games in the browser's database, about 9 KB each. Grades, reasons and accuracy are worked out again each time a game opens. A stored review is used only for the same moves, from the same build of Stockfish, at the depth you asked for or deeper. **Re-analyze** always searches again.
+
+## Reviewing several games
+
+The queue reviews your last 10 or 20 games at depth 12 unless you choose another depth. It uses the same two phases, rules and grades as a single review, on one engine fewer, so the page stays responsive. At a lower depth some grades differ from a full review; opening a game reviews it at the full depth. **What keeps happening** lists up to three types of mistake that came up at least three times, in at least two games.
+
 ## Practice deck and weakness report
 
 Each finished review saves the game and turns every Mistake, Miss, and Blunder by your side into a puzzle. Forced moves are excluded, as in the Mistakes tab. A puzzle keeps the position, the moves that led to it, Stockfish's lines, and the review depth, so the Practice page judges answers with the same rules: Stockfish's move and qualifying mates are accepted at once, and other moves are checked live and accepted within three expected-score points. A missed-mate puzzle needs a mate at least as fast.
@@ -79,6 +103,12 @@ A new puzzle first comes due the day after the review. A first-try solve moves i
 Only your own games are saved. A Chess.com game counts when your signed-in account, or the username saved in Settings, is one of the players. A pasted PGN counts when **Save my mistakes for practice** is ticked, using the side you chose. Re-reviewing a game keeps each puzzle's schedule, and a review at a lower depth never replaces a deeper one on the current accuracy scale. Games store the accuracy-model version; older summaries use the previous scale and are excluded from accuracy averages and personal medians until you review them again. ChessBot keeps your 300 most recently reviewed games, counted by when each was first reviewed. Puzzles you haven't mastered stay after their game is removed, up to 500 of them. Practice data is also capped at about 6 MB; when space runs short, puzzles whose game was already removed go first, then the oldest games with their puzzles.
 
 The weakness report covers the 50 games you reviewed most recently (counted from each game's first review) once you have reviewed five. Each mistake gets one type from the coach's tag. A type appears in the main list after three cases and is marked as your main focus after five. If two types tie for the top, neither is marked. A mistake counts as easy when the cohort difficulty model estimates that at least 70% of players find a sound move. A clock is low under 10% of the starting time or 15 seconds, whichever is larger, and only games with recorded clocks count. A game counts as unconverted when Stockfish's WDL expected score reached 85 before one of your moves and you didn't win. The report shows counts and sample sizes, not statistical tests.
+
+Accuracy over time covers your latest 30 games on the current accuracy scale and compares the last 10 with the 10 before them once there are 20. Results by opening list an opening once you have played it three times with one colour. Variations count under their opening, and both sites' spellings are treated as one.
+
+## The web version
+
+The [web version](https://frankiebiz.github.io/ChessBot/) runs Stockfish 19 lite, which has a smaller network, so that the page downloads about 2 MB instead of 99 MB. How often its grades and accuracy differ from the full engine's is in [benchmarks.md](benchmarks.md).
 
 ## Optional AI explanations
 

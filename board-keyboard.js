@@ -124,5 +124,7 @@ export function attachBoardKeyboard({ element, board, context, move, promote, an
       cursor = null;
     },
     redraw: drawCursor,
+    /** Drop a picked-up piece, keeping the cursor: the position under it has changed. */
+    clear: clearSource,
   };
 }

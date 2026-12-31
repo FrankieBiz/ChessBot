@@ -321,24 +321,7 @@ html, body {
   line-height: var(--lh-caption);
 }
 
-/* Progress Bar */
-.progress-wrap {
-  display: flex;
-  align-items: center;
-  gap: var(--s-3);
-  padding: var(--s-2) var(--gutter);
-  background: var(--bg-elevated);
-  border-bottom: 1px solid var(--border);
-}
-
-.progress-track {
-  flex: 1;
-  height: 4px;
-  background: rgba(255, 255, 255, 0.08);
-  border-radius: 2px;
-  overflow: hidden;
-}
-
+/* Progress */
 .progress-fill {
   height: 100%;
   width: 100%;
@@ -350,8 +333,7 @@ html, body {
 
 .progress-label {
   font-size: 12px;
-  font-family: var(--font-mono);
-  color: var(--text-muted);
+  color: var(--text-secondary);
   white-space: nowrap;
 }
 
@@ -656,6 +638,18 @@ html, body {
   opacity: 0.32;
 }
 
+/* The keyboard cursor and the piece it picked up (board-keyboard.js). */
+.cm-chessboard .markers .marker.marker-key-cursor {
+  stroke: var(--accent-bright);
+  stroke-width: 3px;
+  opacity: 1;
+}
+
+.cm-chessboard .markers .marker.marker-key-source {
+  fill: var(--accent);
+  opacity: 0.4;
+}
+
 /* Grade glyphs: one stroke weight, sized to the badge that holds them. Colour comes from the badge. */
 .grade-icon { display: block; width: 72%; height: 72%; }
 .square-badge .grade-icon { width: 80%; height: 80%; }
@@ -717,29 +711,6 @@ html, body {
   border-color: rgba(129, 182, 76, 0.6);
   color: var(--accent-bright);
   background: rgba(129, 182, 76, 0.1);
-}
-
-/* One 20px line: the desktop board budget (--board-fit) counts it as var(--lh-body). */
-.shortcut-bar {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 14px;
-  flex-wrap: wrap;
-  font-size: 12px;
-  line-height: var(--lh-body);
-  color: var(--text-muted);
-}
-
-.shortcut-bar kbd {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 1px 5px;
-  color: #a8a59e;
-  margin-right: 2px;
 }
 
 /* Variation Banner */
@@ -1321,23 +1292,6 @@ html, body {
   gap: var(--s-2);
 }
 
-
-/* Pinned Guided Footer */
-.guided-footer {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: var(--s-2);
-  padding: var(--s-4) var(--s-5);
-  background: var(--bg-elevated);
-  border-top: 1px solid var(--border);
-}
-
-.guided-back-btn,
-.guided-next-btn {
-  min-height: 40px;
-  padding: 0 var(--s-4);
-}
-
 /* Move List Tab */
 .move-list {
   /* One grid for the whole list: number column, then two equal move columns.
@@ -1841,14 +1795,6 @@ a.btn {
   text-decoration: none;
 }
 
-.training-notice {
-  max-width: 1320px;
-  margin: 8px auto 0;
-  padding: 0 24px;
-  color: var(--warning);
-  font-size: var(--fs-caption);
-}
-
 .field.field-inline {
   flex-direction: row;
   align-items: center;
@@ -2073,20 +2019,6 @@ a.btn {
 }
 
 /* Shortcut sheet */
-.shortcut-more {
-  font: inherit;
-  font-size: 12px;
-  color: var(--text-muted);
-  background: transparent;
-  border: 0;
-  cursor: pointer;
-  padding: 0;
-}
-
-.shortcut-more:hover {
-  color: var(--text-secondary);
-}
-
 .shortcuts-modal {
   width: 560px;
 }
@@ -2183,7 +2115,7 @@ a.btn {
 .menu-item:focus-visible,
 .menu-field select:focus-visible { outline-offset: -2px; }
 
-/* Phones: one header row (game title, Practice, More), the board at full width, Previous and Next right under it. */
+/* Phones: the board at full width, Previous and Next right under it. The review header is in review-layout.css. */
 @media (max-width: 600px) {
   :root { --gutter: 12px; }
   .phone-only { display: block; }
@@ -2200,45 +2132,12 @@ a.btn {
   .depth-control select { width: 100%; min-width: 0; text-overflow: ellipsis; }
   .topbar-controls > .btn { flex: none; min-height: 40px; }
 
-  /* Review: the game title, Practice and More share one row; depth, re-analysis, sound and settings live in More. */
-  .page-review .topbar {
-    flex-direction: row;
-    align-items: center;
-    gap: var(--s-2);
-    min-height: 56px;
-  }
-  .page-review .topbar-left { flex: 1 1 auto; gap: var(--s-2); }
-  .page-review .brand-icon { width: 24px; height: 24px; }
-  .page-review .brand-title-row { display: none; }
-  .page-review .game-meta {
-    font-size: var(--fs-body);
-    line-height: var(--lh-body);
-    font-weight: 600;
-    color: var(--text);
-  }
-  .page-review .topbar-controls { flex: none; gap: var(--s-2); }
-  .page-review .topbar-controls > .depth-control,
-  .page-review #reanalyzeBtn,
-  .page-review #pastePgnBtn,
-  .page-review #soundToggleBtn,
-  .page-review #settingsBtn { display: none; }
-  .page-review #practiceBtn,
-  .page-review #moreBtn { min-height: 44px; padding: 0 var(--s-3); }
-  #practiceBtn .tab-count { min-width: 18px; padding: 0 var(--s-1); text-align: center; background: var(--surface-hover); border: 1px solid var(--border-strong); border-radius: 4px; color: var(--text); }
-  #practiceBtn .ico { display: none; }
-
   .studio { padding: var(--s-3) var(--gutter) var(--s-5); gap: var(--s-3); }
   /* The board gets the width: a tighter frame on phones. */
   .board-frame { padding: var(--s-2); }
   .board-grid { --coord-w: 14px; }
-  .shortcut-bar { display: none; }
-  .progress-wrap { flex-wrap: wrap; gap: 6px 12px; padding: 8px 12px; }
-  .progress-track { flex: 1 1 100%; }
-  .progress-label { white-space: normal; min-width: 0; }
 
   /* Previous and Next under the position; the rarer board commands go in Board options. */
-  .nav-controls { grid-template-columns: 1fr 1fr 44px; }
-  .nav-controls .btn-nav { height: 44px; }
   .nav-controls #navFirstBtn,
   .nav-controls #navLastBtn,
   .nav-controls #navPlayBtn,
@@ -2247,8 +2146,6 @@ a.btn {
   .board-menu-anchor > .btn-nav { width: 44px; }
 
   .inspector-scroll { padding: var(--s-4); }
-  /* The buttons under the board are the phone's navigation; the panel footer would repeat them. */
-  .guided-footer { display: none; }
   .sidebar-tabs { padding: 0 var(--s-4); gap: var(--s-5); }
   .tab-btn { height: 48px; }
 }
@@ -2979,8 +2876,7 @@ a.btn {
   .game-row:active { transform: none; }
 }
 
-/* ── Desktop: notation | board | inspector (3.10) ─────────────────────────────────────────────────── */
-.notation-column { display: none; }
+/* ── Desktop: the board sized from the window. Each page gives --board-fit, the height it leaves the board. ────── */
 
 @media (min-width: 1200px) {
   :root {
@@ -2994,10 +2890,6 @@ a.btn {
     --chrome-top: 52px;
     --content-max: calc(var(--notation-w) + var(--inspector-w) + var(--board-cap) + var(--board-chrome-x) + 2 * var(--s-6) + 2 * var(--gutter));
   }
-  body:has(#progressBarWrap:not(.hidden)) { --chrome-top: 89px; }
-  body:has(#trainingNotice:not(.hidden)) { --chrome-top: 89px; }
-  body:has(#progressBarWrap:not(.hidden)):has(#trainingNotice:not(.hidden)) { --chrome-top: 126px; }
-
   .studio {
     max-width: var(--content-max);
     grid-template-columns: var(--notation-w) minmax(0, 1fr) var(--inspector-w);
@@ -3007,25 +2899,12 @@ a.btn {
     padding: var(--s-6) var(--gutter);
   }
 
-  .notation-column {
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    min-width: 0;
-    background: var(--bg-elevated);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
-    overflow: hidden;
-  }
-
   .inspector { max-height: none; min-height: 0; }
 
-  /* The board takes what is left in the centre, capped, and shrinks to the window height so both player strips,
-     the transport and the shortcut row stay on screen without scrolling the page. */
+  /* The board takes what is left in the centre, capped, and shrinks to the window height. */
   .board-column {
     container-type: inline-size;
     min-height: 0;
-    --board-fit: calc(100dvh - var(--chrome-top) - 2 * var(--s-6) - 2px - 2 * var(--s-4) - 2 * 32px - 2 * var(--s-2) - 16px - var(--s-3) - 40px - var(--s-3) - var(--lh-body));
     --board-size: max(240px, min(var(--board-cap), var(--board-fit), calc(100cqw - var(--board-chrome-x))));
   }
 
@@ -3035,31 +2914,10 @@ a.btn {
     align-self: center;
   }
 
-  /* The hints take the column's full width, still centred under the board, so a small board on a short window
-     never wraps them onto a second line that the board budget does not count. */
-  .board-column > .shortcut-bar { width: auto; align-self: stretch; }
-
   .board-grid { grid-template-columns: var(--rail-w) var(--coord-w) var(--board-size); }
   /* Practice has no rail: no empty track for it, so the board sits centred in its frame. */
   .board-grid.no-rail { grid-template-columns: var(--coord-w) var(--board-size); }
   .board-container-wrap { width: var(--board-size); max-width: none; }
-
-  /* Notation: a compact scoresheet in the narrow column. Equal move columns keep every grade glyph aligned. */
-  .notation-column .tab-panel { flex: 1; min-height: 0; }
-  .notation-column .inspector-scroll { padding: var(--s-3); gap: var(--s-3); }
-  .notation-column .section-header { flex-wrap: wrap; gap: var(--s-2); }
-  .notation-column .moves-export { flex-wrap: wrap; gap: var(--s-1); }
-  .notation-column .move-list { --move-num-w: 24px; font-size: var(--fs-caption); }
-  .notation-column .move-row { gap: 2px; }
-  .notation-column .move-num { padding-right: var(--s-1); }
-  .notation-column .move-cell {
-    grid-template-columns: minmax(0, 1fr) 14px;
-    column-gap: var(--s-1);
-    padding: 5px var(--s-1);
-    font-size: var(--fs-caption);
-  }
-  .notation-column .move-cell > span:first-child { overflow: hidden; text-overflow: ellipsis; }
-  .notation-column .move-cell .grade-icon { width: 14px; height: 14px; }
 }
 
 /* Whenever the inspector is a side column (981px and wider) it is under 500px wide: one player per accuracy row, so a

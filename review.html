@@ -11,6 +11,12 @@
   <link rel="stylesheet" href="./vendor/cm-chessboard/assets/extensions/markers/markers.css" />
   <link rel="stylesheet" href="./vendor/cm-chessboard/assets/extensions/promotion-dialog/promotion-dialog.css" />
   <link rel="stylesheet" href="./review.css" />
+  <link rel="stylesheet" href="./start.css" />
+  <link rel="stylesheet" href="./batch-review.css" />
+  <link rel="stylesheet" href="./share.css" />
+  <link rel="stylesheet" href="./edition.css" />
+  <link rel="stylesheet" href="./retry.css" />
+  <link rel="stylesheet" href="./review-layout.css" />
 </head>
 <body class="page-review">
   <header class="topbar">
@@ -26,25 +32,31 @@
     </div>
 
     <div class="topbar-controls">
-      <label class="depth-control depth-control-compact" for="depthSelect">
-        <span>Depth</span>
-        <select id="depthSelect" aria-label="Analysis depth">
-          <option value="12">12 (Fast)</option>
-          <option value="14">14</option>
-          <option value="16" selected>16 (Balanced)</option>
-          <option value="18">18 (Deep)</option>
-          <option value="20">20 (Maximum)</option>
-        </select>
-      </label>
+      <!-- How deep this review was searched, and the way to search it again. -->
+      <div class="menu-anchor depth-menu-anchor">
+        <button id="depthMenuBtn" class="btn btn-secondary" type="button" aria-expanded="false" aria-controls="depthMenu" title="Search depth and re-analysis">
+          <span id="depthMenuLabel">Depth 16</span>
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+        <div id="depthMenu" class="menu-panel hidden" role="group" aria-label="Search depth">
+          <label class="menu-field" for="depthSelect">
+            <span>Depth</span>
+            <select id="depthSelect">
+              <option value="12">12, fastest</option>
+              <option value="14">14, faster</option>
+              <option value="16" selected>16, balanced</option>
+              <option value="18">18, deeper</option>
+              <option value="20">20, deepest</option>
+            </select>
+          </label>
+          <p class="menu-note">Deeper reviews take longer and settle more close calls.</p>
+          <button id="reanalyzeBtn" class="menu-item" type="button">Re-analyze this game</button>
+        </div>
+      </div>
 
-      <button id="reanalyzeBtn" class="btn btn-secondary" type="button" title="Re-run local Stockfish MultiPV analysis" aria-label="Re-analyze">
-        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
-        <span>Re-analyze</span>
-      </button>
-
-      <button id="pastePgnBtn" class="btn btn-secondary" type="button" title="Load PGN or recent game" aria-label="Load PGN">
+      <button id="pastePgnBtn" class="btn btn-secondary" type="button" title="Review another game" aria-label="New game">
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
-        <span>Load PGN</span>
+        <span>New game</span>
       </button>
 
       <a id="practiceBtn" class="btn btn-secondary" href="./practice.html" target="_blank" rel="noopener" title="Practice puzzles from your reviewed games" aria-label="Practice">
@@ -57,7 +69,7 @@
         <svg id="soundOffIcon" class="ico hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
       </button>
 
-      <div class="menu-anchor phone-only">
+      <div class="menu-anchor compact-only">
         <button id="moreBtn" class="btn btn-secondary" type="button" aria-expanded="false" aria-controls="moreMenu">
           <span>More</span>
           <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
@@ -66,38 +78,37 @@
           <label class="menu-field" for="moreDepthSelect">
             <span>Depth</span>
             <select id="moreDepthSelect">
-              <option value="12">12 (Fast)</option>
-              <option value="14">14</option>
-              <option value="16" selected>16 (Balanced)</option>
-              <option value="18">18 (Deep)</option>
-              <option value="20">20 (Maximum)</option>
+              <option value="12">12, fastest</option>
+              <option value="14">14, faster</option>
+              <option value="16" selected>16, balanced</option>
+              <option value="18">18, deeper</option>
+              <option value="20">20, deepest</option>
             </select>
           </label>
-          <button type="button" class="menu-item" data-proxy="reanalyzeBtn">Re-analyze</button>
-          <button type="button" class="menu-item" data-proxy="pastePgnBtn">Load PGN</button>
+          <button type="button" class="menu-item" data-proxy="reanalyzeBtn">Re-analyze this game</button>
+          <button type="button" class="menu-item" data-proxy="pastePgnBtn">New game</button>
+          <button type="button" class="menu-item" data-proxy="shareBtn">Share review</button>
           <button type="button" class="menu-item" data-proxy="soundToggleBtn" id="moreSoundItem">Move sounds: on</button>
           <button type="button" class="menu-item" data-proxy="settingsBtn">Settings</button>
         </div>
       </div>
 
-      <button id="settingsBtn" class="btn btn-icon" type="button" title="Settings & AI Coach" aria-label="Settings">
+      <button id="settingsBtn" class="btn btn-icon" type="button" title="Settings" aria-label="Settings">
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
       </button>
     </div>
-  </header>
-
-  <div id="progressBarWrap" class="progress-wrap hidden" aria-live="polite">
-    <div class="progress-track">
+    <!-- Review progress as a line on the header's edge. Its text is in the slot under the board, so neither moves the page. -->
+    <div id="progressBarWrap" class="progress-line hidden" aria-hidden="true">
       <div id="progressFill" class="progress-fill"></div>
     </div>
-    <span id="progressLabel" class="progress-label">Loading Stockfish…</span>
-    <button id="retryAnalysisBtn" class="btn btn-sm btn-secondary hidden" type="button">Try again</button>
-    <a id="reportErrorLink" class="progress-report hidden" target="_blank" rel="noopener noreferrer"
-      href="https://github.com/FrankieBiz/ChessBot/issues/new/choose">Report this problem</a>
-  </div>
-  <p id="trainingNotice" class="training-notice hidden" role="status"></p>
+  </header>
+  <!-- Reviewing many games: batch-ui.js fills the bar and the batchPanel in the games list. -->
+  <section id="batchBar" class="batch-bar hidden" aria-label="Review queue"></section>
+  <p id="batchStatus" class="sr-only" role="status"></p>
 
   <p id="moveAnnouncer" class="sr-only" aria-live="polite"></p>
+  <!-- The review's own news, said three times at most: it started, every move has a grade, it finished. -->
+  <p id="reviewAnnouncer" class="sr-only" role="status"></p>
 
   <main class="studio">
     <!-- Desktop: the move list has its own column on the left. Narrower layouts keep it in the Moves tab. -->
@@ -116,6 +127,7 @@
           <div class="captured-strip">
             <span id="topCapturedPieces" class="captured-pieces"></span>
             <span id="topMaterialLead" class="material-lead"></span>
+            <span id="topClock" class="player-clock hidden"></span>
           </div>
         </div>
 
@@ -147,30 +159,8 @@
           <div class="captured-strip">
             <span id="bottomCapturedPieces" class="captured-pieces"></span>
             <span id="bottomMaterialLead" class="material-lead"></span>
+            <span id="bottomClock" class="player-clock hidden"></span>
           </div>
-        </div>
-      </div>
-
-      <!-- Variation exploration banner -->
-      <div id="variationBanner" class="banner banner-variation hidden">
-        <div class="variation-info">
-          <span id="variationPill" class="variation-pill">Variation</span>
-          <svg id="variationLegend" class="arrow-legend hidden" viewBox="0 0 16 6" aria-hidden="true" focusable="false"></svg>
-          <strong id="variationMovesText"></strong>
-          <span id="variationEvalTag" class="variation-eval-tag"></span>
-        </div>
-        <button id="snapBackBtn" class="btn btn-sm btn-secondary" type="button">Back to game</button>
-      </div>
-
-      <!-- What the side that just moved threatens (X) -->
-      <div id="threatBanner" class="banner banner-threat hidden" role="status">
-        <div class="threat-info">
-          <span class="threat-pill"><svg class="arrow-legend" viewBox="0 0 16 6" aria-hidden="true" focusable="false"><g class="arrow arrow-threat"><line class="arrow-casing" x1="2" y1="3" x2="10" y2="3"/><polygon class="arrow-casing-head" points="15,3 10,0.5 10,5.5"/><line class="arrow-core" x1="2" y1="3" x2="10" y2="3"/><polygon class="arrow-core-head" points="15,3 10,0.5 10,5.5"/></g></svg>Threat</span>
-          <span id="threatText"></span>
-        </div>
-        <div class="threat-detail">
-          <span id="threatLine" class="line-moves"></span>
-          <span id="threatEval" class="variation-eval-tag"></span>
         </div>
       </div>
 
@@ -210,15 +200,43 @@
         <button id="threatBtn" class="btn btn-nav" type="button" title="Show threat (X)" aria-label="Show threat" aria-pressed="false">
           <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><line x1="12" y1="1" x2="12" y2="4"/><line x1="12" y1="20" x2="12" y2="23"/><line x1="1" y1="12" x2="4" y2="12"/><line x1="20" y1="12" x2="23" y2="12"/></svg>
         </button>
+        <button id="shortcutsBtn" class="btn btn-nav btn-shortcuts" type="button" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">?</button>
       </div>
 
-      <div class="shortcut-bar">
-        <span aria-hidden="true"><kbd>←</kbd><kbd>→</kbd> Step</span>
-        <span aria-hidden="true"><kbd>Space</kbd> Play</span>
-        <span aria-hidden="true"><kbd>F</kbd> Flip</span>
-        <span aria-hidden="true"><kbd>X</kbd> Threat</span>
-        <span aria-hidden="true"><kbd>Esc</kbd> Main Line</span>
-        <button id="shortcutsBtn" class="shortcut-more" type="button"><kbd>?</kbd> All shortcuts</button>
+      <!-- One reserved slot under the transport, so nothing here ever resizes the board. It shows the first of these
+           that applies: a variation or threat, the review's progress, a notice, or a hint (review-layout.css). -->
+      <div id="statusSlot" class="status-slot">
+        <!-- Variation exploration banner -->
+        <div id="variationBanner" class="banner banner-variation hidden">
+          <div class="variation-info">
+            <span id="variationPill" class="variation-pill">Variation</span>
+            <svg id="variationLegend" class="arrow-legend hidden" viewBox="0 0 16 6" aria-hidden="true" focusable="false"></svg>
+            <strong id="variationMovesText"></strong>
+            <span id="variationEvalTag" class="variation-eval-tag"></span>
+          </div>
+          <button id="snapBackBtn" class="btn btn-sm btn-secondary" type="button">Back to game</button>
+        </div>
+
+        <!-- What the side that just moved threatens (X) -->
+        <div id="threatBanner" class="banner banner-threat hidden" role="status">
+          <div class="threat-info">
+            <span class="threat-pill"><svg class="arrow-legend" viewBox="0 0 16 6" aria-hidden="true" focusable="false"><g class="arrow arrow-threat"><line class="arrow-casing" x1="2" y1="3" x2="10" y2="3"/><polygon class="arrow-casing-head" points="15,3 10,0.5 10,5.5"/><line class="arrow-core" x1="2" y1="3" x2="10" y2="3"/><polygon class="arrow-core-head" points="15,3 10,0.5 10,5.5"/></g></svg>Threat</span>
+            <span id="threatText"></span>
+          </div>
+          <div class="threat-detail">
+            <span id="threatLine" class="line-moves"></span>
+            <span id="threatEval" class="variation-eval-tag"></span>
+          </div>
+        </div>
+
+        <div id="progressStatus" class="slot-line">
+          <span id="progressLabel" class="progress-label">Loading Stockfish…</span>
+          <button id="retryAnalysisBtn" class="btn btn-sm btn-secondary hidden" type="button">Try again</button>
+          <a id="reportErrorLink" class="progress-report hidden" target="_blank" rel="noopener noreferrer"
+            href="https://github.com/FrankieBiz/ChessBot/issues/new/choose">Report this problem</a>
+        </div>
+        <p id="trainingNotice" class="slot-line training-notice hidden" role="status"></p>
+        <p id="boardHint" class="slot-line board-hint">Move any piece to try something else.</p>
       </div>
     </section>
 
@@ -233,6 +251,63 @@
         <span class="games-back-hint" aria-hidden="true"><kbd>Esc</kbd></span>
       </div>
 
+      <!-- The start panel: before any game, and again for another one. It replaces the tabs while open. -->
+      <section id="startPanel" class="start-panel hidden" aria-labelledby="startTitle">
+        <header class="start-header">
+          <h2 id="startTitle" class="start-title">Review a game</h2>
+          <button id="startCloseBtn" class="btn btn-close hidden" type="button" aria-label="Back to the game" title="Back to the game (Esc)"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button>
+        </header>
+        <div class="start-body">
+          <div id="startFinding" class="start-finding hidden">
+            <div role="status">
+              <p id="startFindingTitle" class="start-finding-title">Finding your game</p>
+              <p id="startFindingText" class="start-hint"></p>
+            </div>
+            <div class="start-row">
+              <button id="startOtherBtn" class="btn btn-secondary hidden" type="button">It's another player's game</button>
+              <button id="startPasteBtn" class="btn btn-secondary hidden" type="button">Paste the PGN instead</button>
+              <button id="startCancelBtn" class="btn btn-secondary" type="button">Cancel</button>
+            </div>
+          </div>
+          <div id="startAccounts" class="start-accounts hidden"></div>
+          <form id="startForm" class="start-form" novalidate>
+            <label class="start-label" for="startInput">Player name, game link or PGN</label>
+            <textarea id="startInput" class="start-input" rows="1" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="startError"></textarea>
+            <fieldset id="startSites" class="start-sites">
+              <legend class="sr-only">Site the player is on</legend>
+              <label class="start-site"><input type="radio" name="startSite" value="chesscom" checked /><span>Chess.com</span></label>
+              <label class="start-site"><input type="radio" name="startSite" value="lichess" /><span>Lichess</span></label>
+            </fieldset>
+            <div id="startPlayerField" class="start-field hidden">
+              <label class="start-label" for="startPlayerInput">Chess.com name of either player</label>
+              <input id="startPlayerInput" class="start-input" type="text" spellcheck="false" autocapitalize="off" autocomplete="off" />
+              <p class="start-hint">Chess.com lists games by player, so ChessBot needs one name to find this game.</p>
+            </div>
+            <p id="startKnownSide" class="start-hint hidden"><span id="startKnownText"></span> <button id="startNotMeBtn" class="link-btn" type="button">That's not me</button></p>
+            <fieldset id="startSide" class="start-side hidden">
+              <legend class="start-label">Which side did you play?</legend>
+              <button class="btn btn-secondary start-side-btn" type="button" data-side="w"><span class="player-swatch white" aria-hidden="true"></span><strong>White</strong></button>
+              <button class="btn btn-secondary start-side-btn" type="button" data-side="b"><span class="player-swatch black" aria-hidden="true"></span><strong>Black</strong></button>
+              <button class="btn btn-quiet start-side-btn" type="button" data-side="none">Neither, just review it</button>
+            </fieldset>
+            <button id="startSubmit" class="btn btn-primary" type="submit">Show games</button>
+            <p id="startError" class="start-error hidden" role="alert"></p>
+          </form>
+          <div id="startMore" class="start-more">
+            <button id="startExampleBtn" class="btn btn-secondary" type="button">See an example review</button>
+            <section id="startRecent" class="start-section hidden" aria-labelledby="startRecentTitle">
+              <h3 id="startRecentTitle" class="start-label">Opened before</h3>
+              <ul id="startRecentList" class="start-recent"></ul>
+            </section>
+            <section id="startLichess" class="start-section start-offer hidden" aria-labelledby="startLichessTitle">
+              <h3 id="startLichessTitle" class="start-label">Play on Lichess?</h3>
+              <p class="start-hint">Add a ChessBot Review button to your finished Lichess games. Your browser asks for access to lichess.org. Reload Lichess pages that are already open.</p>
+              <button id="startLichessBtn" class="btn btn-secondary btn-sm" type="button">Add the button</button>
+            </section>
+          </div>
+        </div>
+      </section>
+
       <!-- Games by a player: replaces the tabs while open. Nonmodal; the board stays as it is until a game is chosen. -->
       <section id="gamesPanel" class="games-panel hidden" aria-labelledby="gamesTitle">
         <header class="games-header">
@@ -243,11 +318,17 @@
           </div>
           <button id="gamesCloseBtn" class="btn btn-close" type="button" aria-label="Close games" title="Close (Esc)"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button>
         </header>
+        <div id="gamesClaim" class="games-claim hidden">
+          <span id="gamesClaimText">Is this you?</span>
+          <button id="gamesClaimBtn" class="btn btn-sm btn-secondary" type="button">Yes, that's me</button>
+        </div>
+        <div id="batchPanel" class="batch-panel hidden"></div>
         <div id="gamesFilter" class="games-filter hidden" role="group" aria-label="Time control">
           <button type="button" class="games-filter-btn" data-filter="all" aria-pressed="true">All</button>
           <button type="button" class="games-filter-btn" data-filter="bullet" aria-pressed="false">Bullet</button>
           <button type="button" class="games-filter-btn" data-filter="blitz" aria-pressed="false">Blitz</button>
           <button type="button" class="games-filter-btn" data-filter="rapid" aria-pressed="false">Rapid</button>
+          <button type="button" class="games-filter-btn hidden" data-filter="classical" aria-pressed="false">Classical</button>
           <button type="button" class="games-filter-btn" data-filter="daily" aria-pressed="false">Daily</button>
         </div>
         <div id="gamesBody" class="games-body" aria-live="polite"></div>
@@ -268,27 +349,22 @@
       <!-- TAB 1: GUIDED REVIEW -->
       <div id="panelReview" class="tab-panel" role="tabpanel" aria-labelledby="tabReviewBtn">
         <div class="inspector-scroll">
-          <!-- Before any game: what this page does and the two ways to start. -->
-          <section id="reviewEmpty" class="review-empty" aria-labelledby="reviewEmptyTitle">
-            <h2 id="reviewEmptyTitle" class="review-empty-title">No game loaded</h2>
-            <p id="reviewEmptyText" class="coach-text">Open a recent Chess.com game or paste a PGN. Stockfish reviews it on this computer.</p>
-            <div class="coach-actions">
-              <button id="emptyGamesBtn" class="btn btn-primary hidden" type="button">Your recent games</button>
-              <button id="emptyPgnBtn" class="btn btn-secondary" type="button">Load PGN</button>
-            </div>
-            <p id="emptyUsernameHint" class="review-empty-hint">Add your Chess.com username in <button id="emptySettingsBtn" class="link-btn" type="button">Settings</button> to open your recent games here.</p>
-          </section>
-
           <!-- The selected move: grade, one consequence, one primary action. Engine detail waits under Analysis details. -->
-          <section id="coachCard" class="coach-card needs-game" aria-labelledby="moveHeadline">
+          <section id="coachCard" class="coach-card needs-game" aria-labelledby="cardContext moveHeadline">
+            <div class="card-context-row">
+              <p id="cardContext" class="card-context"></p>
+              <span id="moveTimeText" class="move-time hidden"></span>
+            </div>
             <div class="coach-title-row">
               <span id="moveBadge" class="grade-mark grade-mark-card is-empty" aria-hidden="true"></span>
-              <h2 id="moveHeadline" class="move-headline">Game review</h2>
+              <h2 id="moveHeadline" class="move-headline" tabindex="-1">Game review</h2>
               <span id="moveGradeLabel" class="move-grade-label hidden"></span>
               <span id="checkingLabel" class="checking-label hidden" title="A deeper Stockfish search may still change this grade">Checking</span>
             </div>
             <p id="moveSubline" class="coach-text">Load a game to review it with local Stockfish.</p>
+            <p id="moveCost" class="coach-text move-cost hidden"></p>
             <div id="coachActionsRow" class="coach-actions hidden"></div>
+            <p id="takeText" class="take-text hidden"></p>
 
             <details id="analysisDetails" class="analysis-details hidden">
               <summary>Analysis details</summary>
@@ -327,7 +403,7 @@
                   <button id="showBestLineBtn" class="btn btn-sm btn-secondary hidden" type="button">Play best line</button>
                   <button id="playReplyBtn" class="btn btn-sm btn-secondary hidden" type="button">Play reply line</button>
                   <button id="deepCheckBtn" class="btn btn-sm btn-secondary" type="button" aria-controls="deepCheckResult" title="Use a separate, deeper Stockfish search on this game move">Deep check</button>
-                  <button id="explainMistakeBtn" class="btn btn-sm btn-secondary hidden" type="button">AI explain</button>
+                  <button id="explainMistakeBtn" class="btn btn-sm btn-secondary extension-only hidden" type="button">AI explain</button>
                 </div>
 
                 <div id="deepCheckResult" class="move-evidence deep-evidence hidden" role="status">
@@ -344,19 +420,43 @@
             </details>
           </section>
 
+          <!-- The end of the walk: the result, both accuracies, the key moments and what was saved for practice. -->
+          <section id="recapCard" class="recap-card needs-game hidden" aria-labelledby="recapTitle">
+            <p class="card-context">Recap</p>
+            <h2 id="recapTitle" class="move-headline" tabindex="-1"></h2>
+            <p id="recapDetail" class="recap-detail"></p>
+            <div class="recap-scores">
+              <h3 class="recap-subhead">Game accuracy</h3>
+              <dl id="recapAccuracy" class="recap-accuracy"></dl>
+            </div>
+            <div id="recapMomentsWrap" class="recap-moments">
+              <h3 class="recap-subhead">Key moments</h3>
+              <ul id="recapMoments" class="recap-moment-list"></ul>
+            </div>
+            <p id="recapPuzzles" class="coach-text hidden"></p>
+            <div class="coach-actions">
+              <button id="recapRetryBtn" class="btn btn-primary hidden" type="button"></button>
+              <button id="recapShareBtn" class="btn btn-secondary" type="button">Share</button>
+              <a id="recapPracticeLink" class="btn btn-secondary hidden" href="./practice.html" target="_blank" rel="noopener">Open Practice</a>
+            </div>
+          </section>
+
           <!-- Game accuracy, printed once per player on one baseline. -->
-          <section class="section-block accuracy-block needs-game" aria-labelledby="accuracyTitle">
+          <section id="accuracySection" class="section-block accuracy-block needs-game" aria-labelledby="accuracyTitle">
             <div class="section-header">
               <h3 id="accuracyTitle" title="Game accuracy uses a Chess.com-compatible CAPS2 calibration.">Game accuracy</h3>
               <span id="gameResultTag" class="result-tag"></span>
+              <button id="shareBtn" class="btn btn-sm btn-secondary" type="button" title="Available when the review finishes" disabled>Share</button>
             </div>
             <div class="accuracy-line">
               <div class="accuracy-player">
                 <span class="accuracy-name"><span class="player-swatch white" aria-hidden="true"></span><span id="accWhiteName">White</span><span id="accWhiteYou" class="you-tag hidden">You</span></span>
+                <span id="accWhiteState" class="accuracy-state hidden"></span>
                 <span id="accWhiteVal" class="accuracy-value" title="White game accuracy (Chess.com-compatible CAPS2 calibration)">—</span>
               </div>
               <div class="accuracy-player">
                 <span class="accuracy-name"><span class="player-swatch black" aria-hidden="true"></span><span id="accBlackName">Black</span><span id="accBlackYou" class="you-tag hidden">You</span></span>
+                <span id="accBlackState" class="accuracy-state hidden"></span>
                 <span id="accBlackVal" class="accuracy-value" title="Black game accuracy (Chess.com-compatible CAPS2 calibration)">—</span>
               </div>
             </div>
@@ -378,7 +478,7 @@
             </div>
             <p class="section-hint chart-hint">Hover to inspect · click or drag to move through the game</p>
             <div id="keyMomentsWrap" class="key-moments hidden">
-              <span class="key-moments-label">Turning points</span>
+              <span class="key-moments-label">Key moments</span>
               <div id="keyMomentsList" class="key-moments-list"></div>
             </div>
           </div>
@@ -406,11 +506,11 @@
             <div class="scoring-details-body">
               <dl class="scoring-grid">
                 <dt></dt><dd class="scoring-head">White</dd><dd class="scoring-head">Black</dd>
-                <dt>Scored decisions</dt><dd id="scoredWhiteMoves" title="Discretionary moves scored by Stockfish. Book moves count. Forced moves are excluded from decision counts but count as 100% in game accuracy."></dd><dd id="scoredBlackMoves"></dd>
+                <dt>Scored decisions</dt><dd id="scoredWhiteMoves" title="Moves where there was a choice. Book moves count. A forced move is not a decision, but counts as 100% in game accuracy."></dd><dd id="scoredBlackMoves"></dd>
                 <dt>Average centipawn loss</dt><dd id="acplWhiteVal">—</dd><dd id="acplBlackVal">—</dd>
                 <dt>Reference scores</dt><dd id="accuracyRefWhite">—</dd><dd id="accuracyRefBlack">—</dd>
-                <dt title="Out of 100. Larger Stockfish expected-score losses carry more weight.">Decision quality</dt><dd id="qualityWhiteVal">—</dd><dd id="qualityBlackVal">—</dd>
-                <dt title="Largest single-move Stockfish expected-score loss.">Biggest loss</dt><dd id="worstWhiteVal">—</dd><dd id="worstBlackVal">—</dd>
+                <dt title="Out of 100. Moves that lost more winning chances weigh more.">Decision quality</dt><dd id="qualityWhiteVal">—</dd><dd id="qualityBlackVal">—</dd>
+                <dt title="The most winning chances lost in one move.">Biggest loss</dt><dd id="worstWhiteVal">—</dd><dd id="worstBlackVal">—</dd>
               </dl>
 
               <div id="phaseStrip" class="phase-strip hidden">
@@ -448,13 +548,21 @@
 
         </div>
 
-        <!-- Pinned Primary Guided Footer -->
+        <!-- The walk: where the reader is among the key moments, one step either way, and the next key moment. -->
         <div id="guidedFooter" class="guided-footer needs-game">
+          <div class="walk-status">
+            <span class="walk-progress"><span id="walkLabel">Key moments</span> <span id="walkProgress" class="walk-count"></span></span>
+            <!-- When the answer changes after the reader has moved on, it is offered here and nothing else moves. -->
+            <span id="leadOffer" class="lead-offer hidden"><span id="leadOfferText"></span> <button id="leadOfferBtn" class="link-btn" type="button">Show</button></span>
+          </div>
           <button id="guidedPrevBtn" class="btn btn-secondary guided-back-btn" type="button" title="Previous move (ArrowLeft)">
             Back
           </button>
           <button id="guidedNextBtn" class="btn btn-secondary guided-next-btn" type="button" title="Next move (ArrowRight / Enter)">
             Next move
+          </button>
+          <button id="guidedMomentBtn" class="btn btn-secondary guided-moment-btn" type="button" title="Next key moment (N)">
+            Next key moment
           </button>
         </div>
       </div>
@@ -462,10 +570,10 @@
       <!-- TAB 2: FULL MOVE LIST -->
       <div id="panelMoves" class="tab-panel hidden" role="tabpanel" aria-labelledby="tabMovesBtn">
         <div class="inspector-scroll">
-          <div class="section-header">
+          <div class="section-header moves-header">
             <h3>Moves</h3>
+            <span id="exportStatus" class="export-status" role="status"></span>
             <div class="moves-export">
-              <span id="exportStatus" class="export-status" role="status"></span>
               <button id="copyPgnBtn" class="btn btn-sm btn-secondary" type="button" title="Copy the game as PGN with evaluations, grades, and Stockfish's better lines">Copy PGN</button>
               <button id="downloadPgnBtn" class="btn btn-sm btn-secondary" type="button" title="Save the game as an annotated .pgn file">Download</button>
             </div>
@@ -479,8 +587,8 @@
       <div id="panelDrills" class="tab-panel hidden" role="tabpanel" aria-labelledby="tabDrillsBtn">
         <div class="inspector-scroll drill-panel">
           <div class="drill-top-row">
-            <span class="drill-badge">Mistake trainer</span>
             <strong id="drillCounter">No mistakes loaded</strong>
+            <button id="drillExitBtn" class="btn btn-sm btn-quiet" type="button" title="Back to the move you were on (Esc)">Back to review</button>
           </div>
 
           <div id="drillDots" class="drill-dots"></div>
@@ -489,10 +597,15 @@
             Analyze a game first to practice fixing your Mistakes, Misses, and Blunders on the board.
           </p>
 
+          <p id="drillDetail" class="retry-detail hidden"></p>
+          <p id="drillTakeText" class="take-text hidden"></p>
+
           <div id="drillControls" class="drill-controls hidden">
+            <button id="drillTryAgainBtn" class="btn btn-primary hidden" type="button">Try again</button>
             <button id="drillHintBtn" class="btn btn-secondary" type="button">Hint</button>
             <button id="drillRevealBtn" class="btn btn-secondary" type="button">Show Answer</button>
             <button id="drillNextBtn" class="btn btn-primary hidden" type="button">Next Mistake →</button>
+            <button id="drillTakeBtn" class="btn btn-secondary hidden" type="button"></button>
           </div>
 
           <div id="drillDoneCard" class="drill-done hidden">
@@ -507,13 +620,35 @@
 
   <!-- Settings Slide-Over Drawer -->
   <div id="settingsBackdrop" class="drawer-backdrop hidden"></div>
-  <aside id="settingsDrawer" class="drawer hidden" aria-label="Settings and AI Coach">
+  <aside id="settingsDrawer" class="drawer hidden" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
     <div class="drawer-header">
-      <h2>Settings & AI Coach</h2>
+      <h2 id="settingsTitle">Settings</h2>
       <button id="closeSettingsBtn" class="btn btn-close" type="button" aria-label="Close settings"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button>
     </div>
 
     <div class="drawer-body">
+      <section id="accountsGroup" class="drawer-group" aria-labelledby="accountsGroupTitle">
+        <h3 id="accountsGroupTitle" class="drawer-group-title">Your accounts</h3>
+        <p class="drawer-note">So ChessBot knows which side is yours and can open your recent games. The names stay on this computer and are sent only to the site they belong to.</p>
+        <label class="field">
+          <span>Chess.com username</span>
+          <input id="fallbackUsernameInput" type="text" spellcheck="false" autocapitalize="off" autocomplete="off" />
+        </label>
+        <label class="field">
+          <span>Lichess username</span>
+          <input id="lichessUsernameInput" type="text" spellcheck="false" autocapitalize="off" autocomplete="off" />
+        </label>
+        <p id="accountsSavedMsg" class="board-saved-msg" role="status"></p>
+        <div id="lichessButtonField" class="field hidden">
+          <span id="lichessButtonLabel">ChessBot Review button on Lichess</span>
+          <div class="theme-picker" role="group" aria-labelledby="lichessButtonLabel">
+            <button id="lichessOnBtn" type="button" class="piece-chip" aria-pressed="false">On</button>
+            <button id="lichessOffBtn" type="button" class="piece-chip" aria-pressed="false">Off</button>
+          </div>
+          <p class="drawer-note">Reload Lichess pages that are already open to see the change.</p>
+        </div>
+      </section>
+
       <section id="boardGroup" class="drawer-group" aria-labelledby="boardGroupTitle">
         <h3 id="boardGroupTitle" class="drawer-group-title">Board</h3>
 
@@ -571,18 +706,13 @@
       </section>
 
       <section class="drawer-group" aria-labelledby="coachGroupTitle">
-        <h3 id="coachGroupTitle" class="drawer-group-title">AI Coach</h3>
+        <h3 id="coachGroupTitle" class="drawer-group-title"><span class="extension-only">AI Coach</span><span class="web-only">Your games</span></h3>
 
-        <div class="privacy-pill">
-          <span class="privacy-dot" aria-hidden="true"></span>
-          <span>100% Local Stockfish MultiPV • Zero Data Collection</span>
-        </div>
-
-        <p class="drawer-note">
-          Stockfish grades moves and provides coaching locally. AI Explain sends the selected position and engine lines to the provider you choose.
+        <p class="drawer-note extension-only">
+          Optional. ChessBot's grades and explanations work without it. Set it up to ask an AI model about a move: AI explain then sends that position and Stockfish's lines to the provider you choose, and nothing else.
         </p>
 
-        <label class="field">
+        <label class="field extension-only">
           <span>AI Provider Preset</span>
           <select id="aiPresetSelect">
             <option value="openai">OpenAI (gpt-6.2-sol)</option>
@@ -592,24 +722,19 @@
           </select>
         </label>
 
-        <label class="field">
+        <label class="field extension-only">
           <span>API Endpoint URL</span>
           <input id="aiEndpointInput" type="url" placeholder="https://api.openai.com/v1/chat/completions" />
         </label>
 
-        <label class="field">
+        <label class="field extension-only">
           <span>Model</span>
           <input id="aiModelInput" type="text" placeholder="gpt-6.2-sol" />
         </label>
 
-        <label class="field">
+        <label class="field extension-only">
           <span>API Key</span>
           <input id="aiApiKeyInput" type="password" placeholder="sk-..." autocomplete="off" />
-        </label>
-
-        <label class="field">
-          <span>Chess.com Username (optional fallback)</span>
-          <input id="fallbackUsernameInput" type="text" placeholder="your_chesscom_username" />
         </label>
 
         <div class="drawer-footer">
@@ -618,16 +743,15 @@
         </div>
       </section>
 
-      <div class="field report-field">
-        <span>Something not working?</span>
+      <section id="reportGroup" class="drawer-group report-field" aria-labelledby="helpGroupTitle">
+        <h3 id="helpGroupTitle" class="drawer-group-title">Help</h3>
         <a id="reportProblemLink" class="btn btn-secondary" target="_blank" rel="noopener noreferrer"
           href="https://github.com/FrankieBiz/ChessBot/issues/new/choose">Report a problem</a>
         <p class="drawer-note">Opens a GitHub bug form with your ChessBot version and browser filled in. Nothing is sent until you submit the form, and no game data is included.</p>
-      </div>
+      </section>
     </div>
   </aside>
 
-  <!-- Paste PGN Modal -->
   <!-- Keyboard and mouse shortcuts (?) -->
   <div id="shortcutsBackdrop" class="modal-backdrop hidden">
     <div class="modal shortcuts-modal" role="dialog" aria-modal="true" aria-labelledby="shortcutsTitle">
@@ -642,8 +766,9 @@
             <dt><kbd>←</kbd> <kbd>→</kbd> or <kbd>K</kbd> <kbd>J</kbd></dt><dd>Previous and next move</dd>
             <dt><kbd>↑</kbd> <kbd>↓</kbd> or <kbd>Home</kbd> <kbd>End</kbd></dt><dd>Start and end of the game</dd>
             <dt>Scroll on the board</dt><dd>Step through the moves</dd>
+            <dt><kbd>N</kbd> <kbd>P</kbd></dt><dd>Next and previous key moment</dd>
             <dt><kbd>Space</kbd></dt><dd>Play through the game</dd>
-            <dt><kbd>Esc</kbd></dt><dd>Leave a variation and go back to the game</dd>
+            <dt><kbd>Esc</kbd></dt><dd>Leave a variation or a retry and go back to the game</dd>
           </dl>
         </section>
         <section>
@@ -652,6 +777,7 @@
             <dt><kbd>X</kbd></dt><dd>Show what the side that just moved threatens</dd>
             <dt><kbd>F</kbd></dt><dd>Flip the board</dd>
             <dt><kbd>R</kbd></dt><dd>Retry your mistake</dd>
+            <dt><kbd>Tab</kbd> to the board</dt><dd>Play a move: arrows choose a square, <kbd>Enter</kbd> picks the piece, then its square</dd>
             <dt>Hover a move in a line</dt><dd>Preview the position</dd>
             <dt>Click a move in a line</dt><dd>Play the line to that move</dd>
           </dl>
@@ -678,45 +804,49 @@
     </div>
   </div>
 
+  <!-- Share: a picture of one moment and a link that carries the whole game -->
+  <div id="shareBackdrop" class="modal-backdrop hidden">
+    <div class="modal share-modal" role="dialog" aria-modal="true" aria-labelledby="shareTitle" aria-describedby="shareNote">
+      <div class="modal-header">
+        <h2 id="shareTitle">Share this review</h2>
+        <button id="closeShareBtn" class="btn btn-close" type="button" aria-label="Close share"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button>
+      </div>
+      <div class="modal-body">
+        <div class="share-preview">
+          <img id="sharePreview" class="hidden" alt="" width="1200" height="630" />
+          <p id="sharePreviewNote" class="share-preview-note" role="status"></p>
+        </div>
+        <fieldset id="shareChoices" class="share-choices hidden">
+          <legend>Picture</legend>
+          <div id="shareChoiceList" class="share-choice-list"></div>
+        </fieldset>
+        <label class="field field-inline share-hide-names">
+          <input id="shareHideNames" type="checkbox" role="switch" />
+          <span>Hide player names</span>
+        </label>
+        <div class="share-actions">
+          <button id="systemShareBtn" class="btn btn-secondary hidden" type="button" disabled>Share image and link</button>
+          <button id="copyShareImageBtn" class="btn btn-secondary hidden" type="button" disabled>Copy image</button>
+          <button id="saveShareImageBtn" class="btn btn-secondary" type="button" disabled>Save image</button>
+        </div>
+        <div class="field share-link-field">
+          <label for="shareLinkInput">Link to this game</label>
+          <div class="share-link-row">
+            <input id="shareLinkInput" type="text" readonly spellcheck="false" autocomplete="off" aria-describedby="shareLinkNote" />
+            <button id="copyShareLinkBtn" class="btn btn-secondary" type="button" disabled>Copy link</button>
+          </div>
+          <p id="shareLinkNote" class="share-link-note"></p>
+        </div>
+        <p id="shareNote" class="drawer-note">The image is made on this computer. Anyone with the link can see the game, names included unless you hide them.</p>
+        <p id="shareStatus" class="share-status" role="status"></p>
+      </div>
+    </div>
+  </div>
+
   <!-- Preview of a position in an engine line, shown while a move is hovered -->
   <div id="linePreview" class="line-preview theme-tournament hidden" aria-hidden="true">
     <div id="linePreviewBoard" class="line-preview-board"></div>
     <div id="linePreviewLabel" class="line-preview-label"></div>
-  </div>
-
-  <div id="pgnModalBackdrop" class="modal-backdrop hidden">
-    <div class="modal">
-      <div class="modal-header">
-        <h2>Load Game PGN</h2>
-        <button id="closePgnModalBtn" class="btn btn-close" type="button" aria-label="Close"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button>
-      </div>
-      <div class="modal-body">
-        <div id="pgnErrorBanner" class="pgn-error hidden" role="alert"></div>
-        <label class="field">
-          <span>Your Color</span>
-          <select id="pgnColorSelect">
-            <option value="w">White</option>
-            <option value="b">Black</option>
-          </select>
-        </label>
-        <label class="field field-inline">
-          <input id="pgnPracticeCheck" type="checkbox" checked />
-          <span>Save my mistakes for practice</span>
-        </label>
-        <label class="field">
-          <span>Paste PGN</span>
-          <textarea id="pgnTextarea" rows="8" placeholder="1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 ..."></textarea>
-        </label>
-        <div id="recentGamesWrap" class="recent-games hidden">
-          <span class="recent-label">Recent Chess.com Games</span>
-          <div id="recentGamesList" class="recent-list"></div>
-        </div>
-      </div>
-      <div class="modal-footer">
-        <button id="cancelPgnBtn" class="btn btn-secondary" type="button">Cancel</button>
-        <button id="loadPgnConfirmBtn" class="btn btn-primary" type="button">Analyze Game</button>
-      </div>
-    </div>
   </div>
 
   <script type="module" src="./review.js"></script>

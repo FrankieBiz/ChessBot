@@ -4,6 +4,55 @@ All notable changes to ChessBot are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-31
+
+ChessBot 4.0 works with Lichess as well as Chess.com, runs in the browser without being installed, and teaches more from each mistake. You can try it at https://frankiebiz.github.io/ChessBot/.
+
+### Added
+
+- **Lichess.** Choose Lichess and type a name to see that player's recent games, or paste a link to a game. Lichess games get the same review, practice and Weaknesses as Chess.com games. You can also turn on a **ChessBot Review** button for finished games on Lichess. It is off until you do, and your browser asks for permission first.
+- **One box to start.** The start screen takes a player's name, a game link or a PGN, from either site. If you have no game at hand, open the example review. It is there at once.
+- **What if they take?** Sometimes the better move seems to lose a piece. This button plays the capture and shows what happens next.
+- **Review many games in one go.** Pick your last 10 or 20 games and let ChessBot work through them. You can pause and carry on later. At the end, **What keeps happening** shows the mistakes that repeat. These reviews use a faster, shallower search, and opening a game gives it the full one.
+- **Share a review.** Copy or save an image of the turning point, or copy a link that opens the game for someone else, even if they don't have ChessBot. The image is drawn on your computer. The game travels inside the link and isn't uploaded, so anyone with the link can read it. You can hide the players' names in both.
+- **A web version.** The same review and practice pages work in a browser, on a phone too, with nothing to install. It runs Stockfish 19 lite, which has a smaller network, so some grades can differ from the extension's. It says so on the page. AI Coach is in the extension only.
+- **Key moments and a recap.** As soon as every move has a grade, the board opens on your turning point. **Next key moment** takes you through the moves that mattered, up to eight, and ends with a recap: the result, both accuracies, those moves and what was saved for practice.
+- **What a mistake cost, in words.** "You were ahead (+2.8). Now you are behind (−2.9)."
+- **Clocks beside the board.** Both players' clocks show the time they had at each move, for every game that recorded it.
+- **Accuracy over time and results by opening.** Both are new in Practice, under Weaknesses. Games you reviewed before count too.
+- **Something to practice on day one.** New mistakes used to wait until the next day. Now you can go through them straight away, without changing their schedule.
+- **A name and summary in 16 languages.** The stores and your browser's list of extensions show them in your language. The app itself is still in English.
+
+### Changed
+
+- **Retry makes you think first.** The answer stays hidden until you find it or ask for it, on the review and in Practice. After a wrong try, ChessBot plays the reply that refutes it and says what goes wrong, instead of showing only a number.
+- **A bigger board that stays put.** The board now takes the room the window has, and progress, notices and lines no longer push it around. On a phone it fills the width of the screen.
+- **Praise that says something.** A good move used to get a fixed sentence about pressure and control. Now it gets a fact that was checked on the board, or it says plainly that the move was Stockfish's choice.
+- **A game you have reviewed opens at once.** ChessBot keeps Stockfish's results for your last 500 reviewed games on your computer and shows the same grades again without another search.
+- **The engine starts faster.** All engines share one copy of Stockfish instead of each loading its own. You can see the progress, and if the engine can't start, ChessBot says so straight away.
+- **Games that have just ended.** Chess.com can take a few minutes to publish a game. ChessBot now keeps checking and opens the game when it appears, so you don't have to click again.
+- **The toolbar button knows where you are.** On a finished game it opens that game's review. Anywhere else it opens the start screen.
+- **A new store name: ChessBot: Free Chess Review & Analysis.** It replaces ChessBot: Offline Game Review. Your games, settings and practice progress stay as they are.
+- **Clearer errors for a PGN that can't be read.** ChessBot says which move is the problem, or that the paste holds several games.
+- **The privacy policy covers all of this.** [PRIVACY.md](PRIVACY.md) lists the requests to Lichess, the saved reviews, what a share link contains and how the web version is hosted.
+
+### Fixed
+
+- A review goes on when one of the Stockfish engines crashes, instead of stopping.
+- A game opened from its site, from a link and as a PGN is one game in Practice, not three. A PGN copied before the game ended no longer stands in for the finished game.
+- Clocks are kept for classical and very short games, and for a PGN without a time control. They used to be dropped.
+- An explanation no longer counts a promoted pawn as a piece won, or a trade that is still going on as a loss.
+- The annotated PGN names the depth the review used, and gives the reason for a mistake when ChessBot found one.
+- The ChessBot Review button on Chess.com no longer depends on the site being in English.
+
+**Permissions.** ChessBot now also uses `activeTab`, to read the address of the page when you select the toolbar button, and `scripting`, to add the Lichess button if you turn it on. Neither shows a warning, and updating doesn't turn the extension off.
+
+### For contributors
+
+- A tag now builds and publishes the GitHub release, with checksums and the notes from this file. Uploads to the stores stay a separate, manual step. See [docs/releasing.md](docs/releasing.md).
+- The store texts are in [`store/`](store/README.md), one file for each store, with translations.
+- The README is half as long, and links to both stores.
+
 ## [3.14.0] - 2026-12-16
 
 This release keeps Chess.com lookups searching older months when one month fails, fits and centres the board on desktop, and updates the bundled Stockfish.js package to 19.0.2. The repository also gains a Chrome Web Store listing kit.
@@ -321,7 +370,8 @@ Versions 3.5.0, 3.6.0, and 3.7.0 were never released on their own. This release 
 
 This is the first version in this repository. Earlier releases (3.1 and 3.2) were developed before version control. It includes local Stockfish 19 review, move grades, Lichess-style accuracy, Decision Quality, the built-in coach with optional AI explanations, the Mistakes trainer, clock-aware practical impact, and the cohort difficulty model.
 
-[Unreleased]: https://github.com/FrankieBiz/ChessBot/compare/v3.14.0...HEAD
+[Unreleased]: https://github.com/FrankieBiz/ChessBot/compare/v4.0.0...HEAD
+[4.0.0]: https://github.com/FrankieBiz/ChessBot/compare/v3.14.0...v4.0.0
 [3.14.0]: https://github.com/FrankieBiz/ChessBot/compare/v3.13.0...v3.14.0
 [3.13.0]: https://github.com/FrankieBiz/ChessBot/compare/v3.12.0...v3.13.0
 [3.12.0]: https://github.com/FrankieBiz/ChessBot/compare/v3.11.0...v3.12.0
