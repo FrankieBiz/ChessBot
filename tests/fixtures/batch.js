@@ -36,8 +36,11 @@ export function fakeResults(positions, { errors = [], depth = 12 } = {}) {
     const played = positions[index + 1]?.move.uci ?? legal[0];
     const other = legal.find((uci) => uci !== played);
     const bad = errors.includes(index + 1);
-    const lines = [line([bad ? other : played], bad ? 0 : 10 * sign, depth)];
-    if (other) lines.push(line([bad ? played : other], bad ? -400 * sign : 0, depth));
+    // The line after the played move is the game's own, so a blunder is answered the way it was.
+    const rest = positions.slice(index + 1, index + 5).map(({ move }) => move.uci);
+    const playedPv = rest.length ? rest : [played];
+    const lines = [line(bad ? [other] : playedPv, bad ? 0 : 10 * sign, depth)];
+    if (other) lines.push(line(bad ? playedPv : [other], bad ? -400 * sign : 0, depth));
     return summarizeLines(lines, turn);
   });
   const comparisons = positions.map((position, ply) => (ply ? {
@@ -67,6 +70,9 @@ export function fakeReview({ errors = () => [], onStart = () => {}, tick = () =>
 
 export const pgnOf = (moves, tags = {}) => `${Object.entries({ White: "Me", Black: "Rival", Result: "*", ...tags })
   .map(([name, value]) => `[${name} "${value}"]`).join("\n")}\n\n${moves}`;
+
+/** White gives the queen away on move 3 (ply 5). */
+export const LOSES_QUEEN = "1. e4 e5 2. Qh5 Nf6 3. Qxh7 Nxh7 4. d3 d6 *";
 
 /** A games-list row, shaped like player-games.js makes them. */
 export function row(id, { color = "w", opponent = "Rival", timeClass = "blitz", moves = "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 *", tags = {} } = {}) {

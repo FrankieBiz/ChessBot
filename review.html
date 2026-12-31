@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="./vendor/cm-chessboard/assets/extensions/markers/markers.css" />
   <link rel="stylesheet" href="./vendor/cm-chessboard/assets/extensions/promotion-dialog/promotion-dialog.css" />
   <link rel="stylesheet" href="./review.css" />
+  <link rel="stylesheet" href="./batch-review.css" />
 </head>
 <body class="page-review">
   <header class="topbar">
@@ -96,6 +97,9 @@
       href="https://github.com/FrankieBiz/ChessBot/issues/new/choose">Report this problem</a>
   </div>
   <p id="trainingNotice" class="training-notice hidden" role="status"></p>
+  <!-- Reviewing many games: batch-ui.js fills the bar and the batchPanel in the games list. -->
+  <section id="batchBar" class="batch-bar hidden" aria-label="Review queue"></section>
+  <p id="batchStatus" class="sr-only" role="status"></p>
 
   <p id="moveAnnouncer" class="sr-only" aria-live="polite"></p>
 
@@ -243,6 +247,7 @@
           </div>
           <button id="gamesCloseBtn" class="btn btn-close" type="button" aria-label="Close games" title="Close (Esc)"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button>
         </header>
+        <div id="batchPanel" class="batch-panel hidden"></div>
         <div id="gamesFilter" class="games-filter hidden" role="group" aria-label="Time control">
           <button type="button" class="games-filter-btn" data-filter="all" aria-pressed="true">All</button>
           <button type="button" class="games-filter-btn" data-filter="bullet" aria-pressed="false">Bullet</button>

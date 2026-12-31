@@ -29,7 +29,7 @@ test("a move's review carries its grade, book move, reasons and readable lines",
   assert.equal(bad.book, null, "a losing move is never shown as book");
   assert.ok(bad.reasons, "an error is explained");
   assert.notEqual(bad.bestSan, "Ba4");
-  assert.equal(bad.playedPvSan, "Ba4");
+  assert.equal(bad.playedPvSan, "Ba4 Nf6");
   assert.equal(scoreMove(game, 7, { provisional: true }).provisional, true);
 });
 

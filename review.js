@@ -27,6 +27,9 @@ import {
 import { EnginePool, enginePoolSize } from "./engine-pool.js";
 import { runReview } from "./review-run.js";
 import { parseUci, pvToSan, scoreMove } from "./review-scoring.js";
+import { createBatchReview, isOwnList } from "./batch-review.js";
+import { createBatchUi } from "./batch-ui.js";
+import { normalizeSite } from "./game-sites.js";
 import { REVIEW_INDEX_KEY, describeGame, savePracticeReview, saveReviewIndex } from "./review-record.js";
 import { createReviewCache, snapshotReview } from "./review-cache.js";
 import { AI_PRESETS, CoachError, CoachRequests, coachEndpoint, coachErrorMessage, coachFetchError, coachReplyText, coachRequestBody, migrateCoachSettings } from "./coach-api.js";
@@ -1802,10 +1805,12 @@ function renderGamesBody() {
   dom.gamesBody.replaceChildren(content);
   dom.gamesBody.scrollTop = scrollTop;
   if (Number.isFinite(focusedIndex)) dom.gamesBody.querySelector(`.game-row[data-index="${focusedIndex}"]`)?.focus({ preventScroll: true });
+  batchUi.sync();
 }
 
 /** The last visited row, else the first row, else the panel heading. */
 function focusGamesTarget({ preventScroll = false } = {}) {
+  if (batchUi.focusSummary()) return;
   const rows = [...dom.gamesBody.querySelectorAll(".game-row")];
   const target = rows[games.lastIndex] ?? rows[0] ?? dom.gamesBody.querySelector(".games-state button") ?? dom.gamesTitle;
   focusGameRow(target, { preventScroll });
@@ -1827,7 +1832,8 @@ function setGamesFilter(filter, { focusList = false } = {}) {
   if (focusList) focusGamesTarget();
 }
 
-function openGameFromRow(row, index) {
+/** `ply` opens the game at that move; without it, at the move the list flags. */
+function openGameFromRow(row, index, ply = null) {
   const scrollTop = dom.gamesBody.scrollTop;
   const result = loadGameFromPayload({
     ...row.payload,
@@ -1838,7 +1844,7 @@ function openGameFromRow(row, index) {
   });
   if (!result.ok) {
     dom.gamesSummary.textContent = `Couldn't open that game. ${result.error}`;
-    return;
+    return result;
   }
   games.lastIndex = index;
   closeGamesPanel({ focusStrip: false, restore: false });
@@ -1846,9 +1852,11 @@ function openGameFromRow(row, index) {
   dom.gamesBackLabel.textContent = `Games by ${games.label}`;
   dom.gamesBackBar.classList.remove("hidden");
   const flagged = games.reviewIndex[row.id]?.flagged?.[row.color];
-  if (flagged && state.positions[flagged.ply]?.move?.san === flagged.san) goToPly(flagged.ply, false);
+  if (state.positions[ply]?.move) goToPly(ply, false);
+  else if (flagged && state.positions[flagged.ply]?.move?.san === flagged.san) goToPly(flagged.ply, false);
   runFullAnalysis();
   dom.gamesBackBtn.focus({ preventScroll: true });
+  return result;
 }
 
 /** From a game opened in the list, back to the same row with the filter and scroll kept. */
@@ -1881,6 +1889,67 @@ dom.emptyGamesBtn.addEventListener("click", () => {
   if (me) openGamesPanel(normalizeUsername(me), { label: me, opener: dom.emptyGamesBtn });
 });
 dom.emptyPgnBtn.addEventListener("click", () => openPgnModal());
+
+// ── Reviewing many games from the open list ────────────────────────────────────────────────────────
+const batch = createBatchReview({
+  area: trainingArea,
+  reviewCache,
+  engineId: STOCKFISH.id,
+  // One engine fewer than a review uses: that core stays free for the game on the board.
+  createPool: () => new EnginePool(() => new StockfishEngine(stockfish),
+    Math.max(1, enginePoolSize({ cores: navigator.hardwareConcurrency, memoryGB: navigator.deviceMemory }) - 1)),
+  onChange: (snapshot) => batchUi.update(snapshot),
+  onIndex: showReviewIndex,
+});
+
+// The account a ?batch= link found before any game was loaded.
+let startupAccount = "";
+/** The reader's own accounts. A list by one of them is saved for practice; anyone else's isn't. */
+const myAccounts = () => [state.savedUsername, state.gameMeta?.accountUsername, startupAccount].map((name) => ({ site: "chesscom", name }));
+
+const batchUi = createBatchUi({
+  batch,
+  dom: { gamesPanel: dom.gamesPanel, gamesBody: dom.gamesBody, panel: document.getElementById("batchPanel"),
+    bar: document.getElementById("batchBar"), status: document.getElementById("batchStatus") },
+  getList: () => {
+    const player = { site: normalizeSite(games.site), name: games.username, label: games.label };
+    const accounts = myAccounts();
+    return {
+      open: games.open, ready: games.status === "ok", player, rows: games.rows, own: isOwnList(player, accounts),
+      hasAccount: accounts.some(({ site, name }) => site === player.site && name),
+    };
+  },
+  openGame: (item, ply) => {
+    const result = openGameFromRow(item, filteredRows().findIndex((row) => row.id === item.id), ply);
+    return result.ok ? "" : `Couldn't open that game. ${result.error}`;
+  },
+  openList: (player) => openGamesPanel(player.name, { label: player.label, site: player.site }),
+  openSettings: () => {
+    openSettingsDrawer();
+    dom.fallbackUsernameInput.focus({ preventScroll: true });
+  },
+  focusList: () => focusGamesTarget(),
+});
+
+/** Practice links here with ?batch=10: open the reader's own games with the form ready. False without an account. */
+async function openOwnGamesForBatch(count) {
+  if (!knownAccount()) {
+    try {
+      startupAccount = (await trainingArea.get("activeGame")).activeGame?.accountUsername ?? "";
+    } catch {
+      // The account stays unknown.
+    }
+  }
+  const me = knownAccount() ?? (normalizeUsername(startupAccount) ? startupAccount.trim() : null);
+  if (!me) {
+    showTrainingNotice("Add your Chess.com username in Settings, then open your recent games to review several at once.");
+    return false;
+  }
+  dom.gameMetaSubtitle.textContent = "Choose which games to review";
+  batchUi.requestForm(count);
+  openGamesPanel(normalizeUsername(me), { label: me });
+  return true;
+}
 
 /** Before any game, the review panel is a short empty state; the scores and charts arrive with a game. */
 function renderReviewEmpty() {
@@ -2065,7 +2134,12 @@ async function runFullAnalysis({ fresh = false } = {}) {
 
   // The depth the finished review was searched at: a cached review can be deeper than asked for.
   let reviewDepth = depth;
+  // Queued games give way while this one needs the engines, and go on once it is saved: then a queue that holds this
+  // game finds it done instead of reviewing it again.
+  let resumeBatch = () => {};
+  const saves = [];
   const searchGame = async () => {
+    resumeBatch = batch.hold();
     dom.progressBarWrap.classList.remove("hidden");
     setProgress(0);
     dom.progressLabel.textContent = "Loading Stockfish 19…";
@@ -2125,10 +2199,10 @@ async function runFullAnalysis({ fresh = false } = {}) {
     } else {
       await searchGame();
       if (stale()) return;
-      void reviewCache.put(gameKey, snapshotReview({
+      saves.push(reviewCache.put(gameKey, snapshotReview({
         positions: state.positions, comparisons: state.comparisons, initialRoots: state.initialRoots, evals: state.evals,
         depth, engine: STOCKFISH.id,
-      }));
+      })));
     }
     state.isAnalyzing = false;
 
@@ -2147,7 +2221,7 @@ async function runFullAnalysis({ fresh = false } = {}) {
       goToPly(state.currentPly, false);
     }
     // One after the other: the practice save may prune to make room, and the index write must not take that room.
-    recordReviewedGame(runId, reviewDepth).then(() => recordReviewIndex(runId, reviewDepth));
+    saves.push(recordReviewedGame(runId, reviewDepth).then(() => recordReviewIndex(runId, reviewDepth)));
   } catch (err) {
     if (runId !== state.analysisRunId) return;
     pool?.abort();
@@ -2159,6 +2233,7 @@ async function runFullAnalysis({ fresh = false } = {}) {
     state.engineError = err.message || "Stockfish stopped.";
     dom.retryAnalysisBtn.classList.remove("hidden");
   } finally {
+    Promise.allSettled(saves).then(() => resumeBatch());
     if (runId === state.analysisRunId) {
       state.isAnalyzing = false;
       dom.reanalyzeBtn.disabled = false;
@@ -3817,6 +3892,8 @@ dom.saveSettingsBtn.addEventListener("click", async () => {
   state.savedUsername = fallbackUsername;
   renderPlayerStrips();
   renderReviewEmpty();
+  // The open list may just have become the reader's own.
+  batchUi.sync();
 
   try {
     await trainingArea.set({
@@ -4533,8 +4610,12 @@ async function bootstrap() {
   updateScoreboard();
   refreshPracticeBadge();
 
+  // A queue that a reload interrupted is offered, never started.
+  void batch.offerStored();
+
   // The Practice page links here with ?game=<gameKey>&ply=<ply> to open a saved game at that move.
   const params = new URLSearchParams(location.search);
+  if (params.has("batch") && await openOwnGamesForBatch(Number(params.get("batch")))) return;
   const startup = await openStartupGame({
     requestedGame: params.get("game"),
     trainingArea,
