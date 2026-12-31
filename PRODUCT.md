@@ -21,7 +21,7 @@ web
 
 ## Product Purpose
 
-ChessBot is a browser extension for Chrome and Firefox that reviews finished chess games. Its store name is **ChessBot: Offline Game Review**.
+ChessBot is a browser extension for Chrome and Firefox that reviews finished chess games. Its store name is **ChessBot: Free Chess Review & Analysis**.
 
 - Stockfish 19 grades every move with one of ten grades: Brilliant, Great, Best, Excellent, Good, Book, Inaccuracy, Mistake, Miss and Blunder.
 - Every Inaccuracy, Mistake, Miss and Blunder gets a reason in plain words, checked against the board and Stockfish's lines. The coach names a tactic only when the line wins material or mates.
@@ -70,7 +70,7 @@ These are hard limits. A change that crosses one is out of scope, however it is 
 
 ## Brand Commitments
 
-- **Name.** ChessBot. The store name is ChessBot: Offline Game Review, and the button on Chess.com reads **ChessBot Review**.
+- **Name.** ChessBot. The store name is ChessBot: Free Chess Review & Analysis (see [store/README.md](store/README.md)), and the button on Chess.com reads **ChessBot Review**.
 - **Mark.** A green knight on a dark square (`icons/`, `icons/brand-mark.svg`).
 - **Voice.** Plain words and short, concrete sentences that say what happened on the board, such as "Black wins your queen and your bishop for a rook and a pawn". Grades and numbers are stated, not dramatised.
 - **Independence.** Do not borrow Chess.com's or Lichess's names, marks or visual identity beyond what is needed to say where a game came from.

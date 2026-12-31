@@ -1,0 +1,11 @@
+{
+  "extensionName": {
+    "message": "ChessBot: Phân tích cờ vua miễn phí"
+  },
+  "extensionDescription": {
+    "message": "Lý do đã kiểm chứng cho mỗi sai lầm trong ván Chess.com và Lichess. Miễn phí, không giới hạn, không cần tài khoản. Xem lỗi lặp lại."
+  },
+  "actionTitle": {
+    "message": "Mở ChessBot"
+  }
+}

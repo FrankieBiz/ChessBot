@@ -1,0 +1,11 @@
+{
+  "extensionName": {
+    "message": "ChessBot: бесплатный анализ шахматных партий"
+  },
+  "extensionDescription": {
+    "message": "Проверенная причина каждой ошибки в ваших партиях на Chess.com и Lichess. Бесплатно, без лимитов и аккаунта. Видно, что повторяется."
+  },
+  "actionTitle": {
+    "message": "Открыть ChessBot"
+  }
+}

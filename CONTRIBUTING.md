@@ -26,6 +26,10 @@ npm run build
 
 Load `dist/chrome` as an unpacked extension in Chrome, or `dist/firefox/manifest.json` as a temporary add-on in Firefox. Rebuild after each change, then reload the extension.
 
+## Translations
+
+The store name and summary are in `_locales/<language>/messages.json` and the store descriptions in `store/translations/`. They haven't been checked by native speakers, so corrections are welcome. `npm test` checks the lengths. The app itself is in English for now.
+
 ## Code guidelines
 
 - **Keep logic in pure modules.** Grading, tactics, drills, and the models are plain functions with no DOM or browser APIs, so they can be tested in Node.js. `review.js` should stay a thin layer that wires them to the page.
@@ -48,7 +52,7 @@ The existing sections in `docs/benchmarks.md` show the expected format.
 
 - The version lives in `package.json`. The build stamps it into both browser manifests and the zip names.
 - Record user-facing changes under **Unreleased** in [CHANGELOG.md](CHANGELOG.md).
-- A release bumps the version, moves the changelog entries under the new version, and tags the commit `vX.Y.Z`. The GitHub release attaches the Chrome and Firefox zips from `npm run build`.
+- A release bumps the version, moves the changelog entries under the new version, and tags the commit `vX.Y.Z`. Pushing the tag builds the packages and publishes the GitHub release. [docs/releasing.md](docs/releasing.md) has the steps, including the stores.
 
 ## Commit messages
 

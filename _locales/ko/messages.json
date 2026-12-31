@@ -1,0 +1,11 @@
+{
+  "extensionName": {
+    "message": "ChessBot: 무료 체스 분석 및 복기"
+  },
+  "extensionDescription": {
+    "message": "Chess.com과 Lichess 대국의 실수마다 보드에서 확인한 이유를 알려 줍니다. 무료, 횟수 제한 없음, 계정 불필요. 반복되는 실수도 보여 줍니다."
+  },
+  "actionTitle": {
+    "message": "ChessBot 열기"
+  }
+}

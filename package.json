@@ -1,9 +1,9 @@
 {
   "name": "chessbot-local-game-review",
   "version": "3.14.0",
-  "description": "Private, offline chess game review with full-strength Stockfish 19 in the browser",
+  "description": "Free chess review for Chess.com, Lichess and PGN games: a checked reason for every mistake, with Stockfish 19 running on your own computer",
   "license": "GPL-3.0-or-later",
-  "homepage": "https://github.com/FrankieBiz/ChessBot#readme",
+  "homepage": "https://frankiebiz.github.io/ChessBot/",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/FrankieBiz/ChessBot.git"
@@ -11,6 +11,16 @@
   "bugs": {
     "url": "https://github.com/FrankieBiz/ChessBot/issues"
   },
+  "keywords": [
+    "chess",
+    "chess-analysis",
+    "browser-extension",
+    "chess.com",
+    "lichess",
+    "stockfish",
+    "pgn",
+    "spaced-repetition"
+  ],
   "private": true,
   "type": "module",
   "scripts": {
