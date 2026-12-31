@@ -68,7 +68,7 @@ import { computeDecisionQuality } from "./decision-quality.js";
 import { drillHint, drillPrompt, drillRejection, drillSuccess, judgeDrillAttempt } from "./drills.js";
 import { addDays, dueCount, localDate } from "./deck.js";
 import { confirmedSide } from "./weakness.js";
-import { gameKeyFor, loadTraining, pageStorage, webStorageArea } from "./training-store.js";
+import { gameKeyFor, loadTraining, movedGame, pageStorage, webStorageArea } from "./training-store.js";
 import { describeVariation, moveToUci, parseUciMove, replayVariation } from "./variation.js";
 import {
   HUMAN_MOVE_SEARCH_DEPTH, candidateCpScores, candidateScores, forecastHumanMoves, humanContext, moveFeatureRows,
@@ -3574,7 +3574,9 @@ async function refreshSavedPuzzles() {
   try {
     const [gameKey, data] = await Promise.all([currentGameKey(), loadTraining(trainingArea)]);
     if (runId !== state.analysisRunId) return;
-    state.savedPuzzles = savedPuzzles(data.puzzles.values(), gameKey);
+    // A pasted game that is saved under its site's key keeps its puzzles there.
+    const savedKey = data.games.has(gameKey) ? gameKey : movedGame(data.games.values(), gameKey)?.gameKey ?? gameKey;
+    state.savedPuzzles = savedPuzzles(data.puzzles.values(), savedKey);
   } catch {
     // Without a readable practice store the recap leaves the line out.
     if (runId !== state.analysisRunId) return;

@@ -94,6 +94,8 @@ export function saveReview(area, review) {
   return withPracticeLock(() => saveReviewLocked(area, review));
 }
 
+const savedGames = (all) => Object.entries(all).filter(([name]) => name.startsWith(GAME_PREFIX)).map(([, game]) => game);
+
 /** The saved game that was stored under `gameKey` before it moved to its site's key (claimGameKey), or null. */
 export function movedGame(games, gameKey) {
   if (!String(gameKey).startsWith("pgn:")) return null;
@@ -226,8 +228,7 @@ function storedPuzzleKey(all, id) {
   const key = puzzleStorageKey(id);
   if (key in all) return key;
   const split = String(id).lastIndexOf(":");
-  const games = Object.entries(all).filter(([name]) => name.startsWith(GAME_PREFIX)).map(([, game]) => game);
-  const game = movedGame(games, String(id).slice(0, split));
+  const game = movedGame(savedGames(all), String(id).slice(0, split));
   return game ? puzzleStorageKey(puzzleId(game.gameKey, String(id).slice(split + 1))) : key;
 }
 
@@ -428,7 +429,16 @@ export function hasMoves(game, { initialFen, history }) {
 export async function claimGameKey(area, { gameId, headers, initialFen, history }) {
   const key = await gameKeyFor({ gameId, headers, initialFen, history });
   const movesKey = await gameKeyFor({ initialFen, history });
-  return key === movesKey ? key : withPracticeLock(() => claimLocked(area, { key, movesKey, fromSite: Boolean(siteOfGame(gameId)), initialFen, history }));
+  return withPracticeLock(() => (key === movesKey ? claimMoved(area, { movesKey, initialFen, history })
+    : claimLocked(area, { key, movesKey, fromSite: Boolean(siteOfGame(gameId)), initialFen, history })));
+}
+
+/** A plain PGN of a game that has moved to its site's key belongs there too, or the game would be stored twice. */
+async function claimMoved(area, { movesKey, initialFen, history }) {
+  const all = await area.get(null);
+  if (gameStorageKey(movesKey) in all) return movesKey;
+  const moved = movedGame(savedGames(all), movesKey);
+  return moved && hasMoves(moved, { initialFen, history }) ? moved.gameKey : movesKey;
 }
 
 async function claimLocked(area, { key, movesKey, fromSite, initialFen, history }) {

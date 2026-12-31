@@ -42,7 +42,7 @@ ChessBot 4.0 works with Lichess as well as Chess.com, runs in the browser withou
 - A game opened from its site, from a link and as a PGN is one game in Practice, not three. A PGN copied before the game ended no longer stands in for the finished game.
 - Clocks are kept for classical and very short games, and for a PGN without a time control. They used to be dropped.
 - An explanation no longer counts a promoted pawn as a piece won, or a trade that is still going on as a loss.
-- The annotated PGN names the depth the review used, and gives the reason for each mistake.
+- The annotated PGN names the depth the review used, and gives the reason for a mistake when ChessBot found one.
 - The ChessBot Review button on Chess.com no longer depends on the site being in English.
 
 **Permissions.** ChessBot now also uses `activeTab`, to read the address of the page when you select the toolbar button, and `scripting`, to add the Lichess button if you turn it on. Neither shows a warning, and updating doesn't turn the extension off.

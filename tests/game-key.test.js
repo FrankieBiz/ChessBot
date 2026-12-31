@@ -4,6 +4,10 @@ import { test } from "node:test";
 import { applyCredit, emptyProgress, PROGRESS_KEY } from "../progress.js";
 import { TRAINING_VERSION, claimGameKey, gameKeyFor, loadTraining, movedGame, saveResult, saveReview } from "../training-store.js";
 import { openStartupGame } from "../review-start.js";
+import { savePracticeReview } from "../review-record.js";
+import { parseReviewGame } from "../analysis.js";
+import { scoreGame } from "../review-scoring.js";
+import { fakeResults } from "./fixtures/batch.js";
 
 const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 const HISTORY = ["e2e4", "e7e5", "g1f3", "b8c6"];
@@ -170,4 +174,39 @@ test("a link and an open puzzle from before a game moved still find it", async (
   assert.deepEqual(area.data[`training:card:${SITE_KEY}:3`].schedule, after);
   assert.equal(`training:card:${MOVES_KEY}:3` in area.data, false);
   assert.equal((await saveResult(area, { id: `${MOVES_KEY}:9`, before: card.schedule, after, today: "2026-12-31", outcome: "pass", token: "t2" })).status, "removed");
+});
+
+test("a pasted game that moved to its site's key is never saved a second time", async () => {
+  const { positions, headers } = parseReviewGame(MOVES);
+  const save = (area, depth, meta, tags = headers) => {
+    const { comparisons, roots } = fakeResults(positions, { errors: [3], depth });
+    const moveReviews = scoreGame({ positions, bookMoves: [], comparisons, initialRoots: roots });
+    return savePracticeReview({
+      area, review: { positions, evals: roots, initialRoots: roots, moveReviews }, headers: tags, playedColor: "w", depth, today: "2026-12-31",
+      meta: { gameId: "manual-1", pgn: MOVES, white: { username: "Me" }, black: { username: "Rival" }, ...meta },
+    });
+  };
+  const only = async (area) => {
+    const { games, puzzles } = await loadTraining(area);
+    return [[...games.keys()], [...puzzles.keys()], [...puzzles.values()].map(({ schedule: { attempts } }) => attempts)];
+  };
+  // Pasted at depth 16 and practised once, then reviewed from the site: shallower, as in the queue, or as deep.
+  for (const siteDepth of [12, 16]) {
+    const area = new Area();
+    await save(area, 16, {});
+    const id = `training:card:${MOVES_KEY}:3`;
+    area.data[id].schedule = schedule({ step: 1, attempts: 1, due: "2027-01-03" });
+    assert.equal(await save(area, siteDepth, { gameId: "123456789" }), siteDepth === 12 ? "kept" : "saved");
+    const expected = [[SITE_KEY], [`${SITE_KEY}:3`], [1]];
+    assert.deepEqual(await only(area), expected);
+    // Through the old Practice link, the current one, and by pasting it again.
+    for (const key of [MOVES_KEY, SITE_KEY]) {
+      let payload;
+      await openStartupGame({ params: new URLSearchParams({ game: key }), area, loadTraining, load: (game) => { payload = game; return { ok: true }; } });
+      await save(area, 16, payload);
+      assert.deepEqual(await only(area), expected);
+    }
+    await save(area, 18, { gameId: "manual-7" });
+    assert.deepEqual(await only(area), expected);
+  }
 });
