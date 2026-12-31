@@ -125,3 +125,21 @@ test("a supported peer summary sums pre-move probabilities for the chosen side",
   assert.equal(peerPerformance({ ...input, headers: { ...headers, Result: "*" } }), null);
   assert.equal(peerPerformance({ ...input, moveReviews: moveReviews.slice(0, 11) }), null);
 });
+
+test("games exported from Lichess today compare with each other, and with the older export", () => {
+  const lichess = (id, accuracy, { current = true, ...options } = {}) => review(`lichess:${id}`, accuracy, {
+    gameId: "manual-1", timeClass: "Custom PGN", ...options,
+    pgn: current
+      ? `[Event "rated blitz game"]\n[Site "https://lichess.org/game/${id}"]\n[White "BlitzFan"]\n[Black "Opponent"]\n[GameId "${id}"]\n\n1. e4 e5 1-0`
+      : `[Event "Rated Blitz game"]\n[Site "https://lichess.org/${id}"]\n[White "BlitzFan"]\n[Black "Opponent"]\n\n1. e4 e5 1-0`,
+  });
+  const current = lichess("TJxUmbWK", 89);
+  const earlier = [61, 90, 76, 90, 83].map((accuracy, index) => lichess(`abcdefg${index}`, accuracy, { current: index % 2 === 0 }));
+  const compared = comparePersonalPerformance({ current, history: earlier });
+  assert.deepEqual([compared.medianAccuracy, compared.games, compared.timeClass, compared.pool], [83, 5, "blitz", "lichess"]);
+  // The same player's Chess.com games stay a separate history.
+  assert.equal(comparePersonalPerformance({ current, history }), null);
+  // A game opened through the Lichess API is in the same history as one that was pasted.
+  const opened = lichess("TJxUmbWZ", 70, { gameId: "lichess:TJxUmbWZ", timeClass: "blitz" });
+  assert.equal(comparePersonalPerformance({ current, history: [...earlier.slice(1), opened] }).games, 5);
+});

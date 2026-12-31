@@ -1,6 +1,9 @@
 import { difficultyFeatures, readLichessRatings } from "./difficulty-model.js";
 import { ACCURACY_MODEL_VERSION } from "./engine.js";
+import { siteKeyFromHeaders, siteOfHeaders } from "./game-identity.js";
+import { siteOfGame } from "./game-sites.js";
 import { PEER_PERFORMANCE } from "./performance-data.js";
+import { readTimeControl } from "./practical-model.js";
 
 const MIN_DECISIONS = 12;
 const MIN_PRIOR_GAMES = 5;
@@ -12,26 +15,17 @@ const MODEL_SOUND_LOSS = 5;
 const KNOWN_SPEEDS = new Set(["ultrabullet", "bullet", "blitz", "rapid", "classical", "daily", "correspondence"]);
 const UNKNOWN_PLAYERS = new Set(["?", "-", "white", "black", "player", "anonymous", "unknown"]);
 const FINAL_RESULTS = new Set(["1-0", "0-1", "1/2-1/2"]);
-const LICHESS_GAME = /^https:\/\/lichess\.org\/[a-zA-Z0-9]{8}(?:\/)?$/;
 
 function headerTags(pgn) {
   const headers = {};
   for (const raw of (typeof pgn === "string" ? pgn : "").split(/\r?\n/)) {
     const line = raw.trim();
     if (!line) continue;
-    const tag = line.match(/^\[(White|Black|TimeControl|Site|Event|Result)\s+"((?:\\.|[^"\\])*)"\]$/);
+    const tag = line.match(/^\[(White|Black|TimeControl|Site|Link|GameId|Event|Result)\s+"((?:\\.|[^"\\])*)"\]$/);
     if (tag) headers[tag[1]] = tag[2].replace(/\\(["\\])/g, "$1");
     else if (!line.startsWith("[")) break;
   }
   return headers;
-}
-
-function recordedControl(value) {
-  const parts = typeof value === "string" && value.trim().match(/^(\d+)(?:\+(\d+))?$/);
-  if (!parts) return null;
-  const base = Number(parts[1]);
-  const increment = Number(parts[2] ?? 0);
-  return [base, increment].every(Number.isSafeInteger) && base + increment > 0 ? { base, increment } : null;
 }
 
 function lichessSpeed({ base, increment }) {
@@ -42,14 +36,6 @@ function lichessSpeed({ base, increment }) {
   return seconds < 1500 ? "rapid" : "classical";
 }
 
-function siteHost(site) {
-  try {
-    return new URL(site).hostname.toLowerCase();
-  } catch {
-    return site;
-  }
-}
-
 function playedAt(game) {
   const date = game.date;
   if (typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
@@ -57,6 +43,16 @@ function playedAt(game) {
     if (Number.isFinite(stamp) && new Date(stamp).toISOString().slice(0, 10) === date) return stamp;
   }
   return Number.isFinite(game.reviewedAt) ? game.reviewedAt : null;
+}
+
+/**
+ * The history a game belongs to: "chess.com", "lichess" or "offline". A Lichess address that names no single game
+ * (a study, say) is offline: its moves need not be a rated game's.
+ */
+function ratingPool(gameId, headers) {
+  const site = siteOfGame(gameId) ?? siteKeyFromHeaders(headers)?.split(":")[0];
+  if (site) return site === "chesscom" ? "chess.com" : "lichess";
+  return siteOfHeaders(headers) === "chesscom" ? "chess.com" : "offline";
 }
 
 function personalProfile(game) {
@@ -71,15 +67,12 @@ function personalProfile(game) {
   const date = playedAt(game);
   if (!player || UNKNOWN_PLAYERS.has(player) || date === null) return null;
 
-  const site = headers.Site?.trim().toLowerCase() ?? "";
-  const host = siteHost(site);
-  const onChessCom = /^\d+$/.test(String(game.gameId ?? "")) || host === "chess.com" || host === "www.chess.com";
-  const pool = onChessCom ? "chess.com" : LICHESS_GAME.test(site) ? "lichess" : "offline";
-  const clock = recordedControl(game.timeControl) ?? recordedControl(headers.TimeControl);
+  const pool = ratingPool(game.gameId, headers);
+  const clock = readTimeControl(game.timeControl) ?? readTimeControl(headers.TimeControl);
   const declaredSpeed = typeof game.timeClass === "string" ? game.timeClass.trim().toLowerCase() : null;
   let timeClass = KNOWN_SPEEDS.has(declaredSpeed) ? declaredSpeed : null;
   if (pool === "lichess" && !timeClass) {
-    const eventSpeed = headers.Event?.match(/^(?:Rated|Casual) (\w+) game$/)?.[1].toLowerCase();
+    const eventSpeed = headers.Event?.match(/^(?:Rated|Casual) (\w+) game$/i)?.[1].toLowerCase();
     timeClass = KNOWN_SPEEDS.has(eventSpeed) ? eventSpeed : clock ? lichessSpeed(clock) : null;
   }
 
@@ -90,7 +83,7 @@ function personalProfile(game) {
   } else if (pool === "offline") {
     return null;
   }
-  return timeClass ? { player, pool, timeClass, date, source: pool === "offline" ? site : pool } : null;
+  return timeClass ? { player, pool, timeClass, date, source: pool === "offline" ? headers.Site?.trim().toLowerCase() ?? "" : pool } : null;
 }
 
 /** Compare the game to the player's recent same-pool and same-clock-depth review history. */
@@ -144,9 +137,9 @@ export function peerDecisionPrediction(before, initialRoot, color, models = PEER
 /** Sum observed and expected sound decisions for a finished review in a tested Lichess group. */
 export function peerPerformance({ positions, moveReviews, color, headers, depth, models = PEER_PERFORMANCE }) {
   if (depth !== REVIEW_DEPTH || (color !== "w" && color !== "b") ||
-      !LICHESS_GAME.test(headers?.Site ?? "") || !FINAL_RESULTS.has(headers.Result) ||
+      !siteKeyFromHeaders(headers)?.startsWith("lichess:") || !FINAL_RESULTS.has(headers.Result) ||
       (headers.Variant && headers.Variant !== "Standard") || headers.WhiteTitle === "BOT" || headers.BlackTitle === "BOT") return null;
-  const timeClass = headers.Event?.match(/^Rated (Bullet|Blitz|Rapid) game$/)?.[1].toLowerCase();
+  const timeClass = headers.Event?.match(/^Rated (Bullet|Blitz|Rapid) game$/i)?.[1].toLowerCase();
   const rating = readLichessRatings(headers)?.[color];
   if (!supportsRating(models[timeClass], rating)) return null;
 
