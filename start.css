@@ -211,3 +211,8 @@
 @media (max-width: 600px), (pointer: coarse) {
   .start-site span { min-height: 44px; }
 }
+
+/* Stacked layouts: until a game is open there is nothing to see on the board, so the way to open one comes first. */
+@media (max-width: 980px) {
+  .page-review .studio:has(> .inspector.no-game) > .inspector { order: -1; }
+}
