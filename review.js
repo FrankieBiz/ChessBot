@@ -27,7 +27,7 @@ import {
 } from "./analysis.js";
 import { EnginePool, enginePoolSize } from "./engine-pool.js";
 import { runReview } from "./review-run.js";
-import { createReviewCache, snapshotReview } from "./review-cache.js";
+import { createReviewCache, snapshotFits, snapshotReview, unpackSnapshot } from "./review-cache.js";
 import { AI_PRESETS, CoachError, CoachRequests, coachEndpoint, coachErrorMessage, coachFetchError, coachReplyText, coachRequestBody, migrateCoachSettings } from "./coach-api.js";
 import { coachEvidence } from "./coach-evidence.js";
 import { findTactic, reviewTactics } from "./motifs.js";
@@ -53,7 +53,7 @@ import { trainingPriority } from "./practical-model.js";
 import { computeDecisionQuality } from "./decision-quality.js";
 import { drillHint, drillPrompt, drillRejection, drillSuccess, judgeDrillAttempt } from "./drills.js";
 import { dueCount, localDate, puzzlesFromDecisions } from "./deck.js";
-import { confirmedSide, gameAccuracy, gameDate, pgnSideFor, summarizeGame, userDecisions, userResult } from "./weakness.js";
+import { confirmedSide, gameAccuracy, gameDate, summarizeGame, userDecisions, userResult } from "./weakness.js";
 import { gameKeyFor, loadTraining, saveReview, webStorageArea } from "./training-store.js";
 import { describeVariation, moveToUci, parseUciMove, replayVariation } from "./variation.js";
 import {
@@ -63,9 +63,13 @@ import { HUMAN_MOVE_MODEL } from "./human-move-data.js";
 import { StockfishSource } from "./engine-source.js";
 import { STOCKFISH } from "./vendor/stockfish/engine-config.js";
 import { MoveListSync } from "./move-list-sync.js";
-import { loadRecentGame, openStartupGame, practiceSaveNotice, recordedRating, stoppedReviewCard } from "./review-start.js";
+import { openStartupGame, practiceSaveNotice, recordedRating, rememberRecentGame, stoppedReviewCard } from "./review-start.js";
+import { DEFAULT_SITE, SITES, createSiteClients, siteOfGame } from "./game-sites.js";
+import { ANONYMOUS, LichessError } from "./lichess-games.js";
+import { createStartPanel } from "./start-panel.js";
+import { EXAMPLE_REVIEW } from "./example-review.js";
 import {
-  ChessComError, TIME_CLASSES, createChessComClient, flaggedMoveText, initialsFor, normalizeUsername, pruneReviewIndex,
+  ChessComError, TIME_CLASSES, flaggedMoveText, initialsFor, pruneReviewIndex,
   reviewSummary, tally,
 } from "./player-games.js";
 
@@ -238,8 +242,8 @@ const state = {
   drillSolved: false,
   drillChecking: false,
 
-  // The saved Chess.com username from Settings, and the way back to a games list row (see backToGames).
-  savedUsername: "",
+  // The player's own usernames by site, and the way back to a games list row (see backToGames).
+  accounts: { chesscom: "", lichess: "" },
   gamesReturn: null,
   // Each side's game accuracy for the loaded game, as the scoreboard shows it.
   gameAccuracy: { w: null, b: null },
@@ -381,14 +385,11 @@ const dom = {
   gamesCloseBtn: document.getElementById("gamesCloseBtn"),
   gamesFilter: document.getElementById("gamesFilter"),
   gamesBody: document.getElementById("gamesBody"),
+  gamesClaim: document.getElementById("gamesClaim"),
+  gamesClaimBtn: document.getElementById("gamesClaimBtn"),
   gamesBackBar: document.getElementById("gamesBackBar"),
   gamesBackBtn: document.getElementById("gamesBackBtn"),
   gamesBackLabel: document.getElementById("gamesBackLabel"),
-  reviewEmpty: document.getElementById("reviewEmpty"),
-  emptyGamesBtn: document.getElementById("emptyGamesBtn"),
-  emptyPgnBtn: document.getElementById("emptyPgnBtn"),
-  emptySettingsBtn: document.getElementById("emptySettingsBtn"),
-  emptyUsernameHint: document.getElementById("emptyUsernameHint"),
 
   coachCard: document.getElementById("coachCard"),
   moveBadge: document.getElementById("moveBadge"),
@@ -501,19 +502,14 @@ const dom = {
   aiModelInput: document.getElementById("aiModelInput"),
   aiApiKeyInput: document.getElementById("aiApiKeyInput"),
   fallbackUsernameInput: document.getElementById("fallbackUsernameInput"),
+  lichessUsernameInput: document.getElementById("lichessUsernameInput"),
+  accountsSavedMsg: document.getElementById("accountsSavedMsg"),
+  lichessButtonField: document.getElementById("lichessButtonField"),
+  lichessOnBtn: document.getElementById("lichessOnBtn"),
+  lichessOffBtn: document.getElementById("lichessOffBtn"),
   saveSettingsBtn: document.getElementById("saveSettingsBtn"),
   settingsSavedMsg: document.getElementById("settingsSavedMsg"),
 
-  pgnModalBackdrop: document.getElementById("pgnModalBackdrop"),
-  pgnErrorBanner: document.getElementById("pgnErrorBanner"),
-  closePgnModalBtn: document.getElementById("closePgnModalBtn"),
-  cancelPgnBtn: document.getElementById("cancelPgnBtn"),
-  loadPgnConfirmBtn: document.getElementById("loadPgnConfirmBtn"),
-  pgnColorSelect: document.getElementById("pgnColorSelect"),
-  pgnPracticeCheck: document.getElementById("pgnPracticeCheck"),
-  pgnTextarea: document.getElementById("pgnTextarea"),
-  recentGamesWrap: document.getElementById("recentGamesWrap"),
-  recentGamesList: document.getElementById("recentGamesList"),
 };
 
 function applyBoardTheme(themeName) {
@@ -674,10 +670,6 @@ function switchTab(tabName) {
   renderDeepCheck(state.currentPly);
 }
 
-dom.pgnTextarea.addEventListener("input", () => {
-  const side = pgnSideFor(dom.pgnTextarea.value, [dom.fallbackUsernameInput.value]);
-  if (side) dom.pgnColorSelect.value = side;
-});
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) refreshPracticeBadge();
 });
@@ -1304,7 +1296,7 @@ function loadGameFromPayload(payload) {
     accountUsername: payload.accountUsername,
     white: { username: whiteName },
     black: { username: blackName },
-  }, dom.fallbackUsernameInput.value);
+  }, accountNames(payload));
 
   state.gameMeta = {
     ...payload,
@@ -1377,22 +1369,24 @@ function loadGameFromPayload(payload) {
 // ── Player identity beside the board ──────────────────────────────────────────────────────────────
 // A Chess.com player is one button: photo, handle, rating and Games. A pasted PGN's names are unverified and
 // stay plain labels, as do the generic labels before a game.
-const chessCom = createChessComClient();
+const siteClients = createSiteClients();
 // Photos by handle: undefined before asking, null for none (or one that failed to load), else the URL.
 const avatars = new Map();
 const avatarRequests = new Set();
 
-/** A game that came from Chess.com: the background script and the games list both give it a numeric game ID. */
-function isChessComGame(meta) {
-  return /^\d+$/.test(String(meta?.gameId ?? ""));
-}
-
-/** The reader's own Chess.com handle, as typed, when the page knows it. */
-function knownAccount() {
-  for (const name of [state.gameMeta?.accountUsername, state.savedUsername]) {
-    if (normalizeUsername(name)) return name.trim();
+/** The reader's own handle on a site, as typed, when the page knows it. */
+function knownAccount(site) {
+  const signedIn = siteOfGame(state.gameMeta?.gameId) === site ? state.gameMeta?.accountUsername : null;
+  for (const name of [signedIn, state.accounts[site]]) {
+    if (SITES[site].normalizeName(name)) return name.trim();
   }
   return null;
+}
+
+/** The names that can be the reader in this game: their name on its site, or either name for a pasted PGN. */
+function accountNames(meta) {
+  const site = siteOfGame(meta?.gameId);
+  return (site ? [state.accounts[site]] : Object.values(state.accounts)).filter(Boolean);
 }
 
 function attachPhoto(box, url, handle) {
@@ -1417,7 +1411,7 @@ async function requestAvatar(handle) {
   avatarRequests.add(handle);
   let url = null;
   try {
-    url = (await chessCom.profile(handle))?.avatar ?? null;
+    url = (await siteClients.chesscom.profile(handle))?.avatar ?? null;
   } catch {
     url = null;
   }
@@ -1428,15 +1422,17 @@ async function requestAvatar(handle) {
   }
 }
 
-/** A square photo with the handle's initials underneath, shown until (and unless) the photo loads. */
-function fillAvatar(box, handle, label = handle) {
+/** A square photo with the handle's initials underneath, shown until (and unless) the photo loads. Lichess has no photos. */
+function fillAvatar(box, handle, label = handle, site = DEFAULT_SITE) {
   box.replaceChildren();
   box.classList.remove("has-photo");
-  box.dataset.avatarFor = handle;
+  if (site === "chesscom") box.dataset.avatarFor = handle;
+  else delete box.dataset.avatarFor;
   const initials = document.createElement("span");
   initials.className = "player-initials";
   initials.textContent = initialsFor(label);
   box.append(initials);
+  if (site !== "chesscom") return box;
   const url = avatars.get(handle);
   if (url) attachPhoto(box, url, handle);
   else if (url === undefined) requestAvatar(handle);
@@ -1448,21 +1444,26 @@ function identityFor(color) {
   const meta = state.gameMeta;
   if (meta) {
     const player = color === "w" ? meta.white : meta.black;
+    const site = siteOfGame(meta.gameId);
     return {
       label: player.username,
-      handle: isChessComGame(meta) ? normalizeUsername(player.username) : null,
+      site,
+      // The computer and players without an account have no games list.
+      handle: site && player.username !== ANONYMOUS ? SITES[site].normalizeName(player.username) : null,
       rating: player.rating,
       ratingSource: player.ratingSource,
     };
   }
   if (color === state.orientation) {
-    const me = knownAccount();
-    return me ? { label: me, handle: normalizeUsername(me) } : { label: "You" };
+    const site = Object.keys(SITES).find((id) => knownAccount(id));
+    if (!site) return { label: "You" };
+    const me = knownAccount(site);
+    return { label: me, site, handle: SITES[site].normalizeName(me) };
   }
   return { label: "Opponent" };
 }
 
-function playerIdentity({ label, handle, rating, ratingSource }, color) {
+function playerIdentity({ label, site, handle, rating, ratingSource }, color) {
   const element = document.createElement(handle ? "button" : "div");
   element.className = "player-id";
   const swatch = document.createElement("span");
@@ -1473,14 +1474,15 @@ function playerIdentity({ label, handle, rating, ratingSource }, color) {
     element.type = "button";
     element.classList.add("is-link");
     element.dataset.username = handle;
+    element.dataset.site = site;
     element.dataset.label = label;
     element.title = `${label}'s recent games`;
     element.setAttribute("aria-controls", "gamesPanel");
-    element.setAttribute("aria-expanded", String(games.open && games.username === handle));
+    element.setAttribute("aria-expanded", String(games.open && games.username === handle && games.site === site));
     const avatar = document.createElement("span");
     avatar.className = "player-avatar";
     avatar.setAttribute("aria-hidden", "true");
-    element.append(fillAvatar(avatar, handle, label));
+    element.append(fillAvatar(avatar, handle, label, site));
   }
   const name = document.createElement("span");
   name.className = "player-name";
@@ -1498,7 +1500,7 @@ function playerIdentity({ label, handle, rating, ratingSource }, color) {
     cue.className = "player-games-cue";
     cue.innerHTML = '<span class="cue-text">Games</span><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>';
     element.append(cue);
-    element.addEventListener("click", () => toggleGamesPanel(handle, element));
+    element.addEventListener("click", () => toggleGamesPanel(handle, site, element));
   }
   return element;
 }
@@ -1522,6 +1524,7 @@ function stripButtonFor(handle) {
 const REVIEW_INDEX_KEY = "gamesReviewIndex";
 const games = {
   open: false,
+  site: DEFAULT_SITE,
   username: null,
   label: "",
   status: "idle",
@@ -1535,7 +1538,7 @@ const games = {
   returnPly: 0,
   returnPositions: null,
   opener: null,
-  // Review summaries by Chess.com game ID: each side's accuracy and the move worth opening at.
+  // Review summaries by game ID: each side's accuracy and the move worth opening at.
   reviewIndex: {},
 };
 const GAMES_FRESH_MS = 5 * 60 * 1000;
@@ -1562,10 +1565,10 @@ async function loadReviewIndex() {
   }
 }
 
-/** Remember a finished Chess.com review's accuracies and flagged moves, so the games list can show them. */
+/** Remember a finished review's accuracies and flagged moves, so the games list can show them. */
 async function recordReviewIndex(runId, depth) {
   const meta = state.gameMeta;
-  if (!isChessComGame(meta)) return;
+  if (!siteOfGame(meta?.gameId)) return;
   const summary = reviewSummary({
     positions: state.positions, moveReviews: state.moveReviews, accuracy: state.gameAccuracy, depth, reviewedAt: Date.now(),
   });
@@ -1583,20 +1586,21 @@ async function recordReviewIndex(runId, depth) {
 
 function setStripsExpanded() {
   for (const button of document.querySelectorAll(".player-strip .player-id.is-link")) {
-    button.setAttribute("aria-expanded", String(games.open && games.username === button.dataset.username));
+    button.setAttribute("aria-expanded", String(games.open && games.username === button.dataset.username && games.site === button.dataset.site));
   }
 }
 
-function toggleGamesPanel(handle, opener) {
-  if (games.open && games.username === handle) {
+function toggleGamesPanel(handle, site, opener) {
+  if (games.open && games.username === handle && games.site === site) {
     closeGamesPanel();
     return;
   }
-  openGamesPanel(handle, { label: opener?.dataset.label || handle, opener });
+  openGamesPanel(handle, { site, label: opener?.dataset.label || handle, opener });
 }
 
-function openGamesPanel(handle, { label = handle, opener = null, restore = null } = {}) {
-  const switching = games.username !== handle;
+function openGamesPanel(handle, { site = DEFAULT_SITE, label = handle, opener = null, restore = null } = {}) {
+  const switching = games.username !== handle || games.site !== site;
+  startPanel.close();
   if (!games.open) {
     games.returnTab = state.activeTab;
     games.returnPly = state.currentPly;
@@ -1606,7 +1610,7 @@ function openGamesPanel(handle, { label = handle, opener = null, restore = null 
   games.open = true;
   if (switching) {
     games.requestId++;
-    Object.assign(games, { username: handle, label, status: "idle", rows: [], error: null, filter: "all", lastIndex: -1, loadedAt: 0 });
+    Object.assign(games, { site, username: handle, label, status: "idle", rows: [], error: null, filter: "all", lastIndex: -1, loadedAt: 0 });
   }
   if (restore) {
     games.filter = restore.filter;
@@ -1620,7 +1624,8 @@ function openGamesPanel(handle, { label = handle, opener = null, restore = null 
   fadeIn(dom.gamesPanel);
   dom.gamesHandle.textContent = games.label;
   dom.gamesTitle.title = `Games by ${games.label}`;
-  fillAvatar(dom.gamesAvatar, handle, games.label);
+  fillAvatar(dom.gamesAvatar, handle, games.label, site);
+  renderGamesClaim();
   setStripsExpanded();
   if (!wideQuery.matches) dom.inspector.scrollIntoView({ block: "nearest", behavior: reducedMotion() ? "auto" : "smooth" });
 
@@ -1668,7 +1673,7 @@ async function loadGames() {
   if (games.open) dom.gamesTitle.focus({ preventScroll: true });
   const indexReady = loadReviewIndex();
   try {
-    const result = await chessCom.recentGames(handle, { isCancelled: () => id !== games.requestId });
+    const result = await siteClients[games.site].recentGames(handle, { isCancelled: () => id !== games.requestId });
     if (id !== games.requestId) return;
     games.status = result.status === "ok" ? "ok" : "unavailable";
     games.rows = result.games;
@@ -1793,11 +1798,12 @@ function gamesState({ title, text, action = null, actionLabel = "", tone = "" })
   return box;
 }
 
-function errorCopy(error) {
-  const kind = error instanceof ChessComError ? error.kind : "http";
-  if (kind === "network") return { title: "Couldn't reach Chess.com", text: "Check your connection, then try again." };
-  if (kind === "rate-limited") return { title: "Chess.com is busy", text: "It asked ChessBot to slow down. Wait a moment, then try again." };
-  return { title: "Couldn't load these games", text: error?.message || "Chess.com sent an unexpected answer." };
+function errorCopy(error, site) {
+  const { label } = SITES[site];
+  const kind = error instanceof ChessComError || error instanceof LichessError ? error.kind : "http";
+  if (kind === "network") return { title: `Couldn't reach ${label}`, text: "Check your connection, then try again." };
+  if (kind === "rate-limited") return { title: `${label} is busy`, text: "It asked ChessBot to slow down. Wait a minute, then try again." };
+  return { title: "Couldn't load these games", text: error?.message || `${label} sent an unexpected answer.` };
 }
 
 function renderGamesBody() {
@@ -1808,12 +1814,13 @@ function renderGamesBody() {
   dom.gamesFilter.classList.toggle("hidden", !showFilter);
   for (const button of dom.gamesFilter.querySelectorAll("[data-filter]")) {
     button.setAttribute("aria-pressed", String(button.dataset.filter === games.filter));
+    if (button.dataset.filter === "classical") button.classList.toggle("hidden", games.site !== "lichess");
   }
   dom.gamesBody.setAttribute("aria-busy", String(games.status === "loading"));
 
   let content;
   if (games.status === "loading" || games.status === "idle") {
-    dom.gamesSummary.textContent = "Recent public games from Chess.com";
+    dom.gamesSummary.textContent = `Recent public games from ${SITES[games.site].label}`;
     content = document.createElement("div");
     content.className = "games-loading";
     const list = document.createElement("ul");
@@ -1831,10 +1838,18 @@ function renderGamesBody() {
     content.append(note, list);
   } else if (games.status === "error") {
     dom.gamesSummary.textContent = "";
-    content = gamesState({ ...errorCopy(games.error), action: () => loadGames(), actionLabel: "Try again", tone: "error" });
+    content = gamesState({ ...errorCopy(games.error, games.site), action: () => loadGames(), actionLabel: "Try again", tone: "error" });
   } else if (games.status === "unavailable") {
     dom.gamesSummary.textContent = "";
-    content = gamesState({ title: "This profile isn't available", text: `Chess.com has no public games for ${games.label}.` });
+    // A name typed for the wrong site is the likeliest reason, so the other one is a click away.
+    const other = games.site === "lichess" ? "chesscom" : "lichess";
+    const handle = SITES[other].normalizeName(games.label);
+    content = gamesState({
+      title: "No public games found",
+      text: `${SITES[games.site].label} has no public games for ${games.label}.`,
+      action: handle ? () => openGamesPanel(handle, { site: other, label: games.label }) : null,
+      actionLabel: `Try ${SITES[other].label}`,
+    });
   } else if (!games.rows.length) {
     dom.gamesSummary.textContent = "";
     content = gamesState({ title: "No public standard games yet", text: `Finished standard games by ${games.label} will appear here.` });
@@ -1893,7 +1908,7 @@ function openGameFromRow(row, index) {
     ...row.payload,
     playedColor: row.color,
     viewColor: row.color,
-    accountUsername: knownAccount(),
+    accountUsername: knownAccount(games.site),
     source: "games-list",
   });
   if (!result.ok) {
@@ -1902,11 +1917,12 @@ function openGameFromRow(row, index) {
   }
   games.lastIndex = index;
   closeGamesPanel({ focusStrip: false, restore: false });
-  state.gamesReturn = { username: games.username, label: games.label, filter: games.filter, scrollTop, index };
+  state.gamesReturn = { site: games.site, username: games.username, label: games.label, filter: games.filter, scrollTop, index };
   dom.gamesBackLabel.textContent = `Games by ${games.label}`;
   dom.gamesBackBar.classList.remove("hidden");
   const flagged = games.reviewIndex[row.id]?.flagged?.[row.color];
   if (flagged && state.positions[flagged.ply]?.move?.san === flagged.san) goToPly(flagged.ply, false);
+  rememberOpened(state.gameMeta);
   runFullAnalysis();
   dom.gamesBackBtn.focus({ preventScroll: true });
 }
@@ -1915,7 +1931,7 @@ function openGameFromRow(row, index) {
 function backToGames() {
   const back = state.gamesReturn;
   if (!back) return;
-  openGamesPanel(back.username, { label: back.label, restore: back });
+  openGamesPanel(back.username, { site: back.site, label: back.label, restore: back });
 }
 
 dom.gamesCloseBtn.addEventListener("click", () => closeGamesPanel());
@@ -1936,21 +1952,20 @@ dom.gamesBody.addEventListener("keydown", (event) => {
   event.stopPropagation();
   focusGameRow(rows[Math.max(0, Math.min(rows.length - 1, next))]);
 });
-dom.emptyGamesBtn.addEventListener("click", () => {
-  const me = knownAccount();
-  if (me) openGamesPanel(normalizeUsername(me), { label: me, opener: dom.emptyGamesBtn });
-});
-dom.emptyPgnBtn.addEventListener("click", () => openPgnModal());
+/** "Is this you?" beside a list the reader opened, until they have a saved name on that site. */
+function renderGamesClaim() {
+  dom.gamesClaim.classList.toggle("hidden", Boolean(state.accounts[games.site]) || Boolean(knownAccount(games.site)));
+}
 
-/** Before any game, the review panel is a short empty state; the scores and charts arrive with a game. */
+dom.gamesClaimBtn.addEventListener("click", () => {
+  saveAccount(games.site, games.label);
+  dom.gamesTitle.focus({ preventScroll: true });
+});
+
+/** Before any game the inspector holds the start panel; the scores and charts arrive with a game. */
 function renderReviewEmpty() {
   const empty = !state.positions.length;
   dom.inspector.classList.toggle("no-game", empty);
-  const me = knownAccount();
-  dom.emptyGamesBtn.classList.toggle("hidden", !me);
-  dom.emptyUsernameHint.classList.toggle("hidden", Boolean(me));
-  dom.emptyPgnBtn.classList.toggle("btn-primary", !me);
-  dom.emptyPgnBtn.classList.toggle("btn-secondary", Boolean(me));
   // Nothing to re-analyze before a game.
   if (!state.isAnalyzing) dom.reanalyzeBtn.disabled = empty;
 }
@@ -1979,13 +1994,14 @@ async function recordReviewedGame(runId, depth) {
   if (!meta?.pgn) return;
   try {
     // Read everything from state before the first await: it is consistent only at the end of a finished run.
-    const playedColor = confirmedSide(meta, dom.fallbackUsernameInput.value);
+    const names = accountNames(meta);
+    const playedColor = confirmedSide(meta, names);
     if (!playedColor) {
-      if (/^\d+$/.test(String(meta.gameId ?? ""))) {
-        const known = [meta.accountUsername, dom.fallbackUsernameInput.value].some((n) => typeof n === "string" && n.trim());
-        showTrainingNotice(known
+      const site = siteOfGame(meta.gameId);
+      if (site && !meta.example) {
+        showTrainingNotice([meta.accountUsername, ...names].some((name) => typeof name === "string" && name.trim())
           ? "Not saved for practice: you aren't a player in this game."
-          : "Not saved for practice: ChessBot couldn't tell which side you played. Add your Chess.com username in Settings.");
+          : `Not saved for practice: ChessBot doesn't know which side is yours. Add your ${SITES[site].label} username in Settings.`);
       }
       return;
     }
@@ -2092,8 +2108,11 @@ function restoreReview(snapshot) {
   for (let ply = 1; ply < state.positions.length; ply++) rescoreMove(ply);
 }
 
-/** Review the loaded game, from the cache when it has this game at this depth or deeper. `fresh` always searches. */
-async function runFullAnalysis({ fresh = false } = {}) {
+/**
+ * Review the loaded game, from the cache when it has this game at this depth or deeper. `fresh` always searches, and
+ * `snapshot` is a finished review to show as it is.
+ */
+async function runFullAnalysis({ fresh = false, snapshot = null } = {}) {
   if (!state.positions.length || state.isAnalyzing) return;
 
   const runId = ++state.analysisRunId;
@@ -2237,7 +2256,7 @@ async function runFullAnalysis({ fresh = false } = {}) {
   try {
     engine ??= new StockfishEngine(stockfish);
     const gameKey = await currentGameKey();
-    const cached = fresh ? null : await reviewCache.get(gameKey, { positions: state.positions, depth, engine: STOCKFISH.id });
+    const cached = snapshot ?? (fresh ? null : await reviewCache.get(gameKey, { positions: state.positions, depth, engine: STOCKFISH.id }));
     if (stale()) return;
     if (cached) {
       restoreReview(cached);
@@ -2914,7 +2933,7 @@ function runCoachAction(kind) {
     stopAutoplay();
     goToPly(1, !reducedMotion(), true);
   } else if (kind === "load") {
-    openPgnModal();
+    openStart();
   } else if (kind === "reanalyze") {
     runFullAnalysis();
   } else if (kind === "retry") {
@@ -3898,10 +3917,6 @@ function closeSettingsDrawer() {
 }
 
 dom.settingsBtn.addEventListener("click", openSettingsDrawer);
-dom.emptySettingsBtn.addEventListener("click", () => {
-  openSettingsDrawer();
-  dom.fallbackUsernameInput.focus({ preventScroll: true });
-});
 dom.closeSettingsBtn.addEventListener("click", closeSettingsDrawer);
 dom.settingsBackdrop.addEventListener("click", closeSettingsDrawer);
 
@@ -3937,15 +3952,10 @@ dom.saveSettingsBtn.addEventListener("click", async () => {
     apiKey: dom.aiApiKeyInput.value.trim(),
   };
   renderAiCoach(state.currentPly);
-  const fallbackUsername = dom.fallbackUsernameInput.value.trim();
-  state.savedUsername = fallbackUsername;
-  renderPlayerStrips();
-  renderReviewEmpty();
 
   try {
     await trainingArea.set({
       aiSettings: state.aiSettings,
-      fallbackUsername,
     });
     dom.settingsSavedMsg.textContent = "Saved locally.";
   } catch {
@@ -3964,6 +3974,7 @@ async function loadSavedSettings() {
     const stored = await trainingArea.get([
       "aiSettings",
       "fallbackUsername",
+      "lichessUsername",
       "soundEnabled",
     ]);
     if (stored.aiSettings) {
@@ -3977,8 +3988,9 @@ async function loadSavedSettings() {
     dom.aiEndpointInput.value = state.aiSettings.endpoint;
     dom.aiModelInput.value = state.aiSettings.model;
     dom.aiApiKeyInput.value = state.aiSettings.apiKey || "";
-    dom.fallbackUsernameInput.value = stored.fallbackUsername || "";
-    state.savedUsername = stored.fallbackUsername || "";
+    state.accounts = { chesscom: stored.fallbackUsername || "", lichess: stored.lichessUsername || "" };
+    dom.fallbackUsernameInput.value = state.accounts.chesscom;
+    dom.lichessUsernameInput.value = state.accounts.lichess;
   } catch {
     updateSoundIcon();
   }
@@ -3994,82 +4006,154 @@ dom.soundToggleBtn.addEventListener("click", async () => {
   }
 });
 
-async function openPgnModal() {
-  if (dom.pgnModalBackdrop.classList.contains("hidden")) rememberFocus();
-  dom.pgnErrorBanner.classList.add("hidden");
-  dom.pgnErrorBanner.textContent = "";
-  dom.pgnModalBackdrop.classList.remove("hidden");
-  dom.pgnTextarea.focus({ preventScroll: true });
+// ── Your accounts, and opening a game ─────────────────────────────────────────────────────────────
+const ACCOUNT_KEYS = { chesscom: "fallbackUsername", lichess: "lichessUsername" };
+const accountInputs = { chesscom: dom.fallbackUsernameInput, lichess: dom.lichessUsernameInput };
+
+/** Save one username, or clear it with an empty name. Returns false for a name the site can't have. */
+async function saveAccount(site, name) {
+  const trimmed = name.trim();
+  if (trimmed && !SITES[site].normalizeName(trimmed)) return false;
+  state.accounts[site] = trimmed;
+  accountInputs[site].value = trimmed;
+  startPanel.setAccounts(state.accounts);
+  renderPlayerStrips();
+  renderGamesClaim();
+  try {
+    await trainingArea.set({ [ACCOUNT_KEYS[site]]: trimmed });
+  } catch {
+    // Kept for this visit.
+  }
+  return true;
+}
+
+for (const [site, input] of Object.entries(accountInputs)) {
+  input.addEventListener("change", async () => {
+    const saved = await saveAccount(site, input.value);
+    dom.accountsSavedMsg.textContent = saved ? "Saved on this computer." : `That can't be a ${SITES[site].label} username.`;
+  });
+}
+
+/** Load a game and review it. Returns text for the start panel when it can't be read. */
+function openGame(payload) {
+  const result = loadGameFromPayload(payload);
+  if (!result.ok) return result.error;
+  startPanel.close();
+  startPanel.reset();
+  rememberOpened(state.gameMeta);
+  runFullAnalysis();
+  return "";
+}
+
+/** Keep the game in "Opened before", and in this tab's address so a reload brings it back. */
+function rememberOpened(meta) {
+  if (!meta || meta.example) return;
+  history.replaceState(null, "", `?recent=${encodeURIComponent(meta.gameId)}`);
+  // Only what opening it again needs: page state such as `source` stays out.
+  const { gameId, url, pgn, timeClass, timeControl, rated, endTime, accuracies, playedColor, colorConfirmed, accountUsername, white, black } = meta;
+  const side = ({ username, rating, result }) => ({ username, rating, result });
+  void rememberRecentGame(trainingArea, {
+    gameId, url, pgn, timeClass, timeControl, rated, endTime, accuracies, playedColor, colorConfirmed, accountUsername,
+    white: side(white), black: side(black),
+  });
+}
+
+const startPanel = createStartPanel({
+  clients: siteClients,
+  on: {
+    toggle: (open) => {
+      dom.inspector.classList.toggle("is-start", open);
+      if (open) closeGamesPanel({ focusStrip: false, restore: false });
+    },
+    player: ({ name, site }) => {
+      openGamesPanel(SITES[site].normalizeName(name), { site, label: name.trim(), opener: dom.pastePgnBtn });
+    },
+    pgn: ({ pgn, side }) => openGame({
+      gameId: `manual-${Date.now()}`, pgn, playedColor: side, colorConfirmed: Boolean(side), timeClass: "",
+    }),
+    game: openGame,
+    recent: (id) => {
+      const game = recentGames.find((entry) => String(entry.gameId) === id);
+      return game ? openGame(game) : "That game is no longer saved.";
+    },
+    example: openExample,
+    lichess: () => setLichessButton(true),
+  },
+});
+
+let recentGames = [];
+/** "vs Rival", from the reader's side when it is known. */
+function recentRow(game) {
+  const side = confirmedSide(game, accountNames(game));
+  const [white, black] = [game.white?.username || "White", game.black?.username || "Black"];
+  const summary = games.reviewIndex[game.gameId];
+  const accuracy = side ? summary?.accuracy?.[side] : null;
+  const label = SITES[siteOfGame(game.gameId)]?.label ?? "PGN";
+  return {
+    id: String(game.gameId),
+    title: side ? `vs ${side === "w" ? black : white}` : `${white} vs ${black}`,
+    meta: [label, game.endTime ? gameRowDate(game.endTime) : ""].filter(Boolean).join(" · "),
+    accuracy: Number.isFinite(accuracy) ? accuracy.toFixed(1) : "",
+  };
+}
+
+/** Show the start panel: before any game, or over the current one, which stays as it is until another opens. */
+async function openStart({ error = "", focus = true } = {}) {
+  startPanel.open({ focus, error, canClose: state.positions.length > 0 });
   try {
     const stored = await trainingArea.get("recentGames");
-    const recent = Array.isArray(stored.recentGames) ? stored.recentGames : [];
-    if (recent.length > 0) {
-      dom.recentGamesWrap.classList.remove("hidden");
-      const frag = document.createDocumentFragment();
-      recent.slice(0, 6).forEach((g) => {
-        const item = document.createElement("button");
-        item.type = "button";
-        item.className = "recent-item";
-
-        const playersSpan = document.createElement("span");
-        playersSpan.textContent = `${g.white?.username || "White"} vs ${g.black?.username || "Black"}`;
-        const tcSpan = document.createElement("span");
-        tcSpan.textContent = g.timeClass || "";
-
-        item.appendChild(playersSpan);
-        item.appendChild(tcSpan);
-        item.addEventListener("click", () => {
-          loadRecentGame(g, {
-            load: loadGameFromPayload,
-            onLoaded: () => {
-              closePgnModal();
-              runFullAnalysis();
-            },
-            showError: showPgnError,
-          });
-        });
-        frag.appendChild(item);
-      });
-      dom.recentGamesList.replaceChildren(frag);
-    } else {
-      dom.recentGamesWrap.classList.add("hidden");
-    }
+    recentGames = (Array.isArray(stored.recentGames) ? stored.recentGames : []).filter((game) => game?.pgn && game.gameId);
+    await loadReviewIndex();
   } catch {
-    dom.recentGamesWrap.classList.add("hidden");
+    recentGames = [];
   }
+  startPanel.setRecent(recentGames.slice(0, 6).map(recentRow));
+}
+dom.pastePgnBtn.addEventListener("click", () => openStart());
+
+/** The example: a finished review shipped with ChessBot, so its first screen needs no engine and no network. */
+async function openExample() {
+  const { payload, packed } = EXAMPLE_REVIEW;
+  if (!loadGameFromPayload({ ...payload, example: true }).ok) return;
+  startPanel.close();
+  let snapshot = null;
+  try {
+    const stored = await unpackSnapshot(Uint8Array.from(atob(packed), (char) => char.charCodeAt(0)));
+    if (snapshotFits(stored, { positions: state.positions, depth: stored.depth, engine: stored.engine })) snapshot = stored;
+  } catch (error) {
+    console.warn("ChessBot: the example review could not be read", error);
+  }
+  runFullAnalysis({ snapshot });
 }
 
-function closePgnModal() {
-  dom.pgnModalBackdrop.classList.add("hidden");
-  restoreFocus();
+// The button on Lichess is off until the player asks for it: the browser then asks for access to lichess.org.
+const LICHESS_ACCESS = { origins: ["https://lichess.org/*"] };
+async function renderLichessButton() {
+  let on = null;
+  try {
+    on = extension?.permissions ? await extension.permissions.contains(LICHESS_ACCESS) : null;
+  } catch {
+    on = null;
+  }
+  dom.lichessButtonField.classList.toggle("hidden", on === null);
+  dom.lichessOnBtn.setAttribute("aria-pressed", String(on === true));
+  dom.lichessOffBtn.setAttribute("aria-pressed", String(on === false));
+  dom.lichessOnBtn.classList.toggle("active", on === true);
+  dom.lichessOffBtn.classList.toggle("active", on === false);
+  startPanel.setLichessOffer(on === false && Boolean(state.accounts.lichess || games.site === "lichess" || !state.accounts.chesscom));
 }
-
-dom.pastePgnBtn.addEventListener("click", openPgnModal);
-dom.closePgnModalBtn.addEventListener("click", closePgnModal);
-dom.cancelPgnBtn.addEventListener("click", closePgnModal);
-dom.loadPgnConfirmBtn.addEventListener("click", () => {
-  const pgn = dom.pgnTextarea.value.trim();
-  if (!pgn) {
-    dom.pgnErrorBanner.textContent = "Please paste a valid PGN first.";
-    dom.pgnErrorBanner.classList.remove("hidden");
-    return;
+async function setLichessButton(on) {
+  try {
+    // The request must be the first thing the click does, or the browser refuses to ask.
+    if (on) await extension.permissions.request(LICHESS_ACCESS);
+    else await extension.permissions.remove(LICHESS_ACCESS);
+  } catch (error) {
+    console.warn("ChessBot: could not change access to lichess.org", error);
   }
-  const payload = {
-    gameId: `manual-${Date.now()}`,
-    pgn,
-    playedColor: dom.pgnColorSelect.value,
-    colorConfirmed: dom.pgnPracticeCheck.checked,
-    timeClass: "Custom PGN",
-  };
-  const res = loadGameFromPayload(payload);
-  if (!res.ok) {
-    dom.pgnErrorBanner.textContent = res.error;
-    dom.pgnErrorBanner.classList.remove("hidden");
-    return;
-  }
-  closePgnModal();
-  runFullAnalysis();
-});
+  renderLichessButton();
+}
+dom.lichessOnBtn.addEventListener("click", () => setLichessButton(true));
+dom.lichessOffBtn.addEventListener("click", () => setLichessButton(false));
 
 function stopAutoplay() {
   if (state.autoplayTimer) {
@@ -4152,8 +4236,9 @@ document.addEventListener("keydown", (ev) => {
       closeShortcuts();
     } else if (!dom.settingsDrawer.classList.contains("hidden")) {
       closeSettingsDrawer();
-    } else if (!dom.pgnModalBackdrop.classList.contains("hidden")) {
-      closePgnModal();
+    } else if (startPanel.isOpen && state.positions.length) {
+      ev.preventDefault();
+      startPanel.close({ restoreFocus: true });
     } else if (games.open) {
       // From the list: close it and return to the player's strip.
       ev.preventDefault();
@@ -4175,9 +4260,9 @@ document.addEventListener("keydown", (ev) => {
     openShortcuts();
     return;
   }
-  if (!dom.shortcutsBackdrop.classList.contains("hidden") || !dom.pgnModalBackdrop.classList.contains("hidden")) return;
+  if (!dom.shortcutsBackdrop.classList.contains("hidden")) return;
   // The games list owns its keys: nothing there steps, flips or plays the game on the board.
-  if (dom.gamesPanel.contains(ev.target)) return;
+  if (dom.gamesPanel.contains(ev.target) || startPanel.contains(ev.target)) return;
   // Buttons and links keep Enter and Space for themselves.
   const control = tag === "BUTTON" || tag === "A" || tag === "SUMMARY";
   if (control && (ev.key === "Enter" || ev.key === " ")) return;
@@ -4657,37 +4742,25 @@ async function bootstrap() {
   updateScoreboard();
   refreshPracticeBadge();
 
-  // The Practice page links here with ?game=<gameKey>&ply=<ply> to open a saved game at that move.
+  startPanel.setAccounts(state.accounts);
+  renderLichessButton();
   const params = new URLSearchParams(location.search);
-  const startup = await openStartupGame({
-    requestedGame: params.get("game"),
-    trainingArea,
-    loadTraining,
-    activeArea: trainingArea,
-    load: loadGameFromPayload,
-  });
+  const startup = await openStartupGame({ params, area: trainingArea, loadTraining, load: loadGameFromPayload });
+  if (startup.missingGame) showTrainingNotice("That game is no longer saved for practice.");
   if (startup.status === "loaded") {
-    if (startup.source === "practice") {
-      const ply = Number(params.get("ply"));
-      if (Number.isInteger(ply)) goToPly(ply, false);
-    }
+    // The Practice page links here with ?game=<gameKey>&ply=<ply> to open a saved game at that move.
+    const ply = Number(params.get("ply"));
+    if (startup.source === "practice" && Number.isInteger(ply)) goToPly(ply, false);
     runFullAnalysis();
-    if (startup.missingGame) showTrainingNotice("That game is no longer saved for practice.");
     return;
   }
-  const bootError = startup.status === "failed" ? startup.error : null;
-
-  dom.gameMetaSubtitle.textContent = "Finish a game on Chess.com or click Load PGN to begin";
-  // With a known account, the review panel offers that account's games beside Load PGN; otherwise paste a PGN.
-  if (!knownAccount() || bootError) await openPgnModal();
-  if (bootError) showPgnError(bootError);
-  if (startup.source === "practice" && bootError) showTrainingNotice(bootError);
-  if (startup.missingGame) showTrainingNotice("That game is no longer saved for practice.");
-}
-
-function showPgnError(text) {
-  dom.pgnErrorBanner.textContent = text;
-  dom.pgnErrorBanner.classList.remove("hidden");
+  dom.gameMetaSubtitle.textContent = "Private game review on this computer";
+  await openStart({ error: startup.error ?? "", focus: startup.status !== "find" });
+  if (startup.status === "find") {
+    const { site, players = [], account = "" } = startup.request;
+    const own = state.accounts[site];
+    startPanel.find({ ...startup.request, players: own ? [...players, own] : players, account: account || own || "" });
+  }
 }
 
 bootstrap();

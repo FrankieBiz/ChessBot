@@ -3,7 +3,7 @@
 import { withRecentGame } from "./player-games.js";
 import { TrainingTooLargeError } from "./training-store.js";
 
-/** Add a game that loaded to the Load PGN dialog's recent list. A storage failure only skips the update. */
+/** Add a game that loaded to the start panel's list. A storage failure only skips the update. */
 export async function rememberRecentGame(area, payload) {
   try {
     const stored = await area.get("recentGames");
@@ -14,8 +14,8 @@ export async function rememberRecentGame(area, payload) {
 }
 
 /** Pick the first valid positive integer rating from primitive inputs (ignoring malformed objects). */
-export function recordedRating(gameRating, pgnRating) {
-  for (const [value, source] of [[gameRating, "Chess.com game record"], [pgnRating, "PGN Elo tag"]]) {
+export function recordedRating(gameRating, pgnRating, siteLabel = "Chess.com") {
+  for (const [value, source] of [[gameRating, `${siteLabel} game record`], [pgnRating, "PGN Elo tag"]]) {
     if (typeof value !== "number" && typeof value !== "string") continue;
     const rating = Number(value);
     if (Number.isSafeInteger(rating) && rating > 0) return { rating, ratingSource: source };
@@ -31,83 +31,78 @@ function safeLoad(load, payload) {
   }
 }
 
+const OPEN_PREFIX = "open:";
+const OPEN_MAX_AGE_MS = 60 * 60 * 1000;
+
 /**
- * Open the game the Chess.com button stored. `load(payload)` returns { ok, error }.
- * Returns { status: "none" }, { status: "loaded" }, or { status: "failed", error } with text for the Load PGN dialog.
- * A game that loads joins the recent list only now, so an unreadable one never pushes a good one out; an unreadable
- * one is cleared so the next visit starts clean instead of repeating the error.
+ * Take the request a button left for this page ("open:<id>") out of storage, and drop any that were never picked up.
+ * `activeGame` is where versions before 4.0 kept the last game; nothing reads it any more.
  */
-export async function openActiveGame({ area, load }) {
-  let stored;
+export async function takeOpenRequest(area, id, now = Date.now()) {
   try {
-    stored = await area.get("activeGame");
+    const all = await area.get(null);
+    const stale = Object.keys(all).filter((key) => key.startsWith(OPEN_PREFIX) && !(now - all[key]?.at < OPEN_MAX_AGE_MS));
+    const key = `${OPEN_PREFIX}${id}`;
+    await area.remove([...new Set([...stale, key, "activeGame"])]);
+    const request = id && !stale.includes(key) ? all[key] : null;
+    return request && typeof request === "object" && request.gameId ? request : null;
   } catch {
-    // Outside the extension there is no stored game.
-    return { status: "none" };
+    // No storage: there is nothing to open.
+    return null;
   }
-  const payload = stored?.activeGame;
-  if (!payload?.pgn) return { status: "none" };
-  const res = safeLoad(load, payload);
-  if (res.ok) {
-    void rememberRecentGame(area, payload);
-    return { status: "loaded" };
-  }
-  await Promise.resolve(area.remove("activeGame")).catch(() => {});
-  return { status: "failed", error: `Couldn't open the game from Chess.com. ${res.error}` };
 }
 
 /**
- * Decide which game opens when the review page boots: a `?game=<key>` Practice link first, then the active
- * Chess.com game. When a saved Practice record exists but fails to parse, return that failure directly instead of
- * silently opening and analysing an unrelated active game.
+ * Decide what the review page opens with, from its address:
+ * `?game=<key>` a saved Practice game, `?open=<id>` a game a button asked for, `?recent=<gameId>` the game this tab
+ * had before a reload. Returns { status: "loaded", source }, { status: "find", request }, { status: "failed", error }
+ * or { status: "none" }, with `missingGame` when a Practice link's game is gone. `load(payload)` returns { ok, error }.
  */
-export async function openStartupGame({ requestedGame, trainingArea, loadTraining, activeArea, load }) {
-  let missingGame = false;
-  if (requestedGame) {
+export async function openStartupGame({ params, area, loadTraining, load }) {
+  const practice = params.get("game");
+  if (practice) {
     let record;
     try {
-      record = (await loadTraining(trainingArea)).games.get(requestedGame);
+      record = (await loadTraining(area)).games.get(practice);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      return {
-        status: "failed",
-        source: "practice",
-        missingGame: false,
-        error: `Couldn't read saved practice games. ${message}`,
-      };
+      return { status: "failed", source: "practice", error: `Couldn't read saved practice games. ${message}` };
     }
-    if (!record) {
-      missingGame = true;
-    } else {
-      const res = safeLoad(load, {
-        gameId: record.gameId,
-        pgn: record.pgn,
-        playedColor: record.color,
-        colorConfirmed: true,
-        timeClass: record.timeClass,
-        timeControl: record.timeControl,
-        endTime: record.endTime,
-        accuracies: record.chesscomAccuracy ?? null,
-      });
-      if (res.ok) return { status: "loaded", source: "practice", missingGame: false };
-      return {
-        status: "failed",
-        source: "practice",
-        missingGame: false,
-        error: `Couldn't open that saved practice game. ${res.error}`,
-      };
+    // A saved game that can't be read says so. Opening another game instead would look like the wrong one.
+    if (!record) return { status: "none", source: "practice", missingGame: true };
+    const result = safeLoad(load, {
+      gameId: record.gameId,
+      pgn: record.pgn,
+      playedColor: record.color,
+      colorConfirmed: true,
+      timeClass: record.timeClass,
+      timeControl: record.timeControl,
+      endTime: record.endTime,
+      accuracies: record.chesscomAccuracy ?? null,
+    });
+    return result.ok ? { status: "loaded", source: "practice" }
+      : { status: "failed", source: "practice", error: `Couldn't open that saved practice game. ${result.error}` };
+  }
+
+  const open = params.get("open");
+  const request = await takeOpenRequest(area, open);
+  if (request) return { status: "find", source: "button", request };
+
+  const recent = params.get("recent");
+  if (recent) {
+    let game;
+    try {
+      const { recentGames } = await area.get("recentGames");
+      game = (Array.isArray(recentGames) ? recentGames : []).find((entry) => String(entry?.gameId) === recent);
+    } catch {
+      game = null;
+    }
+    if (game) {
+      const result = safeLoad(load, game);
+      if (result.ok) return { status: "loaded", source: "recent" };
     }
   }
-  const opened = await openActiveGame({ area: activeArea, load });
-  return { ...opened, source: "active", missingGame };
-}
-
-/** Load a game picked from the recent list: start its review, or show why it can't be read. */
-export function loadRecentGame(game, { load, onLoaded, showError }) {
-  const res = load(game);
-  if (res.ok) onLoaded();
-  else showError(res.error);
-  return res;
+  return { status: "none", source: open ? "button" : null };
 }
 
 /** The notice after a practice save fails. */

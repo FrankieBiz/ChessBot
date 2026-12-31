@@ -67,7 +67,7 @@ async function gameOnTab(tab) {
     return null;
   }
   if (url.hostname === "lichess.org") {
-    const id = /^\/([a-zA-Z0-9]{8})(?:[a-zA-Z0-9]{4})?(?:\/(?:white|black))?\/?$/.exec(url.pathname)?.[1];
+    const id = /^\/(?:game\/)?([a-zA-Z0-9]{8})(?:[a-zA-Z0-9]{4})?(?:\/(?:white|black))?\/?$/.exec(url.pathname)?.[1];
     return id && !LICHESS_PAGES.has(id) ? { site: "lichess", gameId: id, account: "" } : null;
   }
   if (url.hostname !== "chess.com" && !url.hostname.endsWith(".chess.com")) return null;

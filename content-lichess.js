@@ -13,7 +13,7 @@
 
   /** The public 8-character game ID. A player's own address has 4 more characters, a secret that stays on the page. */
   function gameId() {
-    return /^\/([a-zA-Z0-9]{8})(?:[a-zA-Z0-9]{4})?(?:\/(?:white|black))?\/?$/.exec(location.pathname)?.[1] ?? null;
+    return /^\/(?:game\/)?([a-zA-Z0-9]{8})(?:[a-zA-Z0-9]{4})?(?:\/(?:white|black))?\/?$/.exec(location.pathname)?.[1] ?? null;
   }
 
   /** Where the button goes on a finished game, or null while a game is being played or on any other page. */
@@ -23,7 +23,8 @@
     if (round) {
       // Resign and draw controls mean the game is still going, whatever else is on the page.
       if (round.querySelector(".rcontrols .ricons")) return null;
-      return round.querySelector(".result-wrap .result") ? round.querySelector(".rcontrols .follow-up") : null;
+      // An aborted game has an empty result.
+      return round.querySelector(".result-wrap .result")?.textContent.trim() ? round.querySelector(".rcontrols .follow-up") : null;
     }
     const meta = document.querySelector("main.analyse .analyse__side .game__meta");
     return meta?.querySelector("section.status") ? meta : null;

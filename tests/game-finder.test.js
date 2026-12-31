@@ -137,3 +137,16 @@ test('a Lichess request goes to Lichess and keeps the account', async () => {
   const clients = { lichess: { game: async (id) => ({ gameId: `lichess:${id}` }) } };
   assert.deepEqual(await findGame({ site: 'lichess', gameId: 'q7ZvsdUF', account: 'me' }, { clients }), { gameId: 'lichess:q7ZvsdUF', accountUsername: 'me' });
 });
+
+test('a Lichess game that ended a moment ago is asked for again, and one still being played is refused', async () => {
+  const unfinished = () => { throw Object.assign(new Error('not finished'), { kind: 'unfinished' }); };
+  const run = async (finishedAfter) => {
+    let asked = 0;
+    const waits = [];
+    const clients = { lichess: { game: async (id) => (++asked > finishedAfter ? { gameId: `lichess:${id}` } : unfinished()) } };
+    const result = await findGame({ site: 'lichess', gameId: 'q7ZvsdUF' }, { clients, sleep: async (ms) => waits.push(ms) }).catch((error) => error.kind);
+    return { result: result.gameId ?? result, waits: waits.length };
+  };
+  assert.deepEqual(await run(1), { result: 'lichess:q7ZvsdUF', waits: 1 });
+  assert.deepEqual(await run(99), { result: 'unfinished', waits: 2 });
+});

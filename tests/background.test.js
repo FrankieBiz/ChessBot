@@ -78,7 +78,7 @@ test('the toolbar button opens the game on the page, or the start screen anywher
   const bg = load('chrome', { answer: async () => ({ username: 'Alice', candidateUsernames: ['Alice', 'Bob'], accountUsername: null }) });
   await bg.on.clicked({ id: 7, url: 'https://www.chess.com/game/live/123456789' });
   assert.deepEqual(bg.stored['open:id-1'].players, ['Alice', 'Bob']);
-  await bg.on.clicked({ id: 7, url: 'https://lichess.org/q7ZvsdUFabcd/black' });
+  await bg.on.clicked({ id: 7, url: 'https://lichess.org/game/q7ZvsdUFabcd/black' });
   assert.equal(bg.stored['open:id-2'].gameId, 'q7ZvsdUF');
   for (const url of ['https://lichess.org/training', 'https://lichess.org/@/someone', 'https://example.com/game/live/123456789', 'chrome://newtab', undefined]) {
     await bg.on.clicked({ id: 7, url });

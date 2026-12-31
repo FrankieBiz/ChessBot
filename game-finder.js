@@ -13,6 +13,9 @@ const WAIT_REPEAT_MS = 20000;
 const RATE_LIMIT_PAUSE_MS = 60000;
 const MAX_OLDER_MONTHS = 36;
 const MAX_FAILED_ROUNDS = 3;
+const LICHESS_FINISH_WAIT_MS = 11000;
+const LICHESS_FINISH_TRIES = 2;
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export class FindError extends Error {
   /** kind: "need-player" | "not-found" | "not-published" | "unsupported" | "cancelled", or a client error's kind */
@@ -55,7 +58,7 @@ function payloadFor(game, players, account) {
  */
 export async function findChessComGame({
   gameId, players = [], account = "", daily = false, client, onStatus = () => {}, isCancelled = () => false,
-  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), now = () => Date.now(),
+  sleep = pause, now = () => Date.now(),
 }) {
   const users = [...new Set([account, ...players].map(normalizeUsername).filter(Boolean))];
   if (!users.length) throw new FindError("need-player", "Enter the Chess.com name of either player to find this game.");
@@ -149,10 +152,20 @@ async function searchOlder({ users, gameId, client, onStatus, stopIfCancelled, n
 /** Find a game on either site from a stored request: { site, gameId, players, account }. */
 export async function findGame(request, { clients, ...options }) {
   if (request.site === "lichess") {
-    options.onStatus?.({ step: "looking" });
-    const payload = await clients.lichess.game(request.gameId);
-    if (options.isCancelled?.()) throw new FindError("cancelled", "Cancelled");
-    return { ...payload, accountUsername: request.account || null };
+    const { onStatus = () => {}, isCancelled = () => false, sleep = pause } = options;
+    onStatus({ step: "looking" });
+    for (let tries = 1; ; tries++) {
+      try {
+        const payload = await clients.lichess.game(request.gameId);
+        if (isCancelled()) throw new FindError("cancelled", "Cancelled");
+        return { ...payload, accountUsername: request.account || null };
+      } catch (error) {
+        // Lichess answers "started" for up to ten seconds after a game ends, because it caches games in progress.
+        if (error.kind !== "unfinished" || tries > LICHESS_FINISH_TRIES) throw error;
+        await sleep(LICHESS_FINISH_WAIT_MS);
+        if (isCancelled()) throw new FindError("cancelled", "Cancelled");
+      }
+    }
   }
   return findChessComGame({ ...request, ...options, client: clients.chesscom });
 }

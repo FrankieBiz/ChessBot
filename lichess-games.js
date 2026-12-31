@@ -62,11 +62,13 @@ export function whyNotReviewable(game) {
   return null;
 }
 
+export const ANONYMOUS = "Anonymous";
+
 /** A player as the board shows them: an account, the computer, or someone without an account. */
 function playerOf(side) {
   if (side?.user?.name) return { username: side.user.name, rating: side.rating ?? null };
   if (Number.isFinite(side?.aiLevel)) return { username: `Stockfish level ${side.aiLevel}`, rating: null };
-  return { username: "Anonymous", rating: null };
+  return { username: ANONYMOUS, rating: null };
 }
 
 const TIME_CLASS = {

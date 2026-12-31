@@ -1,0 +1,78 @@
+// Reviews one PGN with the full engine and writes it as example-review.js, the finished review the start panel offers.
+// Run: node scripts/make-example-review.mjs --pgn game.pgn --side w [--white You --black Rival] [--dry]
+// --dry prints the review's grades and explanations without writing, to choose a game worth learning from.
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import { StockfishCliWorker } from "./lib/stockfish-cli.mjs";
+
+globalThis.Worker = StockfishCliWorker;
+const root = fileURLToPath(new URL("../", import.meta.url));
+const { Chess } = await import("../vendor/chess.js/chess.js");
+const { StockfishEngine } = await import("../engine.js");
+const { parseReviewGame, scoreDecision } = await import("../analysis.js");
+const { EnginePool } = await import("../engine-pool.js");
+const { runReview } = await import("../review-run.js");
+const { packSnapshot, snapshotReview } = await import("../review-cache.js");
+const { reviewTactics } = await import("../motifs.js");
+const { explainError } = await import("../coach-reasons.js");
+const { generateLocalCoachInsight } = await import("../coach.js");
+
+const { values: args } = parseArgs({ options: {
+  pgn: { type: "string" }, side: { type: "string", default: "w" }, depth: { type: "string", default: "16" },
+  white: { type: "string" }, black: { type: "string" }, dry: { type: "boolean" },
+} });
+if (!args.pgn || !["w", "b"].includes(args.side)) {
+  console.error("Usage: node scripts/make-example-review.mjs --pgn game.pgn --side w|b [--white name] [--black name] [--depth 16] [--dry]");
+  process.exit(2);
+}
+let pgn = (await readFile(args.pgn, "utf8")).trim();
+// Only what the review shows is kept, so no site, date or real name travels with the example.
+const tag = (name) => new RegExp(`\\[${name} "([^"]*)"\\]`).exec(pgn)?.[1];
+const kept = { White: args.white ?? tag("White"), Black: args.black ?? tag("Black"), Result: tag("Result"), WhiteElo: tag("WhiteElo"), BlackElo: tag("BlackElo"), TimeControl: tag("TimeControl"), Opening: tag("Opening") };
+const moves = pgn.slice(pgn.lastIndexOf("]\n\n") + 3);
+pgn = `${Object.entries(kept).filter(([, value]) => value).map(([name, value]) => `[${name} "${value}"]`).join("\n")}\n\n${moves}`;
+
+const depth = Number(args.depth);
+const enginePath = join(root, "node_modules", "stockfish", "bin", "stockfish-19-single.js");
+const { version } = JSON.parse(await readFile(join(root, "node_modules", "stockfish", "package.json"), "utf8"));
+const { positions } = parseReviewGame(pgn, kept.TimeControl);
+const [comparisons, initialRoots, evals] = [0, 1, 2].map(() => new Array(positions.length).fill(null));
+const pool = new EnginePool(() => new StockfishEngine(enginePath), 4);
+await runReview({
+  positions, depth, pool,
+  onRoot: (index, result) => { initialRoots[index] = result; evals[index] ??= result; },
+  onQuick: (ply, { comparison }) => { comparisons[ply] = comparison; evals[ply - 1] = comparison.root; },
+  onFinal: (ply, comparison) => { comparisons[ply] = comparison; evals[ply - 1] = comparison.root; },
+});
+pool.abort();
+
+let loss = 0;
+for (let ply = 1; ply < positions.length; ply++) {
+  const [before, after] = [positions[ply - 1], positions[ply]];
+  const review = scoreDecision(before, after, comparisons[ply], loss);
+  loss = review.winLoss;
+  const { key, label } = review.classification;
+  if (!["brilliant", "great", "inaccuracy", "mistake", "miss", "blunder"].includes(key)) continue;
+  const { root: best } = comparisons[ply];
+  const lines = { fenEarlier: positions[ply - 2]?.fen, fenBefore: before.fen, fenAfter: after.fen, playedUci: after.move.uci, playedPv: review.playedPv, bestPv: best.pv };
+  const text = generateLocalCoachInsight({
+    ChessClass: Chess, fenBefore: before.fen, fenAfter: after.fen, move: after.move, evalBefore: best, evalAfter: { eval: review.playedEval, bestMove: review.playedPv[1] },
+    review: { ...review, bestSan: new Chess(before.fen).move(best.pv[0]).san, tactics: reviewTactics({ ...lines, grade: key }), reasons: ["brilliant", "great"].includes(key) ? null : explainError({
+      ...lines, previousUci: before.move?.uci, previousCaptured: before.move?.captured, color: after.move.color, phase: before.phase, winLoss: review.winLoss,
+    }) },
+  }).text;
+  console.log(`${after.move.color === args.side ? "*" : " "} ${after.move.number}${after.move.color === "w" ? "." : "..."}${after.move.san} ${label} -${review.winLoss.toFixed(0)}: ${text}`);
+}
+if (!args.dry) {
+  const packed = await packSnapshot(snapshotReview({ positions, comparisons, initialRoots, evals, depth, engine: `stockfish-19-single@${version}` }));
+  const payload = {
+    gameId: "example", pgn, timeControl: kept.TimeControl ?? "", timeClass: "rapid", playedColor: args.side, colorConfirmed: true,
+  };
+  await writeFile(join(root, "example-review.js"), `// Generated by scripts/make-example-review.mjs: a finished review of an ordinary club game, with the players renamed.\n` +
+    `// \`packed\` is the gzipped result of a real depth-${depth} review (review-cache.js), so the example opens without the engine.\n` +
+    `export const EXAMPLE_REVIEW = {\n  payload: ${JSON.stringify(payload)},\n  packed: ${JSON.stringify(Buffer.from(packed).toString("base64"))},\n};\n`);
+  console.log(`Wrote example-review.js (${packed.length} bytes packed)`);
+}
+process.exit(0);

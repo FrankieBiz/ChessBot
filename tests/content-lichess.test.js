@@ -17,7 +17,7 @@ class Node {
 
 /** `parts` lists the selectors present inside the page's main element. */
 function page({ path, main, parts = [], username = 'Someone', runtimeId = 'abc', answer = { ok: true } }) {
-  const nodes = new Map(parts.map((selector) => [selector, new Node('div')]));
+  const nodes = new Map(parts.map((selector) => [selector, Object.assign(new Node('div'), { textContent: '1-0' })]));
   const root = Object.assign(new Node('main'), { querySelector: (selector) => nodes.get(selector) ?? null });
   for (const node of nodes.values()) { root.append(node); node.querySelector = (selector) => nodes.get(selector) ?? null; }
   const body = new Node('body');
@@ -44,8 +44,9 @@ function page({ path, main, parts = [], username = 'Someone', runtimeId = 'abc',
 const FINISHED_ROUND = ['.result-wrap .result', '.rcontrols .follow-up'];
 
 test('a finished game page gets one button, and pressing it sends only the public ID and the signed-in name', async () => {
-  for (const setup of [{ main: 'round', parts: FINISHED_ROUND }, { main: 'analyse', parts: ['.game__meta', 'section.status'] }]) {
-    const view = page({ path: '/q7ZvsdUFabcd', ...setup });
+  for (const setup of [{ path: '/q7ZvsdUFabcd', main: 'round', parts: FINISHED_ROUND },
+    { path: '/game/q7ZvsdUF/black', main: 'analyse', parts: ['.game__meta', 'section.status'] }]) {
+    const view = page({ path: setup.path, ...setup });
     assert.ok(view.button());
     view.change();
     view.button().listeners.click();
@@ -62,6 +63,9 @@ test('no button during a game, and it appears when the game ends', () => {
   view.change();
   assert.equal(view.button(), null, 'the result must be on the page too');
   view.nodes.set('.result-wrap .result', new Node('div'));
+  view.change();
+  assert.equal(view.button(), null, 'an aborted game has an empty result');
+  view.nodes.get('.result-wrap .result').textContent = '0-1';
   view.change();
   assert.ok(view.button());
   // A rematch on the same page takes the button away again.

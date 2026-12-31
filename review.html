@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="./vendor/cm-chessboard/assets/extensions/markers/markers.css" />
   <link rel="stylesheet" href="./vendor/cm-chessboard/assets/extensions/promotion-dialog/promotion-dialog.css" />
   <link rel="stylesheet" href="./review.css" />
+  <link rel="stylesheet" href="./start.css" />
 </head>
 <body class="page-review">
   <header class="topbar">
@@ -42,9 +43,9 @@
         <span>Re-analyze</span>
       </button>
 
-      <button id="pastePgnBtn" class="btn btn-secondary" type="button" title="Load PGN or recent game" aria-label="Load PGN">
+      <button id="pastePgnBtn" class="btn btn-secondary" type="button" title="Review another game" aria-label="New game">
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
-        <span>Load PGN</span>
+        <span>New game</span>
       </button>
 
       <a id="practiceBtn" class="btn btn-secondary" href="./practice.html" target="_blank" rel="noopener" title="Practice puzzles from your reviewed games" aria-label="Practice">
@@ -74,7 +75,7 @@
             </select>
           </label>
           <button type="button" class="menu-item" data-proxy="reanalyzeBtn">Re-analyze</button>
-          <button type="button" class="menu-item" data-proxy="pastePgnBtn">Load PGN</button>
+          <button type="button" class="menu-item" data-proxy="pastePgnBtn">New game</button>
           <button type="button" class="menu-item" data-proxy="soundToggleBtn" id="moreSoundItem">Move sounds: on</button>
           <button type="button" class="menu-item" data-proxy="settingsBtn">Settings</button>
         </div>
@@ -233,6 +234,62 @@
         <span class="games-back-hint" aria-hidden="true"><kbd>Esc</kbd></span>
       </div>
 
+      <!-- The start panel: before any game, and again for another one. It replaces the tabs while open. -->
+      <section id="startPanel" class="start-panel hidden" aria-labelledby="startTitle">
+        <header class="start-header">
+          <h2 id="startTitle" class="start-title">Review a game</h2>
+          <button id="startCloseBtn" class="btn btn-close hidden" type="button" aria-label="Back to the game" title="Back to the game (Esc)"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button>
+        </header>
+        <div class="start-body">
+          <div id="startFinding" class="start-finding hidden">
+            <div role="status">
+              <p id="startFindingTitle" class="start-finding-title">Finding your game</p>
+              <p id="startFindingText" class="start-hint"></p>
+            </div>
+            <div class="start-row">
+              <button id="startPasteBtn" class="btn btn-secondary hidden" type="button">Paste the PGN instead</button>
+              <button id="startCancelBtn" class="btn btn-secondary" type="button">Cancel</button>
+            </div>
+          </div>
+          <div id="startAccounts" class="start-accounts hidden"></div>
+          <form id="startForm" class="start-form" novalidate>
+            <label class="start-label" for="startInput">Player name, game link or PGN</label>
+            <textarea id="startInput" class="start-input" rows="1" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="startError"></textarea>
+            <fieldset id="startSites" class="start-sites">
+              <legend class="sr-only">Site the player is on</legend>
+              <label class="start-site"><input type="radio" name="startSite" value="chesscom" checked /><span>Chess.com</span></label>
+              <label class="start-site"><input type="radio" name="startSite" value="lichess" /><span>Lichess</span></label>
+            </fieldset>
+            <div id="startPlayerField" class="start-field hidden">
+              <label class="start-label" for="startPlayerInput">Chess.com name of either player</label>
+              <input id="startPlayerInput" class="start-input" type="text" spellcheck="false" autocapitalize="off" autocomplete="off" />
+              <p class="start-hint">Chess.com lists games by player, so ChessBot needs one name to find this game.</p>
+            </div>
+            <p id="startKnownSide" class="start-hint hidden"></p>
+            <fieldset id="startSide" class="start-side hidden">
+              <legend class="start-label">Which side did you play?</legend>
+              <button class="btn btn-secondary start-side-btn" type="button" data-side="w"><span class="player-swatch white" aria-hidden="true"></span><strong>White</strong></button>
+              <button class="btn btn-secondary start-side-btn" type="button" data-side="b"><span class="player-swatch black" aria-hidden="true"></span><strong>Black</strong></button>
+              <button class="btn btn-quiet start-side-btn" type="button" data-side="none">Neither, just review it</button>
+            </fieldset>
+            <button id="startSubmit" class="btn btn-primary" type="submit">Show games</button>
+            <p id="startError" class="start-error hidden" role="alert"></p>
+          </form>
+          <div id="startMore" class="start-more">
+            <button id="startExampleBtn" class="btn btn-secondary" type="button">See an example review</button>
+            <section id="startRecent" class="start-section hidden" aria-labelledby="startRecentTitle">
+              <h3 id="startRecentTitle" class="start-label">Opened before</h3>
+              <ul id="startRecentList" class="start-recent"></ul>
+            </section>
+            <section id="startLichess" class="start-section start-offer hidden" aria-labelledby="startLichessTitle">
+              <h3 id="startLichessTitle" class="start-label">Play on Lichess?</h3>
+              <p class="start-hint">Add a ChessBot Review button to your finished Lichess games. Your browser asks for access to lichess.org.</p>
+              <button id="startLichessBtn" class="btn btn-secondary btn-sm" type="button">Add the button</button>
+            </section>
+          </div>
+        </div>
+      </section>
+
       <!-- Games by a player: replaces the tabs while open. Nonmodal; the board stays as it is until a game is chosen. -->
       <section id="gamesPanel" class="games-panel hidden" aria-labelledby="gamesTitle">
         <header class="games-header">
@@ -243,11 +300,16 @@
           </div>
           <button id="gamesCloseBtn" class="btn btn-close" type="button" aria-label="Close games" title="Close (Esc)"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button>
         </header>
+        <div id="gamesClaim" class="games-claim hidden">
+          <span id="gamesClaimText">Is this you?</span>
+          <button id="gamesClaimBtn" class="btn btn-sm btn-secondary" type="button">Yes, that's me</button>
+        </div>
         <div id="gamesFilter" class="games-filter hidden" role="group" aria-label="Time control">
           <button type="button" class="games-filter-btn" data-filter="all" aria-pressed="true">All</button>
           <button type="button" class="games-filter-btn" data-filter="bullet" aria-pressed="false">Bullet</button>
           <button type="button" class="games-filter-btn" data-filter="blitz" aria-pressed="false">Blitz</button>
           <button type="button" class="games-filter-btn" data-filter="rapid" aria-pressed="false">Rapid</button>
+          <button type="button" class="games-filter-btn hidden" data-filter="classical" aria-pressed="false">Classical</button>
           <button type="button" class="games-filter-btn" data-filter="daily" aria-pressed="false">Daily</button>
         </div>
         <div id="gamesBody" class="games-body" aria-live="polite"></div>
@@ -268,17 +330,6 @@
       <!-- TAB 1: GUIDED REVIEW -->
       <div id="panelReview" class="tab-panel" role="tabpanel" aria-labelledby="tabReviewBtn">
         <div class="inspector-scroll">
-          <!-- Before any game: what this page does and the two ways to start. -->
-          <section id="reviewEmpty" class="review-empty" aria-labelledby="reviewEmptyTitle">
-            <h2 id="reviewEmptyTitle" class="review-empty-title">No game loaded</h2>
-            <p id="reviewEmptyText" class="coach-text">Open a recent Chess.com game or paste a PGN. Stockfish reviews it on this computer.</p>
-            <div class="coach-actions">
-              <button id="emptyGamesBtn" class="btn btn-primary hidden" type="button">Your recent games</button>
-              <button id="emptyPgnBtn" class="btn btn-secondary" type="button">Load PGN</button>
-            </div>
-            <p id="emptyUsernameHint" class="review-empty-hint">Add your Chess.com username in <button id="emptySettingsBtn" class="link-btn" type="button">Settings</button> to open your recent games here.</p>
-          </section>
-
           <!-- The selected move: grade, one consequence, one primary action. Engine detail waits under Analysis details. -->
           <section id="coachCard" class="coach-card needs-game" aria-labelledby="moveHeadline">
             <div class="coach-title-row">
@@ -514,6 +565,27 @@
     </div>
 
     <div class="drawer-body">
+      <section id="accountsGroup" class="drawer-group" aria-labelledby="accountsGroupTitle">
+        <h3 id="accountsGroupTitle" class="drawer-group-title">Your accounts</h3>
+        <p class="drawer-note">So ChessBot knows which side is yours and can open your recent games. The names stay on this computer and are sent only to the site they belong to.</p>
+        <label class="field">
+          <span>Chess.com username</span>
+          <input id="fallbackUsernameInput" type="text" spellcheck="false" autocapitalize="off" autocomplete="off" />
+        </label>
+        <label class="field">
+          <span>Lichess username</span>
+          <input id="lichessUsernameInput" type="text" spellcheck="false" autocapitalize="off" autocomplete="off" />
+        </label>
+        <p id="accountsSavedMsg" class="board-saved-msg" role="status"></p>
+        <div id="lichessButtonField" class="field hidden">
+          <span id="lichessButtonLabel">ChessBot Review button on Lichess</span>
+          <div class="theme-picker" role="group" aria-labelledby="lichessButtonLabel">
+            <button id="lichessOnBtn" type="button" class="piece-chip" aria-pressed="false">On</button>
+            <button id="lichessOffBtn" type="button" class="piece-chip" aria-pressed="false">Off</button>
+          </div>
+        </div>
+      </section>
+
       <section id="boardGroup" class="drawer-group" aria-labelledby="boardGroupTitle">
         <h3 id="boardGroupTitle" class="drawer-group-title">Board</h3>
 
@@ -607,11 +679,6 @@
           <input id="aiApiKeyInput" type="password" placeholder="sk-..." autocomplete="off" />
         </label>
 
-        <label class="field">
-          <span>Chess.com Username (optional fallback)</span>
-          <input id="fallbackUsernameInput" type="text" placeholder="your_chesscom_username" />
-        </label>
-
         <div class="drawer-footer">
           <button id="saveSettingsBtn" class="btn btn-primary" type="button">Save Settings</button>
           <span id="settingsSavedMsg" class="saved-msg"></span>
@@ -627,7 +694,6 @@
     </div>
   </aside>
 
-  <!-- Paste PGN Modal -->
   <!-- Keyboard and mouse shortcuts (?) -->
   <div id="shortcutsBackdrop" class="modal-backdrop hidden">
     <div class="modal shortcuts-modal" role="dialog" aria-modal="true" aria-labelledby="shortcutsTitle">
@@ -682,41 +748,6 @@
   <div id="linePreview" class="line-preview theme-tournament hidden" aria-hidden="true">
     <div id="linePreviewBoard" class="line-preview-board"></div>
     <div id="linePreviewLabel" class="line-preview-label"></div>
-  </div>
-
-  <div id="pgnModalBackdrop" class="modal-backdrop hidden">
-    <div class="modal">
-      <div class="modal-header">
-        <h2>Load Game PGN</h2>
-        <button id="closePgnModalBtn" class="btn btn-close" type="button" aria-label="Close"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button>
-      </div>
-      <div class="modal-body">
-        <div id="pgnErrorBanner" class="pgn-error hidden" role="alert"></div>
-        <label class="field">
-          <span>Your Color</span>
-          <select id="pgnColorSelect">
-            <option value="w">White</option>
-            <option value="b">Black</option>
-          </select>
-        </label>
-        <label class="field field-inline">
-          <input id="pgnPracticeCheck" type="checkbox" checked />
-          <span>Save my mistakes for practice</span>
-        </label>
-        <label class="field">
-          <span>Paste PGN</span>
-          <textarea id="pgnTextarea" rows="8" placeholder="1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 ..."></textarea>
-        </label>
-        <div id="recentGamesWrap" class="recent-games hidden">
-          <span class="recent-label">Recent Chess.com Games</span>
-          <div id="recentGamesList" class="recent-list"></div>
-        </div>
-      </div>
-      <div class="modal-footer">
-        <button id="cancelPgnBtn" class="btn btn-secondary" type="button">Cancel</button>
-        <button id="loadPgnConfirmBtn" class="btn btn-primary" type="button">Analyze Game</button>
-      </div>
-    </div>
   </div>
 
   <script type="module" src="./review.js"></script>
