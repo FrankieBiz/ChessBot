@@ -14,7 +14,8 @@
 
 [release.yml](../.github/workflows/release.yml) then stops if the tag and `package.json` disagree. Otherwise it tests, builds and publishes a GitHub release with:
 
-- `chessbot-chrome-vX.Y.Z.zip`, `chessbot-firefox-vX.Y.Z.zip` and `chessbot-web-vX.Y.Z.zip`
+- `chessbot-chrome-vX.Y.Z.zip` and `chessbot-firefox-vX.Y.Z.zip`
+- `chessbot-web-vX.Y.Z.zip`, the web version's files for anyone who wants to host them. The site itself is published by its own workflow
 - `SHA256SUMS.txt`
 - the changelog section for that version, with store links above it
 

@@ -58,9 +58,10 @@ jobs:
       - name: Collect packages, checksums and notes
         run: |
           mkdir release
-          for target in chrome firefox web; do
-            cp "dist/chessbot-${target}-${TAG}.zip" release/
-          done
+          cp "dist/chessbot-chrome-${TAG}.zip" "dist/chessbot-firefox-${TAG}.zip" release/
+          # The build leaves the web version as a folder, because Pages publishes it that way.
+          test -f dist/web/index.html
+          (cd dist/web && zip -q -r "$GITHUB_WORKSPACE/release/chessbot-web-${TAG}.zip" .)
           (cd release && sha256sum -- *.zip > SHA256SUMS.txt && cat SHA256SUMS.txt)
           node scripts/release-notes.mjs "$TAG" > release-notes.md
       - uses: actions/upload-artifact@v7
