@@ -50,7 +50,7 @@ function references(path, text) {
   if (/\.m?js$/.test(path)) {
     // An import or export starts its line, so the same words in a comment or a string don't count.
     const modules = [
-      ...all(text, /^[ \t]*import\s+(?:[\w*{][^"'`;()]*?\bfrom\s*)?["']([^"']+)["']/gm),
+      ...all(text, /^[ \t]*import\s*(?:[\w*{][^"'`;()]*?\bfrom\s*)?["']([^"']+)["']/gm),
       ...all(text, /^[ \t]*export\s*(?:\*|\{)[^"'`;()]*?\bfrom\s*["']([^"']+)["']/gm),
       ...all(text, /\bimport\(\s*["']([^"']+)["']\s*\)/g),
     ].map((name) => (/^\.{0,2}\//.test(name) ? beside(name) : { path: name, bare: true }));

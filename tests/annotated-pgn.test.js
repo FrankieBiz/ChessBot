@@ -139,6 +139,11 @@ test("a reason leaves out what the comment already says", () => {
   assert.equal(commentReason("h3 moves a pawn in front of your castled king on g1. Stockfish's evaluation goes from +0.3 to -1.2 after 10. h3. " +
     "Its best line was 10. Nf3 Nc6 11. d4.", "w"), "h3 moves a pawn in front of White's castled king on g1.");
   assert.equal(commentReason("This gives away a major advantage (-32 expected-score points). Compare the continuation after Nf3 with what happened in the game.", "w"), "");
+  // The points are jargon, but what the move missed is the reason.
+  assert.equal(commentReason("Black just made a major error, and Qxe5 would have punished it immediately (-24 expected-score points).", "w"),
+    "Black just made a major error, and Qxe5 would have punished it immediately.");
+  assert.equal(commentReason("The forcing check Qh5+ seized the initiative and disrupted Black's coordination (costing 12 expected-score points).", "w"),
+    "The forcing check Qh5+ seized the initiative and disrupted Black's coordination.");
   assert.equal(commentReason("", "w"), "");
   assert.equal(commentReason(undefined, "w"), "");
 });

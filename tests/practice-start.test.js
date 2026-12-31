@@ -19,6 +19,7 @@ test("new mistakes are the saved puzzles nobody has tried and that aren't due ye
   ];
   assert.deepEqual(ids(newMistakes(puzzles, TODAY)), ["new"]);
   assert.deepEqual(newMistakes([], TODAY), []);
+  assert.deepEqual(newMistakes([puzzle("undated", { due: undefined })], TODAY), [], "a card without a date has no next review to name");
 });
 
 test("the latest game comes first, with its costliest mistake on the board", () => {

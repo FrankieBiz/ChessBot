@@ -10,7 +10,8 @@ const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
  * Trying them is unscheduled practice: the page records nothing, so tomorrow's review comes as planned.
  */
 export function newMistakes(puzzles, today) {
-  const fresh = puzzles.filter((puzzle) => !puzzle.schedule.mastered && !puzzle.schedule.attempts && !isDue(puzzle, today));
+  const fresh = puzzles.filter((puzzle) => !puzzle.schedule.mastered && !puzzle.schedule.attempts &&
+    typeof puzzle.schedule.due === "string" && !isDue(puzzle, today));
   return interleave(fresh.sort((a, b) => String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")) ||
     (b.winLoss ?? 0) - (a.winLoss ?? 0) || a.id.localeCompare(b.id)));
 }

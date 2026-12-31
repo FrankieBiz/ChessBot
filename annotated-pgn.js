@@ -16,7 +16,7 @@ export function mistakeComment(grade, bestSan, reason = "") {
 }
 
 // The comment already has the evaluations, the better move and its line; general advice explains no move.
-const NOT_A_REASON = /was the stronger move\.$|^Stockfish's evaluation goes |^Its best line was |^Compare |expected-score points|^Before any other move|^Calculating forcing moves/;
+const NOT_A_REASON = /was the stronger move\.$|^Stockfish's evaluation goes |^Its best line was |^Compare |^This (?:gives away|weakens|lets) |^Before any other move|^Calculating forcing moves/;
 
 /**
  * The coach's explanation of a move by `color`, for a file. The coach speaks to the player who moved; whoever opens
@@ -24,7 +24,7 @@ const NOT_A_REASON = /was the stronger move\.$|^Stockfish's evaluation goes |^It
  */
 export function commentReason(text, color) {
   const kept = [];
-  let rest = String(text ?? "").trim();
+  let rest = String(text ?? "").replace(/\s*\((?:-|costing )[\d.]+ expected-score points\)/g, "").trim();
   while (rest) {
     const sentence = firstSentence(rest);
     if (!NOT_A_REASON.test(sentence)) kept.push(sentence);
