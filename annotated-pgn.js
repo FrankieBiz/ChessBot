@@ -1,17 +1,45 @@
 // A reviewed game as PGN, with the review written into it the way Lichess exports computer analysis:
 // an evaluation and clock time after every move, move grades as NAGs, and after each mistake a
-// comment naming the better move followed by Stockfish's line as a variation.
+// comment with the reason and the better move, followed by Stockfish's line as a variation.
+import { firstSentence } from "./review-guide.js";
 
 /** Standard NAGs: $1 good (!), $2 mistake (?), $3 brilliant (!!), $4 blunder (??), $6 dubious (?!). */
 export const GRADE_NAG = { brilliant: 3, great: 1, inaccuracy: 6, mistake: 2, miss: 2, blunder: 4 };
 const GRADE_WORD = { inaccuracy: "Inaccuracy", mistake: "Mistake", miss: "Miss", blunder: "Blunder" };
 const SEVEN_TAGS = ["Event", "Site", "Date", "Round", "White", "Black", "Result"];
 
-/** "Mistake. g4 was best." for the grades that get a comment, otherwise "". */
-export function mistakeComment(grade, bestSan) {
+/** "Mistake. Bxd1 takes White's queen on d1. g4 was best." for the grades that get a comment, otherwise "". */
+export function mistakeComment(grade, bestSan, reason = "") {
   const word = GRADE_WORD[grade];
   if (!word) return "";
-  return bestSan ? `${word}. ${bestSan} was best.` : `${word}.`;
+  return [`${word}.`, reason, bestSan ? `${bestSan} was best.` : ""].filter(Boolean).join(" ");
+}
+
+// The comment already has the evaluations, the better move and its line; general advice explains no move.
+const NOT_A_REASON = /was the stronger move\.$|^Stockfish's evaluation goes |^Its best line was |^Compare |expected-score points|^Before any other move|^Calculating forcing moves/;
+
+/**
+ * The coach's explanation of a move by `color`, for a file. The coach speaks to the player who moved; whoever opens
+ * the file may be neither player, so the text names White and Black instead.
+ */
+export function commentReason(text, color) {
+  const kept = [];
+  let rest = String(text ?? "").trim();
+  while (rest) {
+    const sentence = firstSentence(rest);
+    if (!NOT_A_REASON.test(sentence)) kept.push(sentence);
+    rest = rest.slice(sentence.length).trim();
+  }
+  const side = color === "b" ? "Black" : "White";
+  return kept.join(" ")
+    .replace(/\byou(?: (win|have|are|were))?\b/gi, (match, verb) =>
+      side + (verb ? ` ${{ win: "wins", have: "has", are: "is", were: "was" }[verb.toLowerCase()]}` : ""))
+    .replace(/\byour\b/gi, `${side}'s`);
+}
+
+/** Who made the annotations: the version, and the depth this review was searched at. */
+export function annotatorTag({ version = "", depth = null } = {}) {
+  return `ChessBot${version ? ` ${version}` : ""} (Stockfish 19${Number.isFinite(depth) ? `, depth ${depth}` : ""})`;
 }
 
 /** [%eval 0.52] or [%eval #-3], from White's side. Empty for a finished game or no evaluation. */

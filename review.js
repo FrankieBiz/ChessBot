@@ -39,7 +39,7 @@ import {
 import {
   arrowLine, arrowParts, buildSvg, legendParts, lineArrowKind, makeShape, shapeColor, squareAt, squareCenter, toggleShape,
 } from "./board-shapes.js";
-import { annotatedPgn, GRADE_NAG, mistakeComment, pgnFileName, swingText } from "./annotated-pgn.js";
+import { annotatedPgn, annotatorTag, commentReason, GRADE_NAG, mistakeComment, pgnFileName, swingText } from "./annotated-pgn.js";
 import { explainError } from "./coach-reasons.js";
 import { problemReportUrl } from "./report.js";
 import {
@@ -185,6 +185,8 @@ const state = {
   openingDeparturePly: -1,
   openingReentryPly: -1,
   evals: [],
+  // The depth the review on screen was searched at. The picker can change without a new review.
+  reviewDepth: null,
   moveReviews: [],
   // Per ply: the engine comparison behind moveReviews, and the first root search used for peer predictions.
   comparisons: [],
@@ -2190,6 +2192,7 @@ async function runFullAnalysis({ fresh = false } = {}) {
 
   // The depth the finished review was searched at: a cached review can be deeper than asked for.
   let reviewDepth = depth;
+  state.reviewDepth = depth;
   const searchGame = async () => {
     dom.progressBarWrap.classList.remove("hidden");
     setProgress(0);
@@ -2242,7 +2245,7 @@ async function runFullAnalysis({ fresh = false } = {}) {
     if (stale()) return;
     if (cached) {
       restoreReview(cached);
-      reviewDepth = cached.depth;
+      reviewDepth = state.reviewDepth = cached.depth;
       // Nothing was searched, so start the engine now for the threat view, variations and drills.
       engine.init().then(() => {
         if (!stale() && state.currentPly > 0) requestHumanForecast(state.currentPly);
@@ -4584,7 +4587,7 @@ function buildAnnotatedPgn() {
     // Each [%eval] is the position's own evaluation, as on the chart, so a comment's change runs from
     // the previous move's [%eval] to this one's.
     const after = state.evals[ply]?.eval ?? review?.playedEval ?? null;
-    const comment = grade ? mistakeComment(grade, review.bestSan) : "";
+    const comment = grade ? mistakeComment(grade, review.bestSan, commentReason(moveInsight(ply).text, position.move.color)) : "";
     moves.push({
       san: position.move.san,
       color: position.move.color,
@@ -4599,7 +4602,7 @@ function buildAnnotatedPgn() {
   const version = extension?.runtime?.getManifest?.().version;
   return annotatedPgn({
     headers: state.gameHeaders ?? {}, moves,
-    annotator: `ChessBot${version ? ` ${version}` : ""} (Stockfish 19, depth ${dom.depthSelect.value})`,
+    annotator: annotatorTag({ version, depth: state.reviewDepth }),
   });
 }
 
