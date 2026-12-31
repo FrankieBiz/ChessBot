@@ -67,10 +67,10 @@ GOOD TO KNOW
 • The button on Lichess game pages is off until you turn it on.
 
 YOUR DATA
-• To find what you ask for, ChessBot reads the address and the player names on that game page (yours too, if you are signed in), or the name you type. Names and game IDs are sent only to the chess site they belong to.
+• To find what you ask for, ChessBot reads the address and the player names on that game page (yours too, if you are signed in), or the name you type. Names and game IDs are sent only to the chess site they belong to. If a game has just ended, ChessBot asks again for a few minutes until it appears.
 • It loads public profile photos from Chess.com for the players shown and for the Chess.com name you saved, also when you open ChessBot.
 • Games, settings and practice progress are saved in your browser. Nothing is sent to the developer.
-• If you set up AI explanations, your API key is saved unencrypted in your browser. Selecting AI explain sends the key, the position, the move and the engine's lines to the provider you chose.
+• If you set up AI explanations, your API key is saved unencrypted in your browser. Selecting AI explain sends the key, the position, the move and its grade, and the engine's lines to the provider you chose.
 
 NEW IN 4.0
 • Works with Lichess, and with a player name, a game link or a PGN in one box.

@@ -70,10 +70,10 @@ Finish a game on Chess.com or Lichess, or paste a PGN. Stockfish 19 grades every
 
 **Your data**
 
-* To find what you ask for, ChessBot reads the address and the player names on that game page (yours too, if you are signed in), or the name you type. Names and game IDs are sent only to the chess site they belong to.
+* To find what you ask for, ChessBot reads the address and the player names on that game page (yours too, if you are signed in), or the name you type. Names and game IDs are sent only to the chess site they belong to. If a game has just ended, ChessBot asks again for a few minutes until it appears.
 * It loads public profile photos from Chess.com for the players shown and for the Chess.com name you saved, also when you open ChessBot.
 * Games, settings and practice progress are saved in your browser. Nothing is sent to the developer.
-* If you set up AI explanations, your API key is saved unencrypted in your browser. Selecting AI explain sends the key, the position, the move and the engine's lines to the provider you chose.
+* If you set up AI explanations, your API key is saved unencrypted in your browser. Selecting AI explain sends the key, the position, the move and its grade, and the engine's lines to the provider you chose.
 
 **Good to know**
 
@@ -170,7 +170,7 @@ ChessBot reviews finished chess games on the user's own computer. No account or 
 
 To test: select the toolbar button and open the example review, or paste any PGN. Or type a public Chess.com or Lichess player name to list their games. Finished Chess.com games show a ChessBot Review button; live games never do. The same button on Lichess is off until the user turns it on and grants access to lichess.org.
 
-Requests: api.chess.com and lichess.org for public games, and Chess.com's image servers for profile photos. The optional AI Coach contacts only the address the user enters, after they grant access. Player names are sent only to the site they belong to, to find games and load profile photos. This includes the profile photo of the name the user saved, when the review page opens. The game ID goes to lichess.org for a Lichess game. That is why websiteContent and browsingActivity are declared as required.
+Requests: api.chess.com and lichess.org for public games, and Chess.com's image servers for profile photos. The optional AI Coach contacts only the address the user enters, after they grant access. Player names are sent only to the site they belong to, to find games and load profile photos. This includes the profile photo of the name the user saved, when the review page opens. The game ID goes to lichess.org for a Lichess game, and a game that isn't published yet is asked for again for up to 12 minutes. That is why websiteContent and browsingActivity are declared as required.
 
 Third-party code is unmodified and comes from npm at the versions in package-lock.json:
 - Stockfish.js 19.0.2 (GPL-3.0), engine script and WebAssembly: https://github.com/nmrugg/stockfish.js/tree/v19.0.2
