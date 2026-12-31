@@ -54,7 +54,7 @@ import { computeDecisionQuality } from "./decision-quality.js";
 import { drillHint, drillPrompt, drillRejection, drillSuccess, judgeDrillAttempt } from "./drills.js";
 import { dueCount, localDate, puzzlesFromDecisions } from "./deck.js";
 import { confirmedSide, gameAccuracy, gameDate, pgnSideFor, summarizeGame, userDecisions, userResult } from "./weakness.js";
-import { gameKeyFor, loadTraining, saveReview, webStorageArea } from "./training-store.js";
+import { claimGameKey, gameKeyFor, loadTraining, saveReview, webStorageArea } from "./training-store.js";
 import { describeVariation, moveToUci, parseUciMove, replayVariation } from "./variation.js";
 import {
   HUMAN_MOVE_SEARCH_DEPTH, candidateCpScores, candidateScores, forecastHumanMoves, humanContext, moveFeatureRows,
@@ -2002,10 +2002,11 @@ async function recordReviewedGame(runId, depth) {
     const result = userResult(meta.result, playedColor, state.positions.at(-1)?.terminal);
     const { gameId = null, pgn, timeClass, timeControl = null, endTime = null } = meta;
 
+    // Before reading the saved data: this can move an earlier paste of the same game to its site's key.
+    const gameKey = await claimGameKey(trainingArea, { gameId, headers: state.gameHeaders, initialFen, history });
+    if (runId !== state.analysisRunId) return;
     const data = await loadTraining(trainingArea);
     if (!data.writable || runId !== state.analysisRunId) return;
-    const gameKey = await gameKeyFor({ gameId, initialFen, history });
-    if (runId !== state.analysisRunId) return;
     const previous = data.games.get(gameKey);
 
     const summary = summarizeGame({
@@ -2048,7 +2049,7 @@ function setProgress(percent) {
 /** The key a review is cached under: the same identity Practice uses for the game. */
 function currentGameKey() {
   const { initialFen, history } = state.positions.at(-1).searchOptions;
-  return gameKeyFor({ gameId: state.gameMeta?.gameId, initialFen, history });
+  return gameKeyFor({ gameId: state.gameMeta?.gameId, headers: state.gameHeaders, initialFen, history });
 }
 
 /** Work out one move's grade, reasons and lines from Stockfish's results. */
