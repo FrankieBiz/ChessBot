@@ -4,6 +4,37 @@ All notable changes to ChessBot are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+ChessBot 4.0 works with Lichess as well as Chess.com, runs in the browser without being installed, and teaches more from each mistake. You can try it at https://frankiebiz.github.io/ChessBot/.
+
+### Added
+
+- **Lichess.** Type a Lichess name to see that player's recent games, or paste a link to a game. Lichess games get the same review, practice and Weaknesses as Chess.com games. You can also turn on a **ChessBot Review** button for finished games on Lichess. It is off until you do, and your browser asks for permission first.
+- **One box to start.** The start screen takes a player's name, a game link or a PGN, from either site. If you have no game at hand, open the example review. It is there at once.
+- **What if they take?** Sometimes the better move seems to lose a piece. This button plays the capture and shows what happens next.
+- **Review many games in one go.** Pick your last 10 or 20 games and let ChessBot work through them. You can pause and carry on later. At the end, **What keeps happening** shows the mistakes that repeat. These reviews use a faster, shallower search, and opening a game gives it the full one.
+- **Share a review.** Copy or save an image of the turning point, or copy a link that opens the game for someone else, even if they don't have ChessBot. The image is drawn on your computer. The game travels inside the link and isn't uploaded, so anyone with the link can read it. You can hide the players' names in both.
+- **A web version.** The same review and practice pages work in a browser, on a phone too, with nothing to install. It runs Stockfish 19 Lite, a smaller engine, so some grades can differ from the extension's. It says so on the page. AI Coach is in the extension only.
+- **A name and summary in 16 languages.** The stores and your browser's list of extensions show them in your language. The app itself is still in English.
+
+### Changed
+
+- **Retry makes you think first.** The answer stays hidden until you find it or ask for it, on the review and in Practice. After a wrong try, ChessBot plays the reply that refutes it and says what goes wrong, instead of showing only a number.
+- **Praise that says something.** A good move used to get a fixed sentence about pressure and control. Now it gets a fact that was checked on the board, or it says plainly that the move was Stockfish's choice.
+- **A game you have reviewed opens at once.** ChessBot keeps Stockfish's results for your last 500 reviewed games on your computer and shows the same grades again without another search.
+- **The engine starts faster.** All engines share one copy of Stockfish instead of each loading its own. You can see the progress, and if the engine can't start, ChessBot says so straight away.
+- **Games that have just ended.** Chess.com can take a few minutes to publish a game. ChessBot now keeps checking and opens the game when it appears, so you don't have to click again.
+- **The toolbar button knows where you are.** On a finished game it opens that game's review. Anywhere else it opens the start screen.
+- **A new store name: ChessBot: Free Chess Review & Analysis.** It replaces ChessBot: Offline Game Review. Your games, settings and practice progress stay as they are.
+- **The privacy policy covers all of this.** [PRIVACY.md](PRIVACY.md) lists the requests to Lichess, the saved reviews, what a share link contains and how the web version is hosted.
+
+**Permissions.** ChessBot now also uses `activeTab`, to read the address of the page when you select the toolbar button, and `scripting`, to add the Lichess button if you turn it on. Neither shows a warning, and updating doesn't turn the extension off.
+
+### For contributors
+
+- A tag now builds and publishes the GitHub release, with checksums and the notes from this file. Uploads to the stores stay a separate, manual step. See [docs/releasing.md](docs/releasing.md).
+- The store texts are in [`store/`](store/README.md), one file for each store, with translations.
+- The README is half as long, and links to both stores.
+
 ## [3.14.0] - 2026-12-16
 
 This release keeps Chess.com lookups searching older months when one month fails, fits and centres the board on desktop, and updates the bundled Stockfish.js package to 19.0.2. The repository also gains a Chrome Web Store listing kit.
