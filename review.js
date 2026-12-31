@@ -86,7 +86,7 @@ import { ANONYMOUS, LichessError } from "./lichess-games.js";
 import { createStartPanel } from "./start-panel.js";
 import { EXAMPLE_REVIEW } from "./example-review.js";
 import {
-  ChessComError, TIME_CLASSES, flaggedMoveText, initialsFor, tally,
+  ChessComError, flaggedMoveText, initialsFor, tally,
 } from "./player-games.js";
 import { EDITION, WEB_VERSION } from "./edition.js";
 import { setupEdition } from "./edition-note.js";
@@ -806,6 +806,7 @@ tabList.addEventListener("keydown", (event) => {
   event.preventDefault();
   event.stopPropagation();
   const [button, name] = tabs[next];
+  noteReader();
   switchTab(name);
   button.focus();
 });
@@ -1153,6 +1154,7 @@ const boardKeys = attachBoardKeyboard({
     };
   },
   move: (move) => {
+    noteReader();
     stopAutoplay();
     stopBestLineAnimation();
     const game = getActiveChessInstance();
@@ -1161,6 +1163,7 @@ const boardKeys = attachBoardKeyboard({
     return true;
   },
   promote: (from, to) => {
+    noteReader();
     stopAutoplay();
     stopBestLineAnimation();
     promoteFromKeyboard(from, to);
@@ -1528,10 +1531,12 @@ const siteClients = createSiteClients();
 const avatars = new Map();
 const avatarRequests = new Set();
 
+/** The name the site itself said the reader is signed in with, when the open game came from its page. */
+const signedInAs = (site) => (siteOfGame(state.gameMeta?.gameId) === site ? state.gameMeta?.accountUsername ?? null : null);
+
 /** The reader's own handle on a site, as typed, when the page knows it. */
 function knownAccount(site) {
-  const signedIn = siteOfGame(state.gameMeta?.gameId) === site ? state.gameMeta?.accountUsername : null;
-  for (const name of [signedIn, state.accounts[site]]) {
+  for (const name of [signedInAs(site), state.accounts[site]]) {
     if (SITES[site].normalizeName(name)) return name.trim();
   }
   return null;
@@ -1824,6 +1829,11 @@ function closeGamesPanel({ focusStrip = true, restore = true } = {}) {
   }
   fadeIn(document.querySelector(`#inspector > .tab-panel:not(.hidden)`));
   setStripsExpanded();
+  // Before any game the start panel is what the side column holds.
+  if (restore && !state.positions.length) {
+    openStart();
+    return;
+  }
   if (focusStrip) {
     const target = stripButtonFor(games.username) ?? (games.opener?.isConnected ? games.opener : null);
     target?.focus({ preventScroll: true });
@@ -2063,7 +2073,9 @@ function focusGameRow(target, { preventScroll = false } = {}) {
 }
 
 function setGamesFilter(filter, { focusList = false } = {}) {
-  games.filter = TIME_CLASSES.includes(filter) ? filter : "all";
+  // Lichess has a time control Chess.com doesn't, so the buttons decide.
+  const offered = [...dom.gamesFilter.querySelectorAll("[data-filter]:not(.hidden)")].some((button) => button.dataset.filter === filter);
+  games.filter = offered ? filter : "all";
   games.lastIndex = -1;
   renderGamesBody();
   dom.gamesBody.scrollTop = 0;
@@ -2077,7 +2089,8 @@ function openGameFromRow(row, index, ply = null) {
     ...row.payload,
     playedColor: row.color,
     viewColor: row.color,
-    accountUsername: knownAccount(games.site),
+    // A saved name can change in Settings, so it is never kept with the game.
+    accountUsername: signedInAs(games.site),
     source: "games-list",
   });
   if (!result.ok) {
@@ -2090,10 +2103,11 @@ function openGameFromRow(row, index, ply = null) {
   dom.gamesBackLabel.textContent = `Games by ${games.label}`;
   dom.gamesBackBar.classList.remove("hidden");
   const flagged = games.reviewIndex[row.id]?.flagged?.[row.color];
-  if (state.positions[ply]?.move) goToPly(ply, false);
+  const chosen = Boolean(state.positions[ply]?.move);
+  if (chosen) goToPly(ply, false);
   else if (flagged && state.positions[flagged.ply]?.move?.san === flagged.san) goToPly(flagged.ply, false);
   rememberOpened(state.gameMeta);
-  runFullAnalysis();
+  runFullAnalysis({ keepPly: chosen });
   dom.gamesBackBtn.focus({ preventScroll: true });
   return result;
 }
@@ -2272,9 +2286,10 @@ function restoreReview(snapshot) {
 
 /**
  * Review the loaded game, from the cache when it has this game at this depth or deeper. `fresh` always searches, and
- * `snapshot` is a finished review to show as it is, made by `engineName`.
+ * `snapshot` is a finished review to show as it is, made by `engineName`. With `keepPly` the review stays on the move
+ * the board already shows.
  */
-async function runFullAnalysis({ fresh = false, snapshot = null, engineName = ENGINE_NAME } = {}) {
+async function runFullAnalysis({ fresh = false, snapshot = null, engineName = ENGINE_NAME, keepPly = false } = {}) {
   if (!state.positions.length || state.isAnalyzing) return;
 
   const runId = ++state.analysisRunId;
@@ -2282,7 +2297,7 @@ async function runFullAnalysis({ fresh = false, snapshot = null, engineName = EN
   state.engineError = "";
   // A reader who came to a certain move (a Practice link, or Re-analyze halfway through) stays on it. The games list only
   // guesses at one.
-  state.readerActed = state.currentPly > 0 && (state.readerActed || !state.gamesReturn);
+  state.readerActed = state.currentPly > 0 && (state.readerActed || keepPly || !state.gamesReturn);
   resetWalk();
   webEdition.reviewStarted();
   dom.retryAnalysisBtn.classList.add("hidden");
@@ -2358,6 +2373,8 @@ async function runFullAnalysis({ fresh = false, snapshot = null, engineName = EN
       moveListSync.update(state.positions, touched);
       renderKeyMoments();
       if (state.graded) updateDrillBadgeCount();
+      refreshOpenDrill();
+      if (state.recap) renderRecap();
       const current = state.currentPly;
       // The open explanation shows this move's grade and the line from the position before it.
       if (touched.has(current) || touched.has(current - 1)) renderMoveExpansion(current);
@@ -2623,10 +2640,21 @@ dom.guidedMomentBtn.addEventListener("click", () => {
 /** Go to a move the reader chose away from the board, and make sure both the board and its card can be seen. */
 function goToMoment(ply) {
   if (!ply) return;
+  const pressed = document.activeElement;
   stopAutoplay();
   if (state.drillActive) switchTab("review");
   goToPly(ply, true, true);
   revealReview();
+  keepKeyboardPlace(pressed);
+}
+
+const canHoldFocus = (element) => Boolean(element) && element !== document.body && element.isConnected && element.offsetParent !== null;
+
+/** `pressed` may have gone with its panel. Someone on the keyboard then goes on from the move card. */
+function keepKeyboardPlace(pressed) {
+  if (lastInput !== "key" || !pressed || pressed === document.body) return;
+  if (canHoldFocus(pressed) || canHoldFocus(document.activeElement)) return;
+  dom.moveHeadline.focus({ preventScroll: true });
 }
 
 function revealReview() {
@@ -2936,8 +2964,18 @@ function settleLead() {
 function followInvitation() {
   refreshInvitation();
   const { lead, invitation } = state;
-  const step = invitationStep({ next: invitation, shown: lead.shown, at: state.currentPly, readerActed: state.readerActed, fixed: lead.fixed });
-  if (!invitation.ply) return;
+  // A puzzle or a line on the board is the reader's, however it got there.
+  const readerActed = state.readerActed || state.exploring || state.activeTab === "drills";
+  const step = invitationStep({ next: invitation, shown: lead.shown, at: state.currentPly, readerActed, fixed: lead.fixed });
+  if (!invitation.ply) {
+    // Nothing is worth opening, or a deeper check has just cleared the one move that was.
+    const opened = Boolean(lead.open);
+    Object.assign(lead, { shown: null, offer: null, open: null, changed: false });
+    if (opened && !readerActed) goToPly(0, false);
+    else refreshSelectedMove();
+    renderKeyMoments();
+    return;
+  }
   // The answer went back to a move already opened or offered: there is nothing left to offer.
   if (step === "keep") lead.offer = lead.offer === invitation.ply ? lead.offer : null;
   if (step === "offer") lead.offer = invitation.ply;
@@ -2979,6 +3017,8 @@ function announceReview(text) {
 // A press on the board, the list, the chart or any button, or a step with the keyboard, means the reader has started.
 const noteReader = () => { if (state.positions.length) state.readerActed = true; };
 document.querySelector(".studio").addEventListener("pointerdown", noteReader, true);
+// Enter and Space on a control, and a screen reader's own press, arrive only as a click.
+document.querySelector(".studio").addEventListener("click", noteReader, true);
 for (const element of [dom.boardThemeWrap, dom.panelMoves]) element.addEventListener("wheel", noteReader, { passive: true });
 
 const ACTION_LABELS = {
@@ -3120,7 +3160,8 @@ function renderMoveCost(ply) {
   const review = ply > 0 ? state.moveReviews[ply] : null;
   const { color } = state.positions[ply]?.move ?? {};
   const text = review && COSTLY_GRADES.has(review.classification.key)
-    ? swingSentence({ before: state.evals[ply - 1]?.eval, after: review.playedEval, color, you: isPlayerMove(ply) }) : "";
+    // The same scores as beside the board. The move's own comparison can end on a slightly different one.
+    ? swingSentence({ before: state.evals[ply - 1]?.eval, after: state.evals[ply]?.eval ?? review.playedEval, color, you: isPlayerMove(ply) }) : "";
   dom.moveCost.textContent = text;
   dom.moveCost.classList.toggle("hidden", !text);
 }
@@ -3392,6 +3433,7 @@ dom.coachActionsRow.addEventListener("click", (event) => {
   // The card re-renders its buttons; keep keyboard focus on the action the player chose.
   const again = dom.coachActionsRow.querySelector(`[data-action="${kind === "reply" ? "hideReply" : kind === "hideReply" ? "reply" : kind}"]`);
   if (again && document.activeElement === document.body) again.focus({ preventScroll: true });
+  keepKeyboardPlace(button);
 });
 
 /** "22. Qg4" with the side that played it and its grade, as a button that goes there. */
@@ -3441,6 +3483,7 @@ let recapOpenedAt = 0;
 function openRecap() {
   recapOpenedAt = performance.now();
   stopAutoplay();
+  if (state.activeTab !== "review") switchTab("review");
   goToPly(state.positions.length - 1, false);
   state.recap = true;
   dom.panelReview.classList.add("is-recap");
@@ -3459,6 +3502,20 @@ function closeRecap({ redraw = false } = {}) {
   if (redraw) goToPly(state.currentPly, false);
 }
 
+let drawnRecap = "";
+function renderRecapMoments(moments, side) {
+  dom.recapMoments.replaceChildren(...moments.map((moment) => {
+    const item = document.createElement("li");
+    const button = momentButton(moment, "recap-moment");
+    const grade = document.createElement("span");
+    grade.className = "recap-moment-grade";
+    grade.textContent = moment.ply === state.invitation.ply ? invitationHeadline(state.invitation, side) : REVIEW_CLASSIFICATIONS[moment.key].label;
+    button.append(grade);
+    item.append(button);
+    return item;
+  }));
+}
+
 function renderRecap() {
   const { gameMeta: meta, moments } = state;
   const side = knownSide();
@@ -3471,24 +3528,27 @@ function renderRecap() {
     const name = document.createElement("dt");
     name.textContent = (color === "w" ? meta.white : meta.black).username;
     const value = document.createElement("dd");
-    value.append((color === "w" ? dom.accWhiteVal : dom.accBlackVal).textContent);
+    const [shown, trust] = color === "w" ? [dom.accWhiteVal, dom.accWhiteState] : [dom.accBlackVal, dom.accBlackState];
+    if (!trust.classList.contains("hidden")) {
+      const note = document.createElement("span");
+      note.className = "accuracy-state";
+      note.textContent = trust.textContent;
+      value.append(note);
+    }
+    value.append(shown.textContent);
     row.append(name, value);
     return row;
   }));
   dom.recapMomentsWrap.classList.toggle("hidden", moments.length === 0);
-  dom.recapMoments.replaceChildren(...moments.map((moment) => {
-    const item = document.createElement("li");
-    const button = momentButton(moment, "recap-moment");
-    const grade = document.createElement("span");
-    grade.className = "recap-moment-grade";
-    grade.textContent = moment.ply === state.invitation.ply ? invitationHeadline(state.invitation, side) : REVIEW_CLASSIFICATIONS[moment.key].label;
-    button.append(grade);
-    item.append(button);
-    return item;
-  }));
+  // Checks that are still running redraw the recap; a button is only replaced, and loses focus, when it changes.
+  const signature = JSON.stringify([state.analysisRunId, moments, state.invitation.ply, side]);
+  if (signature !== drawnRecap) {
+    drawnRecap = signature;
+    renderRecapMoments(moments, side);
+  }
   const mistakes = getPlayerMistakePlies().length;
   dom.recapRetryBtn.classList.toggle("hidden", !mistakes);
-  dom.recapRetryBtn.textContent = mistakes === 1 ? "Retry your mistake" : `Retry your ${mistakes} mistakes`;
+  dom.recapRetryBtn.textContent = `Retry ${playerWord()} ${mistakes === 1 ? "mistake" : `${mistakes} mistakes`}`;
   const today = localDate();
   const day = (date) => {
     const [year, month, dayOfMonth] = date.split("-").map(Number);
@@ -3906,8 +3966,9 @@ function highlightActiveMoveInList(ply) {
   if (wideQuery.matches) {
     // The notation column scrolls on its own; the page never moves to follow it.
     const scroller = cell.closest(".inspector-scroll");
-    const box = scroller.getBoundingClientRect();
-    const shift = comfortScroll({ boxTop: box.top, boxBottom: box.bottom, itemTop, itemBottom });
+    // Its title stays put, so the moves have the room below it.
+    const boxTop = scroller.querySelector(".moves-header").getBoundingClientRect().bottom;
+    const shift = comfortScroll({ boxTop, boxBottom: scroller.getBoundingClientRect().bottom, itemTop, itemBottom });
     if (shift) scroller.scrollBy({ top: shift, behavior });
   } else if (state.activeTab === "moves") {
     const scroller = cell.closest(".inspector-scroll");
@@ -4182,30 +4243,52 @@ function renderDrillDots() {
   dom.drillDots.replaceChildren(frag);
 }
 
-function startDrillModeIfAvailable() {
+function startDrillModeIfAvailable({ moveFocus = true } = {}) {
   stopAutoplay();
   const plies = getPlayerMistakePlies();
   if (plies.length === 0) {
     state.drillActive = false;
-    dom.drillCounter.textContent = "Clean game!";
+    const complete = state.positions.length > 1 && state.moveReviews.slice(1).every(Boolean);
+    dom.drillCounter.textContent = complete ? "Clean game!" : state.isAnalyzing ? "Grading the moves" : "No mistakes to retry";
     dom.drillDots.replaceChildren();
-    dom.drillPromptText.className = "drill-prompt success";
-    dom.drillPromptText.textContent = state.isAnalyzing
-      ? "Still analyzing your game—mistakes will appear here once Stockfish finishes."
-      : `Zero Mistakes, Misses, or Blunders detected for ${state.gameMeta?.sideKnown ? "your side" : sideName(state.gameMeta?.playedColor)} in this game!`;
+    dom.drillPromptText.className = complete ? "drill-prompt success" : "drill-prompt";
+    if (complete) {
+      dom.drillPromptText.textContent = `Zero Mistakes, Misses, or Blunders detected for ${state.gameMeta?.sideKnown ? "your side" : sideName(state.gameMeta?.playedColor)} in this game!`;
+    } else if (state.isAnalyzing) {
+      dom.drillPromptText.textContent = "Your mistakes appear here as soon as every move has a grade.";
+    } else {
+      dom.drillPromptText.textContent = state.positions.length ? "The review stopped before every move had a grade." : "Review a game first.";
+    }
     dom.drillControls.classList.add("hidden");
     dom.drillDoneCard.classList.add("hidden");
     return;
   }
 
   state.drillActive = true;
-  if (state.drillPlies.length !== plies.length || plies.some((ply, index) => state.drillPlies[index] !== ply)) {
+  // The same mistakes in another order are the same set: go on where the reader was.
+  if (state.drillPlies.length !== plies.length || plies.some((ply) => !state.drillPlies.includes(ply))) {
     state.drillPlies = plies;
     state.drillIndex = 0;
   }
   dom.drillControls.classList.remove("hidden");
   dom.drillDoneCard.classList.add("hidden");
-  loadCurrentDrillStep();
+  loadCurrentDrillStep({ moveFocus });
+}
+
+/** Grades still arriving: start the puzzles once they are known, and add new ones after those already seen. */
+function refreshOpenDrill() {
+  if (state.activeTab !== "drills") return;
+  if (!state.drillActive) {
+    if (state.graded || !state.isAnalyzing) startDrillModeIfAvailable({ moveFocus: false });
+    return;
+  }
+  const seen = state.drillPlies.slice(0, state.drillIndex + 1);
+  const plies = [...seen, ...getPlayerMistakePlies().filter((ply) => !seen.includes(ply))];
+  if (plies.join() === state.drillPlies.join()) return;
+  state.drillPlies = plies;
+  renderDrillCounter();
+  renderDrillDots();
+  if (state.drillSolved) renderDrillNext();
 }
 
 function resetDrillProgress() {
@@ -4242,10 +4325,25 @@ function showDrillHelp(shown) {
   if (!shown && hadFocus) [dom.drillNextBtn, dom.drillRestartBtn].find((button) => !button.closest(".hidden"))?.focus({ preventScroll: true });
 }
 
-function loadCurrentDrillStep() {
+/** "Mistake 2 of 5 • Move 18". */
+function renderDrillCounter() {
+  const ply = state.drillPlies[state.drillIndex];
+  const label = state.moveReviews[ply].missedMate?.drill ? "Missed mate" : "Mistake";
+  dom.drillCounter.textContent = `${label} ${state.drillIndex + 1} of ${state.drillPlies.length} • Move ${state.positions[ply].move.number}`;
+}
+
+/** After a puzzle: the next one, or the end of the list. */
+function renderDrillNext() {
+  const more = state.drillIndex < state.drillPlies.length - 1;
+  dom.drillNextBtn.classList.toggle("hidden", !more);
+  dom.drillDoneCard.classList.toggle("hidden", more);
+  if (more) dom.drillNextBtn.textContent = "Next Mistake →";
+  else dom.drillDoneSummary.textContent = `You worked through all ${state.drillPlies.length} critical mistake${state.drillPlies.length > 1 ? "s" : ""} from this game.`;
+}
+
+function loadCurrentDrillStep({ moveFocus = true } = {}) {
   const mistakePly = state.drillPlies[state.drillIndex];
   const beforePly = mistakePly - 1;
-  const moveNum = state.positions[mistakePly].move.number;
   const rev = state.moveReviews[mistakePly];
   const playedSan = state.positions[mistakePly].move.san;
 
@@ -4254,8 +4352,7 @@ function loadCurrentDrillStep() {
   setDrillDetail("");
   clearTake();
 
-  const label = rev.missedMate?.drill ? "Missed mate" : "Mistake";
-  dom.drillCounter.textContent = `${label} ${state.drillIndex + 1} of ${state.drillPlies.length} • Move ${moveNum}`;
+  renderDrillCounter();
   dom.drillPromptText.className = "drill-prompt";
   dom.drillPromptText.textContent = drillPrompt({ playedSan, review: rev, side: drillSide() });
   dom.drillNextBtn.classList.add("hidden");
@@ -4266,7 +4363,7 @@ function loadCurrentDrillStep() {
   goToPly(beforePly, true);
   enableBoardInput();
   // Whoever got here with the keyboard can play the answer with it at once.
-  if (lastInput === "key") dom.boardEl.focus({ preventScroll: true });
+  if (moveFocus && lastInput === "key") dom.boardEl.focus({ preventScroll: true });
 }
 
 async function evaluateDrillAttempt(moveObj, attemptedUci, deliversMate, stillCurrent) {
@@ -4424,14 +4521,7 @@ function markDrillSolved(message, bestUci, mistakePly, solved) {
     renderShapeLayer();
   }
 
-  if (state.drillIndex < state.drillPlies.length - 1) {
-    dom.drillNextBtn.textContent = "Next Mistake →";
-    dom.drillNextBtn.classList.remove("hidden");
-  } else {
-    dom.drillNextBtn.classList.add("hidden");
-    dom.drillDoneSummary.textContent = `You worked through all ${state.drillPlies.length} critical mistake${state.drillPlies.length > 1 ? "s" : ""} from this game.`;
-    dom.drillDoneCard.classList.remove("hidden");
-  }
+  renderDrillNext();
   showDrillHelp(false);
 }
 
@@ -4544,7 +4634,10 @@ async function whatIfTheyTake() {
 }
 
 dom.drillTakeBtn.addEventListener("click", whatIfTheyTake);
-dom.drillExitBtn.addEventListener("click", () => switchTab("review"));
+dom.drillExitBtn.addEventListener("click", () => {
+  switchTab("review");
+  keepKeyboardPlace(dom.drillExitBtn);
+});
 
 dom.drillNextBtn.addEventListener("click", () => {
   if (state.drillIndex < state.drillPlies.length - 1) {
@@ -4752,9 +4845,10 @@ async function saveAccount(site, name) {
   state.accounts[site] = trimmed;
   accountInputs[site].value = trimmed;
   startPanel.setAccounts(state.accounts);
+  // The open game and the open list may just have become the reader's own.
+  refreshSide();
   renderPlayerStrips();
   renderGamesClaim();
-  // The open list may just have become the reader's own.
   batchUi.sync();
   try {
     await trainingArea.set({ [ACCOUNT_KEYS[site]]: trimmed });
@@ -4762,6 +4856,33 @@ async function saveAccount(site, name) {
     // Kept for this visit.
   }
   return true;
+}
+
+/** A saved name changed: work out again which side of the open game is the reader's, and save its finished review. */
+function refreshSide() {
+  const { gameMeta: meta } = state;
+  if (!meta || meta.example) return;
+  const side = confirmedSide(meta, accountNames(meta));
+  if (side === knownSide()) return;
+  meta.sideKnown = Boolean(side);
+  if (side && side !== meta.playedColor) {
+    // The puzzles were the other side's.
+    if (state.activeTab === "drills") switchTab("review");
+    resetDrillProgress();
+    meta.playedColor = side;
+  }
+  updateScoreboard();
+  updateDrillBadgeCount();
+  if (state.graded) {
+    noteReader();
+    followInvitation();
+  }
+  renderKeyMoments();
+  refreshSelectedMove();
+  // A review that is still running saves itself when it ends.
+  if (state.isAnalyzing || !state.moveReviews.slice(1).every(Boolean)) return;
+  const runId = state.analysisRunId;
+  void recordReviewedGame(runId, state.reviewDepth).then(refreshSavedPuzzles);
 }
 
 for (const [site, input] of Object.entries(accountInputs)) {
@@ -4963,7 +5084,10 @@ dom.flipBoardBtn.addEventListener("click", () => {
   if (pos) updateCapturedPieces(pos.fen);
 });
 
-dom.snapBackBtn.addEventListener("click", exitVariation);
+dom.snapBackBtn.addEventListener("click", () => {
+  exitVariation();
+  keepKeyboardPlace(dom.snapBackBtn);
+});
 
 dom.retryAnalysisBtn.addEventListener("click", () => runFullAnalysis());
 
@@ -5443,6 +5567,8 @@ function updateExportButtons() {
   // A review that stopped part-way has no turning point to share.
   shareBtn.disabled = !ready || !state.moveReviews.slice(1).every(Boolean);
   shareBtn.title = shareBtn.disabled ? "Available when the review finishes" : "Share an image or a link to this game";
+  recapShareBtn.disabled = shareBtn.disabled;
+  recapShareBtn.title = shareBtn.title;
 }
 
 dom.copyPgnBtn.addEventListener("click", async () => {
@@ -5476,6 +5602,7 @@ dom.downloadPgnBtn.addEventListener("click", () => {
 
 // ── Sharing: an image of one moment, and a link that carries the game after "#" ───────────────────
 const shareBtn = document.getElementById("shareBtn");
+const recapShareBtn = document.getElementById("recapShareBtn");
 
 /** The board's square colours as they are drawn, so a shared picture follows the theme in Settings. */
 function boardColors() {
@@ -5506,7 +5633,7 @@ const shareDialog = createShareDialog({
     },
   }),
 });
-shareBtn.addEventListener("click", () => shareDialog.open());
+for (const button of [shareBtn, recapShareBtn]) button.addEventListener("click", () => shareDialog.open());
 
 let sharedLinkRun = 0;
 /**
@@ -5598,7 +5725,7 @@ async function bootstrap() {
   await openStart({ error: startup.error ?? "", focus: startup.status !== "find" });
   if (startup.status === "find") {
     const { site, account = "" } = startup.request;
-    await startPanel.find({ ...startup.request, account: account || state.accounts[site] || "" });
+    await startPanel.find({ ...startup.request, account: account || state.accounts[site] || "", savedAccount: !account });
     // Found, failed or cancelled: a reload must not start this search again.
     void endOpenRequest(trainingArea, startup.id);
     if (new URLSearchParams(location.search).has("open")) history.replaceState(null, "", location.pathname);

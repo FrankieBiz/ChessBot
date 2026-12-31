@@ -202,3 +202,48 @@ test('a Lichess game that ended a moment ago is asked for again, and one still b
   assert.deepEqual(await run(1), { result: 'lichess:q7ZvsdUF', waits: 1 });
   assert.deepEqual(await run(99), { result: 'unfinished', waits: 2 });
 });
+
+test('a list of archives that could not be read is asked for again, and the old game is found', async (t) => {
+  quiet(t);
+  let asked = 0;
+  const { run, waited } = setup((url) => {
+    if (url.endsWith('/archives')) return ++asked === 1 ? [500] : [200, archives(['2026/09'])];
+    return [200, { games: url.endsWith('/2026/09') ? [row(500)] : [row(900)] }];
+  });
+  assert.equal((await run()).gameId, '500');
+  assert.ok(waited() < 60_000, `took ${waited()} ms`);
+});
+
+test('archives that keep failing end the search of an old game with the reason', async (t) => {
+  quiet(t);
+  const { run, waited } = setup((url) => (url.endsWith('/archives') ? [500] : [200, { games: [row(900)] }]));
+  await assert.rejects(run(), (error) => error instanceof ChessComError);
+  assert.ok(waited() < 120_000, `took ${waited()} ms`);
+});
+
+test("a mistyped player is reported at once, even when the reader's own games could be searched", async (t) => {
+  quiet(t);
+  for (const id of [900, 100]) {
+    const { run, waited } = setup((url) => (url.includes('alicce') ? [404]
+      : [200, url.endsWith('/archives') ? archives(['2026/09']) : { games: [row(id)] }]));
+    await assert.rejects(run({ players: ['alicce'], account: 'reader' }), /no player called alicce\./);
+    // The names the game's page gave are right, and don't hide the mistake in the typed one.
+    await assert.rejects(run({ players: ['alicce', 'Bob'], typed: 'alicce', account: 'Bob' }), /no player called alicce\./);
+    assert.ok(waited() < 10_000, `took ${waited()} ms`);
+  }
+});
+
+test('a month that never loaded is not called a month without the game', async (t) => {
+  quiet(t);
+  const { run } = setup((url) => {
+    if (url.endsWith('/archives')) return [200, archives([])];
+    return url.includes('/alice/') && url.endsWith('/2026/12') ? [500] : [200, { games: [row(900)] }];
+  });
+  await assert.rejects(run({ account: 'reader' }), /couldn't be read/);
+});
+
+test('the saved name finds the game but is not kept with it', async () => {
+  const found = setup(() => [200, { games: [row(500)] }]);
+  const payload = await found.run({ players: [], account: 'bob', savedAccount: true });
+  assert.deepEqual([payload.playedColor, payload.accountUsername], ['b', null]);
+});

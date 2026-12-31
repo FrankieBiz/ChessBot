@@ -6,6 +6,8 @@
    game is open. From 981px up the height decides: both strips, the transport and the status slot are always on screen. */
 .page-review {
   --header-h: 52px;
+  /* The review queue's bar, while there is one (batch-review.css). */
+  --bars-h: 0px;
   --page-y: var(--s-3);
   --strip-h: 32px;
   --transport-h: 40px;
@@ -17,7 +19,7 @@
   --board-chrome-x: calc(2 * (var(--frame-x) + 1px) + 8px + var(--rank-w) + 2 * var(--s-1));
   /* Above and below it: the frame, two strips and their gaps, the file gutter, the transport and the slot. */
   --board-chrome-y: calc(2 * (var(--frame-y) + 1px) + 2 * var(--strip-h) + 2 * var(--s-1) + var(--rank-w) + 2 * var(--s-2) + var(--transport-h) + var(--slot-h));
-  --board-fit: calc(100dvh - var(--header-h) - 2 * var(--page-y) - var(--board-chrome-y));
+  --board-fit: calc(100dvh - var(--header-h) - var(--bars-h) - 2 * var(--page-y) - var(--board-chrome-y));
   /* The word "Blunder" at 4.5:1 or better on every panel. The badge and the glyph keep the grade colour. */
   --blunder-text: #e5615e;
 }
@@ -60,7 +62,7 @@
 
   .page-review .studio {
     max-width: var(--content-max);
-    height: calc(100dvh - var(--header-h));
+    height: calc(100dvh - var(--header-h) - var(--bars-h));
     min-height: calc(var(--board-min) + var(--board-chrome-y) + 2 * var(--page-y));
     padding: var(--page-y) var(--gutter);
     gap: var(--s-4);
@@ -121,6 +123,15 @@
   /* A compact scoresheet in the narrow column. Equal move columns keep every grade glyph aligned. */
   .notation-column .tab-panel { flex: 1; min-height: 0; }
   .notation-column .inspector-scroll { padding: var(--s-3); gap: var(--s-3); }
+  /* The title and its buttons stay put while the moves scroll under them. */
+  .notation-column .moves-header {
+    position: sticky;
+    top: calc(-1 * var(--s-3));
+    z-index: 1;
+    margin: calc(-1 * var(--s-3)) calc(-1 * var(--s-3)) 0;
+    padding: var(--s-3) var(--s-3) var(--s-2);
+    background: var(--bg-elevated);
+  }
   .notation-column .move-list { --move-num-w: 24px; font-size: var(--fs-caption); }
   .notation-column .move-row { gap: 2px; }
   .notation-column .move-num { padding-right: var(--s-1); }
@@ -538,7 +549,8 @@
 .recap-card { display: flex; flex-direction: column; flex-shrink: 0; gap: var(--s-3); }
 .recap-card > .card-context { line-height: var(--lh-title); }
 .recap-card #recapTitle { font-size: 24px; line-height: 32px; }
-.recap-card #recapTitle:focus { outline: none; }
+.recap-card #recapTitle:focus,
+.page-review #moveHeadline:focus { outline: none; }
 .recap-detail { margin-top: calc(-1 * var(--s-2)); color: var(--text-secondary); }
 
 .recap-scores {
@@ -548,6 +560,7 @@
 
 .recap-accuracy > div { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-3); }
 .recap-accuracy dt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.recap-accuracy .accuracy-state { margin-right: var(--s-2); }
 .recap-accuracy dd { font-size: var(--fs-title); line-height: var(--lh-title); font-weight: 700; }
 
 .recap-subhead {
@@ -583,7 +596,6 @@
 .recap-moment-grade { margin-left: auto; color: var(--text-secondary); font-size: var(--fs-caption); }
 .recap-moment:focus-visible { outline-offset: -2px; }
 .recap-moment:active { background: var(--surface-2); }
-#recapShare:empty { display: none; }
 
 @media (hover: hover) and (pointer: fine) {
   .recap-moment:hover { background: var(--surface-hover); }

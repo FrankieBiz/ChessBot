@@ -3,6 +3,7 @@
 import { SITES, normalizeSite, readGameInput } from "./game-sites.js";
 import { FindError, findGame } from "./game-finder.js";
 import { readTags } from "./analysis.js";
+import { siteKeyFromHeaders, siteOfHeaders } from "./game-identity.js";
 import { pastedTextError } from "./pgn-errors.js";
 import { pgnSideFor } from "./weakness.js";
 
@@ -34,10 +35,35 @@ export function pgnNames(pgn) {
   return { w: clean(name("white"), "White"), b: clean(name("black"), "Black") };
 }
 
+/**
+ * The reader's side in a PGN, or null. A PGN from one of the two sites is matched only against their name there: the
+ * same name on the other site can be someone else.
+ */
+export function pgnReaderSide(pgn, accounts) {
+  const { tags } = readTags(pgn);
+  const headers = Object.fromEntries(tags.map(({ name, value }) => [name, value]));
+  const from = siteKeyFromHeaders(headers)?.split(":")[0] ?? siteOfHeaders(headers);
+  return pgnSideFor(pgn, from ? [accounts[from]] : Object.values(accounts));
+}
+
+/**
+ * The request for a game typed or tried again. A search that failed keeps what its page said about the players and the
+ * signed-in name; `savedAccount` says the name is only the saved one, which the game's record must not keep.
+ */
+export function findRequest(read, { typed = "", saved = "", last = null } = {}) {
+  const again = last?.site === read.site && last?.gameId === read.id ? last : null;
+  const signedIn = again && !again.savedAccount ? again.account : "";
+  return {
+    site: read.site, gameId: read.id, daily: read.daily, players: [...new Set([typed.trim(), ...(again?.players ?? [])].filter(Boolean))],
+    account: signedIn || saved, savedAccount: !signedIn, ...(typed.trim() ? { typed: typed.trim() } : {}),
+  };
+}
+
 export function createStartPanel({ clients, on }) {
   const dom = {
     panel: byId("startPanel"), title: byId("startTitle"), close: byId("startCloseBtn"), form: byId("startForm"), input: byId("startInput"),
-    sites: byId("startSites"), submit: byId("startSubmit"), known: byId("startKnownSide"), side: byId("startSide"),
+    sites: byId("startSites"), submit: byId("startSubmit"), known: byId("startKnownSide"),
+    knownText: byId("startKnownText"), notMe: byId("startNotMeBtn"), side: byId("startSide"),
     sideButtons: [...document.querySelectorAll("#startSide [data-side]")], playerField: byId("startPlayerField"), player: byId("startPlayerInput"),
     error: byId("startError"), more: byId("startMore"), finding: byId("startFinding"), findingTitle: byId("startFindingTitle"),
     findingText: byId("startFindingText"), cancel: byId("startCancelBtn"), paste: byId("startPasteBtn"), other: byId("startOtherBtn"), accounts: byId("startAccounts"),
@@ -48,6 +74,8 @@ export function createStartPanel({ clients, on }) {
   let search = 0;
   // The request being looked for, or looked for last.
   let asked = null;
+  // A PGN whose side was detected, and the reader said it is wrong.
+  let otherSide = null;
   let endSearch = () => {};
   let opener = null;
 
@@ -64,11 +92,11 @@ export function createStartPanel({ clients, on }) {
     dom.input.classList.toggle("is-pgn", read.kind === "pgn" || dom.input.value.includes("\n"));
     dom.sites.classList.toggle("hidden", !(read.kind === "player" || read.kind === "empty" || read.kind === "unknown") || Boolean(read.site));
     const names = read.kind === "pgn" ? pgnNames(read.pgn) : null;
-    const side = read.kind === "pgn" ? pgnSideFor(read.pgn, Object.values(accounts)) : null;
+    const side = read.kind === "pgn" && read.pgn !== otherSide ? pgnReaderSide(read.pgn, accounts) : null;
     dom.side.classList.toggle("hidden", read.kind !== "pgn" || Boolean(side));
     dom.submit.classList.toggle("hidden", read.kind === "pgn" && !side);
     dom.known.classList.toggle("hidden", !side);
-    dom.known.textContent = side ? `You played ${side === "w" ? "White" : "Black"} as ${names[side]}.` : "";
+    dom.knownText.textContent = side ? `You played ${side === "w" ? "White" : "Black"} as ${names[side]}.` : "";
     if (names) for (const button of dom.sideButtons) if (names[button.dataset.side]) button.querySelector("strong").textContent = names[button.dataset.side];
     dom.submit.textContent = read.kind === "game" || read.kind === "pgn" ? "Review game" : "Show games";
     if (read.kind !== "game" || read.site !== "chesscom") dom.playerField.classList.add("hidden");
@@ -86,8 +114,13 @@ export function createStartPanel({ clients, on }) {
     if (read.kind === "player") on.player({ name: read.name, site: read.site ?? site() });
     else if (read.kind === "pgn") openPgn(read.pgn, read.side);
     else if (read.kind === "game") {
-      const players = [dom.player.value.trim()].filter(Boolean);
-      find({ site: read.site, gameId: read.id, daily: read.daily, players, account: accounts[read.site] ?? "" });
+      const typed = dom.player.value.trim();
+      if (read.site === "chesscom" && typed && !SITES.chesscom.normalizeName(typed)) {
+        askForPlayer();
+        showError("That can't be a Chess.com username. It has letters, numbers, - and _ only.");
+        return;
+      }
+      find(findRequest(read, { typed, saved: accounts[read.site], last: asked }));
     } else {
       showError(read.kind === "empty" ? "Enter a player name, a game link or a PGN." : pastedTextError(dom.input.value)?.message ??
         "ChessBot can't read that. It takes a Chess.com or Lichess name, a link to a game, or a PGN.");
@@ -271,6 +304,11 @@ export function createStartPanel({ clients, on }) {
     if (!dom.finding.classList.contains("hidden")) dom.cancel.click();
     else if (!dom.close.classList.contains("hidden")) close({ restoreFocus: true });
   });
+  dom.notMe.addEventListener("click", () => {
+    otherSide = readGameInput(dom.input.value).pgn ?? null;
+    readInput();
+    dom.sideButtons[0].focus({ preventScroll: true });
+  });
   for (const button of dom.sideButtons) {
     button.addEventListener("click", () => {
       showError("");
@@ -301,6 +339,6 @@ export function createStartPanel({ clients, on }) {
     open, close, find, chooseSite, setAccounts, setRecent, setLichessOffer, showError,
     get isOpen() { return !dom.panel.classList.contains("hidden"); },
     contains: (node) => dom.panel.contains(node),
-    reset() { dom.input.value = ""; dom.player.value = ""; showError(""); readInput(); },
+    reset() { dom.input.value = ""; dom.player.value = ""; otherSide = null; showError(""); readInput(); },
   };
 }

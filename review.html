@@ -283,7 +283,7 @@
               <input id="startPlayerInput" class="start-input" type="text" spellcheck="false" autocapitalize="off" autocomplete="off" />
               <p class="start-hint">Chess.com lists games by player, so ChessBot needs one name to find this game.</p>
             </div>
-            <p id="startKnownSide" class="start-hint hidden"></p>
+            <p id="startKnownSide" class="start-hint hidden"><span id="startKnownText"></span> <button id="startNotMeBtn" class="link-btn" type="button">That's not me</button></p>
             <fieldset id="startSide" class="start-side hidden">
               <legend class="start-label">Which side did you play?</legend>
               <button class="btn btn-secondary start-side-btn" type="button" data-side="w"><span class="player-swatch white" aria-hidden="true"></span><strong>White</strong></button>
@@ -357,7 +357,7 @@
             </div>
             <div class="coach-title-row">
               <span id="moveBadge" class="grade-mark grade-mark-card is-empty" aria-hidden="true"></span>
-              <h2 id="moveHeadline" class="move-headline">Game review</h2>
+              <h2 id="moveHeadline" class="move-headline" tabindex="-1">Game review</h2>
               <span id="moveGradeLabel" class="move-grade-label hidden"></span>
               <span id="checkingLabel" class="checking-label hidden" title="A deeper Stockfish search may still change this grade">Checking</span>
             </div>
@@ -436,10 +436,9 @@
             <p id="recapPuzzles" class="coach-text hidden"></p>
             <div class="coach-actions">
               <button id="recapRetryBtn" class="btn btn-primary hidden" type="button"></button>
+              <button id="recapShareBtn" class="btn btn-secondary" type="button">Share</button>
               <a id="recapPracticeLink" class="btn btn-secondary hidden" href="./practice.html" target="_blank" rel="noopener">Open Practice</a>
             </div>
-            <!-- The share stream puts its controls here. It takes no room while empty. -->
-            <div id="recapShare"></div>
           </section>
 
           <!-- Game accuracy, printed once per player on one baseline. -->

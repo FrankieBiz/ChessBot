@@ -45,25 +45,27 @@ function looksOld(games, id, daily) {
 const monthKey = ({ year, month }) => year * 12 + month;
 
 /** The payload for a found game, with the side of the account or the first named player. */
-function payloadFor(game, players, account) {
+function payloadFor(game, players, account, savedAccount) {
   if (game.rules !== undefined && game.rules !== "chess") {
     throw new FindError("unsupported", "ChessBot reviews standard chess. This game is a variant.");
   }
   const named = [account, ...players].find((name) => name && playerColor(game, name)) ?? game.white?.username;
   const row = gameRow(game, named);
   if (!row) throw new FindError("unsupported", "Chess.com's record of this game is incomplete.");
-  return { ...row.payload, playedColor: row.color, accountUsername: account || null };
+  return { ...row.payload, playedColor: row.color, accountUsername: savedAccount ? null : account || null };
 }
 
 /**
  * Find a Chess.com game in its players' archives.
  *
- * `players` are names from the game's own page or typed for it; `account` is the reader's saved name, who may not be in
- * the game at all. `daily` says which of Chess.com's two series of numbers the game belongs to. `onStatus` receives { step: "looking" }, { step: "older", year, month }, { step: "waiting", seconds,
+ * `players` are names from the game's own page or typed for it; `account` is the reader's own name, who may not be in
+ * the game at all. With `savedAccount` it is the name they saved, not the one the site has them signed in with, and the
+ * game's record doesn't keep it. `typed` is the one of `players` the reader typed, so a mistake in it is reported at
+ * once. `daily` says which of Chess.com's two series of numbers the game belongs to. `onStatus` receives { step: "looking" }, { step: "older", year, month }, { step: "waiting", seconds,
  * searched } (`searched` once every older month has been read) or { step: "paused", seconds }.
  */
 export async function findChessComGame({
-  gameId, players = [], account = "", daily = false, client, onStatus = () => {}, isCancelled = () => false, sleep = pause, now = () => Date.now(),
+  gameId, players = [], account = "", savedAccount = false, typed = "", daily = false, client, onStatus = () => {}, isCancelled = () => false, sleep = pause, now = () => Date.now(),
 }) {
   const named = [...new Set(players.map(normalizeUsername).filter(Boolean))];
   const users = [...new Set([...named, normalizeUsername(account)].filter(Boolean))];
@@ -77,6 +79,8 @@ export async function findChessComGame({
   // Older months still to read, newest first, once every player's list is known.
   let older = null;
   let old = true;
+  // Players with a game this month or last. A named player without one may not exist, which only their list can tell.
+  const seen = new Set();
   let failedRounds = 0;
 
   /** Read one month: { games, found } from a clean answer, or { failure }. */
@@ -90,7 +94,7 @@ export async function findChessComGame({
     }
     read.add(`${user} ${monthKey(when)}`);
     const game = findIn(games, gameId);
-    return { games, found: game && payloadFor(game, players, account) };
+    return { games, found: game && payloadFor(game, players, account, savedAccount) };
   };
 
   for (let round = 0; ; round++) {
@@ -106,6 +110,7 @@ export async function findChessComGame({
         if (result.failure) failure = result.failure;
         else {
           answered = true;
+          if (result.games.length) seen.add(user);
           old &&= looksOld(result.games, gameId, daily);
         }
       }
@@ -122,11 +127,16 @@ export async function findChessComGame({
       }
     } else {
       failedRounds = 0;
-      if (old || now() - started >= NEW_GAME_WAIT_MS) {
-        older ??= await listOlder({ users, client, now, stopIfCancelled });
-        if (older.unknown.length === users.length) {
-          throw new FindError("no-player", `Chess.com has no player called ${users.join(" or ")}. Check the name.`);
+      const unseen = named.length > 0 && !(typed ? [normalizeUsername(typed)] : named).some((user) => seen.has(user));
+      if (old || unseen || now() - started >= NEW_GAME_WAIT_MS) {
+        older ??= { months: [], unknown: [], waiting: users, tries: 0, failed: false };
+        if (older.waiting.length && older.tries < 2 * MAX_FAILED_ROUNDS) await listOlder({ older, client, now, stopIfCancelled });
+        // A wrong name is reported at once, even when the reader's own archives could still be searched.
+        const wrong = normalizeUsername(typed) ? [normalizeUsername(typed)] : named.length ? named : users;
+        if (wrong.every((user) => older.unknown.includes(user))) {
+          throw new FindError("no-player", `Chess.com has no player called ${wrong.join(" or ")}. Check the name.`);
         }
+        if (older.waiting.length === users.length && old && older.tries >= MAX_FAILED_ROUNDS) throw older.failure;
         for (const entry of older.months.splice(0, OLDER_PER_LOOK)) {
           onStatus({ step: "older", year: entry.year, month: entry.month });
           const result = await look(entry.user, entry);
@@ -143,33 +153,39 @@ export async function findChessComGame({
 
     const waited = now() - started;
     if (waited >= WAIT_LIMIT_MS) {
-      throw new FindError("not-published", older?.failed
+      const unread = users.some((user) => !older?.unknown.includes(user) && [0, 1].some((back) => !read.has(`${user} ${monthKey(monthAt(now(), back))}`)));
+      throw new FindError("not-published", older?.failed || older?.waiting.length || unread
         ? "Some of Chess.com's archives couldn't be read, and this game isn't in the others. Try again later, or paste its PGN."
         : `This game isn't in the public games of ${users.join(" or ")}. Enter the name of a player in the game, or paste its PGN.`);
     }
-    onStatus({ step: "waiting", seconds: Math.round(waited / 1000), searched: Boolean(older) });
+    onStatus({ step: "waiting", seconds: Math.round(waited / 1000), searched: Boolean(older) && !older.waiting.length });
     await sleep(WAIT_STEPS_MS[round] ?? WAIT_REPEAT_MS);
   }
 }
 
-/** Every player's older months, interleaved newest first, and the players Chess.com doesn't know. */
-async function listOlder({ users, client, now, stopIfCancelled }) {
+/**
+ * Add the older months of every player still `waiting` to `older`, interleaved newest first, and note the players
+ * Chess.com doesn't know. A list that can't be read is asked for again in the next round.
+ */
+async function listOlder({ older, client, now, stopIfCancelled }) {
   const recent = [0, 1].map((back) => monthKey(monthAt(now(), back)));
-  const result = { months: [], unknown: [], failed: false };
-  for (const user of users) {
+  older.tries++;
+  const waiting = [];
+  for (const user of older.waiting) {
     stopIfCancelled();
     try {
       const months = await client.archiveMonths(user);
-      if (months === null) result.unknown.push(user);
-      else result.months.push(...months.filter((when) => !recent.includes(monthKey(when))).map((when) => ({ ...when, user })));
+      if (months === null) older.unknown.push(user);
+      else older.months.push(...months.filter((when) => !recent.includes(monthKey(when))).map((when) => ({ ...when, user })));
     } catch (error) {
       if (error.kind === "rate-limited") throw error;
       // The other player's archives may still answer.
-      result.failed = true;
+      older.failure = error;
+      waiting.push(user);
     }
   }
-  result.months.sort((a, b) => monthKey(b) - monthKey(a));
-  return result;
+  older.waiting = waiting;
+  older.months.sort((a, b) => monthKey(b) - monthKey(a));
 }
 
 /** Find a game on either site from a stored request: { site, gameId, players, account }. */
@@ -181,7 +197,7 @@ export async function findGame(request, { clients, ...options }) {
       try {
         const payload = await clients.lichess.game(request.gameId);
         if (isCancelled()) throw new FindError("cancelled", "Cancelled");
-        return { ...payload, accountUsername: request.account || null };
+        return { ...payload, accountUsername: request.savedAccount ? null : request.account || null };
       } catch (error) {
         // Lichess answers "started" for up to ten seconds after a game ends, because it caches games in progress.
         if (error.kind !== "unfinished" || tries > LICHESS_FINISH_TRIES) throw error;

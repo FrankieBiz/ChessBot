@@ -42,18 +42,12 @@
   gap: var(--s-1);
 }
 
-/* The desktop layout fits the window, so it has to know about each bar above it (review.css, --chrome-top). */
-@media (min-width: 1200px) {
-  :root { --batch-chrome: 37px; }
-  body:has(#batchBar:not(.hidden)) { --chrome-top: calc(52px + var(--batch-chrome)); }
-  body:has(#batchBar:not(.hidden)):has(#progressBarWrap:not(.hidden)),
-  body:has(#batchBar:not(.hidden)):has(#trainingNotice:not(.hidden)) { --chrome-top: calc(89px + var(--batch-chrome)); }
-  body:has(#batchBar:not(.hidden)):has(#progressBarWrap:not(.hidden)):has(#trainingNotice:not(.hidden)) { --chrome-top: calc(126px + var(--batch-chrome)); }
-}
+/* Beside the board everything fits the window, so the layout has to know about this bar (review-layout.css). */
+body:has(#batchBar:not(.hidden)) { --bars-h: 37px; }
 
 /* Touch buttons are 44px tall, with the bar's padding and border around them. */
-@media (min-width: 1200px) and (pointer: coarse) {
-  :root { --batch-chrome: 53px; }
+@media (pointer: coarse) {
+  body:has(#batchBar:not(.hidden)) { --bars-h: 53px; }
 }
 
 @media (max-width: 600px) {

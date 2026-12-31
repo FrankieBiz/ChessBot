@@ -359,9 +359,12 @@ Weights in use are 400, 500, 600 and 700, plus 800 on two small badges (`.pv-ran
 - **Spacing scale:** `--s-1` 4, `--s-2` 8, `--s-3` 12, `--s-4` 16, `--s-5` 20, `--s-6` 24 and `--s-8` 32 px. There is no `--s-7`. Use the tokens; some older rules still carry literal values off the scale, such as a 14 px gap in the drills panel.
 - **Page:** `--gutter` 24 px, `--content-max` 1320 px. Controls are `--control-h`, 32 px tall. At 600 px and below, or with a coarse pointer, buttons, chips and link buttons are at least 44 px tall, and icon and close buttons 44 by 44.
 - **Board first.** The board is sized first and the panels fit around it. It is the largest element on the page, and nothing overlaps a piece.
-- **Desktop, 1200 px and wider:** three columns, notation, board and inspector. Notation is 192 to 240 px, the inspector 368 to 432 px, and the board is capped at 720 px. `--content-max` widens to fit all three. The board also shrinks to the window height (`--board-fit`), so both player strips, the transport and the shortcut row stay on screen without scrolling the page. The board frame keeps its 16 px padding on every side (`--board-chrome-x` counts the padding, border, rail, rank gutter and gaps).
-- **Side-column inspector (981 px and wider):** Game accuracy lists one player per row, so a long name is never cut to an ellipsis.
-- **Below 980 px:** the panels stack under the board. Further adjustments at 600 and 360 px.
+- **The board's size never changes while a game is open.** `review-layout.css` gives everything around the board a fixed height (both player strips, the transport and one status slot under it), and the board is what is left of the window: `--board-fit` from the height, `--board-room` from the width, at most 1000 px. Progress, notices, the threat text and a variation's moves all share the status slot, so none of them moves the board. A bar that does take room above the page, such as the review queue's, sets `--bars-h`.
+- **Desktop, 1200 px and wider:** three columns, notation, board and inspector. The page itself does not scroll; the two side panels do. The notation's title and buttons stay in place above the moves.
+- **Two columns, 981 px and wider, or a window clearly wider than tall from 601 px:** board and inspector. The notation is the Moves tab. The second case covers a laptop at 200% zoom.
+- **Side-column inspector:** Game accuracy lists one player per row, so a long name is never cut to an ellipsis.
+- **Stacked, everything narrower:** the panels go under the board and the page scrolls. In the Moves tab the board stays pinned above the list when the window is at least 600 px tall. From 800 px down, the header keeps the game's title, Practice and **More**, which holds the rest.
+- **Phones, 600 px and below:** the board runs to both edges of the screen. Back and forward sit under it, and the footer keeps only the key moments.
 - **Practice page:** board and panel side by side from 981 px, with a 576 px board cap. From 1200 px it has its own height budget (only the frame and the board), so the board reaches the cap on a laptop.
 
 ## Elevation & Depth
@@ -440,6 +443,30 @@ Every board choice (`.theme-chip`, `.piece-chip`, and `.piece-chip.pref-chip` fo
 
 While a game is being looked up the form is replaced by a Title line saying what is happening, a Caption line with the detail, and **Cancel**. The words change; nothing spins.
 
+### The review card and the walk
+
+`key-moments.js`, `review-guide.js`. When every move has a grade, the board opens on the turning point, unless the reader has already stepped or clicked. The card reads top to bottom: why this move is on the board ("Your turning point") in Title type, the move and its grade, one sentence with the reason, and one line in `--text-muted` with what it cost ("You were ahead (+2.8). Now you are behind (−2.9)."). That line uses the same scores as beside the board. While a mistake can still be retried, no part of the card names the better move.
+
+The footer walks the key moments: "Key moments 3 of 8", **Back**, **Next move** and **Next key moment**, which becomes **See the recap** after the last one. There are at most eight. If a deeper check changes the turning point, the footer offers the new one; the board never jumps by itself after the reader has moved.
+
+The **recap** takes the card's place over the final position: the result in the largest type on the page, both accuracies, the key moments as a list of buttons, what was saved for practice, then **Retry your 5 mistakes** (the one primary action), **Share** and **Open Practice**.
+
+### Retry
+
+`retry-feedback.js`, `retry.css`. The same panel on the review and in Practice. A wrong try stays on the board for 600 ms, then the reply that refutes it is played with the coach-reply arrow. The panel says what goes wrong, with the line and both evaluations in Notation type below, and **Try again** is primary. A solved move says what it does. **What if Black takes the knight?** appears only after the answer is known, and plays the capture out on the board.
+
+### Reviewing several games
+
+`batch-review.css`, `batch-ui.js`. The form opens inside the games list, between its header and its filters. Progress is one 37 px bar under the header (53 px with touch buttons): what is being reviewed in Caption type, a 160 px track, **Pause** and **Cancel**. It says why it is waiting when the open game's own review comes first. The summary, **What keeps happening**, replaces the form and lists at most three types with counts, examples and a practice link each.
+
+### Accuracy over time
+
+`trends.css`, `trend-view.js`, in Practice's Weaknesses. One dot per game with no line between them, since games are separate events, and a dashed line for the average. The same facts are in a sentence above it and in a table below it.
+
+### Share dialog
+
+`share.css`, `share-dialog.js`. A modal with the picture at the top, because the picture is what gets shared. Then the choice between the turning point and the selected move, **Hide player names**, **Copy image** (primary) and **Save image**, and the link with **Copy link**. A caption says that the image is made on this computer and that anyone with the link can see the game. The card is drawn on a canvas in the page's own colours, board theme and pieces.
+
 ### Fields
 
 Inputs, selects and text areas take an accent border on focus and the 2 px `--accent-bright` ring on `:focus-visible`. Checkboxes use `accent-color: var(--accent)` so the browser's blue never appears as a second accent.
@@ -460,7 +487,7 @@ Two things can open under it, on a `#262421` surface of their own because the bu
 
 ### Practice before there is a history
 
-`practice-start.css` and `practice-start.js`. When nothing is due but a review has saved mistakes nobody has tried, Practice leads with "Practise your 5 new mistakes now" in Title type, a Caption line saying that the schedule stays the same and when the next review is due, and the first position on the board. This set is unscheduled: it records nothing, earns nothing and costs nothing. XP level and momentum appear only after the first earned solve. With fewer than five reviewed games, Weaknesses lists the mistake groups so far under a line that calls them an early look.
+`practice-start.css` and `practice-start.js`. When nothing is due but a review has saved mistakes nobody has tried, Practice leads with "Practice your 5 new mistakes now" in Title type, a Caption line saying that the schedule stays the same and when the next review is due, and the first position on the board. This set is unscheduled: it records nothing, earns nothing and costs nothing. XP level and momentum appear only after the first earned solve. With fewer than five reviewed games, Weaknesses lists the mistake groups so far under a line that calls them an early look.
 
 ## Motion
 
