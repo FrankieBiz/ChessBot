@@ -13,7 +13,7 @@ ChessBot 4.0 works with Lichess as well as Chess.com, runs in the browser withou
 - **What if they take?** Sometimes the better move seems to lose a piece. This button plays the capture and shows what happens next.
 - **Review many games in one go.** Pick your last 10 or 20 games and let ChessBot work through them. You can pause and carry on later. At the end, **What keeps happening** shows the mistakes that repeat. These reviews use a faster, shallower search, and opening a game gives it the full one.
 - **Share a review.** Copy or save an image of the turning point, or copy a link that opens the game for someone else, even if they don't have ChessBot. The image is drawn on your computer. The game travels inside the link and isn't uploaded, so anyone with the link can read it. You can hide the players' names in both.
-- **A web version.** The same review and practice pages work in a browser, on a phone too, with nothing to install. It runs Stockfish 19 Lite, a smaller engine, so some grades can differ from the extension's. It says so on the page. AI Coach is in the extension only.
+- **A web version.** The same review and practice pages work in a browser, on a phone too, with nothing to install. It runs Stockfish 19 lite, which has a smaller network, so some grades can differ from the extension's. It says so on the page. AI Coach is in the extension only.
 - **A name and summary in 16 languages.** The stores and your browser's list of extensions show them in your language. The app itself is still in English.
 
 ### Changed

@@ -11,7 +11,7 @@ Terminez une partie sur Chess.com ou Lichess, ou collez un PGN. Stockfish 19 év
 
 DES RAISONS VÉRIFIÉES SUR L’ÉCHIQUIER
 • Chaque imprécision, erreur, occasion manquée et gaffe reçoit une raison conforme à la position et aux variantes du moteur.
-• Une fourchette, un clouage ou un mat du couloir n’est nommé que si la variante gagne du matériel ou mate.
+• Une fourchette, un clouage ou un mat du couloir n’est nommé que si la variante gagne du matériel ou mène au mat.
 • Si le meilleur coup semble perdre une pièce, vous pouvez voir ce qui arrive quand l’adversaire la prend.
 
 GRATUIT ET SANS LIMITE

@@ -69,7 +69,7 @@ ChessBot has no account, no server, no analytics and no tracking. It asks Chess.
 
 **Why is it about 80 MB?** It includes Stockfish's full neural network, so it works at full strength without a server.
 
-**Does it work on a phone?** The [web version](https://frankiebiz.github.io/ChessBot/) does. It uses a smaller Stockfish, which is weaker than the one in the extension.
+**Does it work on a phone?** The [web version](https://frankiebiz.github.io/ChessBot/) does. It runs Stockfish 19 lite, which is weaker than the full engine in the extension.
 
 **Does it use AI?** Not for grades or reasons. If you want a language model's explanation as well, add your own API key under **Settings & AI Coach**. It is off by default. The key is stored unencrypted in your browser, so use one you can revoke.
 

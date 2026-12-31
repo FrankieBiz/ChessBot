@@ -8,7 +8,7 @@ ChessBot 3.7 uses 153,664 rated standard blitz, rapid, and classical games with 
 
 The explorer gives White-win, draw, and Black-win counts for up to eight choices from each position, based on at least 20 observations at the position and five for the choice. The counts describe this high-rated Lichess sample. ChessBot uses the same engine checks for Book labels as in 3.6.
 
-The 6,657-game October holdout uses the same independent block as the 3.6 benchmark. Book columns report exact played moves found in each catalog before the engine check. The explorer column reports positions with at least one sampled alternative. Coverage is highest in the first few moves and falls in deeper, less common positions. [Per-ply counts and source hashes](../research/opening-explorer-2026-11.json)
+The 6,657-game October holdout uses the same independent block as the 3.6 benchmark. Book columns report exact played moves found in each catalog before the engine check. The explorer column reports positions with at least one sampled alternative. Coverage is highest in the first few moves and falls in deeper, less common positions. The output file with this table's source hashes was never added to the repository, so it can't be checked from here.
 
 | Ply | 3.6 Book | 3.7 Book | Explorer |
 | ---: | ---: | ---: | ---: |

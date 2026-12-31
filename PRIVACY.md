@@ -41,7 +41,7 @@ Reviewing 10 or 20 games in one go sends nothing extra. ChessBot asks the site f
 Nothing is shared unless you choose to share it.
 
 - **Images.** ChessBot draws the picture on your device and gives it to you to copy or save. It shows a position, the move, the players' names and ratings, and their accuracy.
-- **Links.** A share link opens the game in the web version. The game itself (the moves, the players' names and ratings, the result, the date, the time control and, when they fit, the clock times) is in the part of the link after `#`, which browsers don't send to a server. ChessBot keeps no copy of it anywhere else. **Anyone who has the link can read the game**, and a link can't be taken back once you have sent it.
+- **Links.** A share link opens the game in the web version. The game itself (the moves, the players' names and ratings, the result, the date, the time control and, when they fit, the clock times) is in the part of the link after `#`, which browsers don't send to a server. ChessBot keeps no copy of it anywhere else. **Anyone who has the link can read the game**, including the app or site you send it through, and a link can't be taken back once you have sent it.
 - **Names.** Turn on **Hide player names** to leave the names out of both.
 
 ## What ChessBot reads on web pages
@@ -65,7 +65,7 @@ The web version is the same review page without the extension.
 
 - It does not sell your data or share it, except as described above.
 - It does not load remote code. Stockfish and every script ship inside the extension, and the web version loads them only from its own address.
-- It has no ads, cookies or trackers.
+- It has no ads and no trackers, and it sets no cookies.
 
 ## Changes and contact
 

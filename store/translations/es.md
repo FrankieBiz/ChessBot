@@ -7,7 +7,7 @@ For all three stores. The name and the summary are in [`_locales/es/messages.jso
 ```text
 Descubre por qué una jugada fue un error, con un motivo comprobado en el tablero.
 
-Termina una partida en Chess.com o Lichess, o pega un PGN. Stockfish 19 califica cada jugada en tu propio ordenador. Después, ChessBot abre la jugada que decidió la partida y te dice qué pasó, por ejemplo: "Las negras ganan tu dama y tu alfil a cambio de una torre y un peón".
+Termina una partida en Chess.com o Lichess, o pega un PGN. Stockfish 19 califica cada jugada en tu propio equipo. Después, ChessBot abre la jugada que decidió la partida y te dice qué pasó, por ejemplo: "Las negras ganan tu dama y tu alfil a cambio de una torre y un peón".
 
 MOTIVOS COMPROBADOS EN EL TABLERO
 • Cada imprecisión, error, ocasión perdida y error grave tiene un motivo que encaja con la posición y con las líneas del motor.
@@ -16,7 +16,7 @@ MOTIVOS COMPROBADOS EN EL TABLERO
 
 GRATIS Y SIN LÍMITES
 • Revisa todas las partidas que quieras. Sin cuenta, sin anuncios y sin nada que pagar.
-• El motor está incluido y funciona en tu ordenador, así que tus revisiones se quedan ahí.
+• El motor está incluido y funciona en tu equipo, así que tus revisiones se quedan ahí.
 • Código abierto con licencia GPL.
 
 MIRA QUÉ SE REPITE
