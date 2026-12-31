@@ -385,17 +385,6 @@
   outline-offset: 2px;
 }
 
-.cm-chessboard .markers .marker.marker-key-cursor {
-  stroke: var(--accent-bright);
-  stroke-width: 3px;
-  opacity: 1;
-}
-
-.cm-chessboard .markers .marker.marker-key-source {
-  fill: var(--accent);
-  opacity: 0.4;
-}
-
 /* ── Side to move and, on narrow screens, the compact count above the board ──────────────────────── */
 /* Narrow screens only: on a wide screen the inspector carries the count and the side to move. */
 .board-status {

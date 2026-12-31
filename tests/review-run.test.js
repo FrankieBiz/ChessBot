@@ -86,3 +86,39 @@ test("a failed search rejects the review", async () => {
   const pool = new EnginePool(() => fakeEngine(log), 2, fakeEngine(log));
   await assert.rejects(runReview({ positions, depth: 16, pool, analysis }), /no comparison/);
 });
+
+test("deeper checks run in the caller's order without changing any result", async () => {
+  const run = async (checkFirst) => {
+    const log = [];
+    const finals = new Map();
+    const pool = new EnginePool(() => fakeEngine(log), 1, fakeEngine(log));
+    await runReview({
+      positions: Array.from({ length: 9 }, (_, index) => ({ index })), depth: 16, pool, analysis: fakeAnalysis(log), checkFirst,
+      onFinal: (ply, comparison) => finals.set(ply, comparison),
+    });
+    return { order: log.filter((line) => line.startsWith("deep")).map((line) => Number(line.slice(5))), finals };
+  };
+  const plain = await run();
+  const ranked = await run((ply) => ({ 6: 300, 8: 200 }[ply] ?? 0));
+  assert.deepEqual(plain.order, [2, 4, 6, 8]);
+  assert.deepEqual(ranked.order, [6, 8, 2, 4]);
+  const settled = ({ finals }) => [...finals].sort(([a], [b]) => a - b);
+  assert.deepEqual(settled(ranked), settled(plain));
+});
+
+test("a check the pool runs again on another engine stays the same move", async () => {
+  const log = [];
+  const finals = [];
+  // A pool that runs each deeper check twice, as after a crash.
+  let quickLeft = positions.length;
+  const engine = fakeEngine(log);
+  const pool = {
+    async run(task) {
+      const value = await task(engine);
+      if (quickLeft-- > 0) return value;
+      return task(engine);
+    },
+  };
+  await runReview({ positions, depth: 16, pool, analysis: fakeAnalysis(log), onFinal: (ply) => finals.push(ply) });
+  assert.deepEqual([...new Set(finals)].sort((a, b) => a - b), [1, 2, 3, 4]);
+});
