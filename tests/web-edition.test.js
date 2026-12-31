@@ -11,6 +11,7 @@ import { engineLoadingLabel } from '../engine-progress.js';
 import { avatarUrl } from '../player-games.js';
 import { packageProblems } from '../scripts/check-dist.mjs';
 import { missingExports, reachableFiles, referencesIn } from '../scripts/lib/page-files.mjs';
+import { TARGETS, targetFiles } from '../scripts/lib/source-files.mjs';
 import {
   CONTENT_SECURITY_POLICY, SOCIAL_IMAGE, notFoundPage, webEditionModule, webManifest, webPage, webSourceNote,
 } from '../scripts/lib/web-edition.mjs';
@@ -21,12 +22,11 @@ const source = (name) => readFile(join(root, name), 'utf8');
 const vendored = (name) => name.startsWith('vendor/');
 
 test('the build ships every file the pages use', async () => {
-  const files = JSON.parse(/const files = (\[[^\]]+\]);/.exec(await source('scripts/build.mjs'))[1]);
+  const files = await targetFiles(TARGETS.web);
   const { files: used, missing } = await reachableFiles(root, ['review.html', 'practice.html', 'engine-worker.js'], { skip: vendored });
   assert.deepEqual(missing, []);
   assert.ok(used.has('share-link.js') && used.has('edition.css') && used.has('icons/brand-mark.svg'));
-  const covered = (name) => files.includes(name) || files.includes(name.split('/')[0]);
-  assert.deepEqual([...used].filter((name) => !covered(name)), []);
+  assert.deepEqual([...used].filter((name) => !files.includes(name)), []);
   assert.deepEqual(await missingExports(root, used), []);
 });
 

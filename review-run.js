@@ -10,7 +10,8 @@ const DEFAULT_ANALYSIS = { analyzeGamePosition, quickDecision, finishDecision };
  * Deeper passes use no previous-move loss; the caller scores Miss against the final results.
  *
  * Callbacks receive ply numbers: onRoot(index, root) for positions[index], and onQuick(ply, quick) and
- * onFinal(ply, comparison) for the move that produced positions[ply].
+ * onFinal(ply, comparison) for the move that produced positions[ply]. When an engine crashes, the pool runs its
+ * task again, so onRoot can report the same root twice; a move is still graded once.
  */
 export async function runReview({
   positions, depth, pool, onRoot, onQuick, onFinal, isCancelled = () => false, analysis = DEFAULT_ANALYSIS,

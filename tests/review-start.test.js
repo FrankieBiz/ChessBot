@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  openStartupGame, practiceSaveNotice, recordedRating, rememberRecentGame, stoppedReviewCard, takeOpenRequest,
+  DEFAULT_REVIEW_DEPTH, MAX_REMEMBERED_PGN, openStartupGame, pastedGame, practiceSaveNotice, recordedRating, rememberRecentGame,
+  rememberReviewSummary, reviewDepthFrom, stoppedReviewCard, takeOpenRequest,
 } from "../review-start.js";
 import { TrainingTooLargeError } from "../training-store.js";
 
@@ -112,3 +113,58 @@ test("recordedRating ignores non-primitive rating values such as { toString: 0 }
 });
 
 // Final review N7: awaiting rememberRecentGame delayed starting analysis when storage was slow.
+
+/** Storage that answers after a moment, so two tabs' read-modify-writes overlap unless something holds them apart. */
+class SlowArea extends MemoryArea {
+  async get(keys) {
+    const value = await super.get(keys);
+    await new Promise((resolve) => setTimeout(resolve, 2));
+    return value;
+  }
+
+  async set(entries) {
+    await new Promise((resolve) => setTimeout(resolve, 2));
+    await super.set(entries);
+  }
+}
+
+test("two tabs that finish at once both keep their recent game", async () => {
+  const area = new SlowArea();
+  await Promise.all([rememberRecentGame(area, game("111")), rememberRecentGame(area, game("222"))]);
+  assert.deepEqual(area.data.recentGames.map((g) => g.gameId).sort(), ["111", "222"]);
+});
+
+test("two tabs that finish at once both keep their entry in the reviewed-games index", async () => {
+  const area = new SlowArea({ gamesReviewIndex: { 100: { reviewedAt: 1 } } });
+  const indexes = await Promise.all([
+    rememberReviewSummary(area, "111", { reviewedAt: 2 }), rememberReviewSummary(area, "222", { reviewedAt: 3 }),
+  ]);
+  assert.deepEqual(Object.keys(area.data.gamesReviewIndex).sort(), ["100", "111", "222"]);
+  assert.deepEqual(indexes.at(-1), area.data.gamesReviewIndex);
+  // A stored value that isn't an index is replaced, not spread.
+  const junk = new MemoryArea({ gamesReviewIndex: "junk" });
+  assert.deepEqual(await rememberReviewSummary(junk, "5", { reviewedAt: 1 }), { 5: { reviewedAt: 1 } });
+});
+
+test("a pasted game joins the recent list once, with the names it had on the page", async () => {
+  const area = new MemoryArea({ recentGames: recent(2) });
+  const paste = (time) => pastedGame({ gameId: `manual-${time}`, pgn: "1. e4 e5 *", playedColor: "b", colorConfirmed: true, timeClass: "Custom PGN" },
+    { key: "pgn:abc", white: "Alice", black: "Bob" });
+  await rememberRecentGame(area, paste(1));
+  await rememberRecentGame(area, paste(2));
+  assert.deepEqual(area.data.recentGames.map((g) => g.gameId), ["pasted:pgn:abc", "1", "2"]);
+  const [first] = area.data.recentGames;
+  assert.deepEqual([first.white.username, first.black.username, first.playedColor, first.colorConfirmed], ["Alice", "Bob", "b", true]);
+});
+
+test("a pasted text too big for the list's share of storage isn't remembered", async () => {
+  const area = new MemoryArea({ recentGames: recent(1) });
+  await rememberRecentGame(area, pastedGame({ pgn: `1. e4 {${"a".repeat(MAX_REMEMBERED_PGN)}} *` }, { key: "pgn:big", white: "A", black: "B" }));
+  assert.deepEqual(area.data.recentGames.map((g) => g.gameId), ["1"]);
+});
+
+test("the saved depth is used only when the picker offers it", () => {
+  assert.equal(reviewDepthFrom(12), 12);
+  assert.equal(reviewDepthFrom("20"), 20);
+  for (const other of [undefined, null, 13, 99, "deep", {}]) assert.equal(reviewDepthFrom(other), DEFAULT_REVIEW_DEPTH);
+});

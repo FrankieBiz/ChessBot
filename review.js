@@ -41,7 +41,7 @@ import {
 import {
   arrowLine, arrowParts, buildSvg, legendParts, lineArrowKind, makeShape, shapeColor, squareAt, squareCenter, toggleShape,
 } from "./board-shapes.js";
-import { annotatedPgn, GRADE_NAG, mistakeComment, pgnFileName, swingText } from "./annotated-pgn.js";
+import { annotatedPgn, annotatorTag, commentReason, GRADE_NAG, mistakeComment, pgnFileName, swingText } from "./annotated-pgn.js";
 import { problemReportUrl } from "./report.js";
 import {
   advantagePoints, areaPath, formatSeconds, linePath, moveLabel, moveTimes, phaseDivisions, plyAt,
@@ -63,7 +63,10 @@ import { HUMAN_MOVE_MODEL } from "./human-move-data.js";
 import { StockfishSource } from "./engine-source.js";
 import { STOCKFISH } from "./vendor/stockfish/engine-config.js";
 import { MoveListSync } from "./move-list-sync.js";
-import { openStartupGame, practiceSaveNotice, recordedRating, rememberRecentGame, stoppedReviewCard } from "./review-start.js";
+import { pgnErrorText } from "./pgn-errors.js";
+import {
+  REVIEW_DEPTH_KEY, openStartupGame, pastedGame, practiceSaveNotice, recordedRating, rememberRecentGame, reviewDepthFrom, stoppedReviewCard,
+} from "./review-start.js";
 import { DEFAULT_SITE, SITES, createSiteClients, siteOfGame } from "./game-sites.js";
 import { ANONYMOUS, LichessError } from "./lichess-games.js";
 import { createStartPanel } from "./start-panel.js";
@@ -74,7 +77,7 @@ import {
 import { EDITION, WEB_VERSION } from "./edition.js";
 import { setupEdition } from "./edition-note.js";
 import { engineLoadingLabel } from "./engine-progress.js";
-import { namingSide } from "./share-card.js";
+import { namingSide } from "./side-text.js";
 import { createShareDialog } from "./share-dialog.js";
 import { LINK_MESSAGES, SharedLinkError, decodeGame, sharedGameCode, sharedGamePayload } from "./share-link.js";
 
@@ -197,6 +200,8 @@ const state = {
   openingDeparturePly: -1,
   openingReentryPly: -1,
   evals: [],
+  // The depth the review on screen was searched at. The picker can change without a new review.
+  reviewDepth: null,
   moveReviews: [],
   // Per ply: the engine comparison behind moveReviews, and the first root search used for peer predictions.
   comparisons: [],
@@ -797,6 +802,10 @@ moreDepthSelect?.addEventListener("change", () => {
   dom.depthSelect.value = moreDepthSelect.value;
   dom.depthSelect.dispatchEvent(new Event("change"));
 });
+// The choice applies to the next review, here and after a reload.
+dom.depthSelect.addEventListener("change", () => {
+  trainingArea.set({ [REVIEW_DEPTH_KEY]: Number(dom.depthSelect.value) }).catch(() => {});
+});
 setupMenu(document.getElementById("boardMenuBtn"), document.getElementById("boardMenu"));
 
 function applyUciToFen(fen, uci) {
@@ -1224,7 +1233,7 @@ function loadGameFromPayload(payload) {
   try {
     game = parseReviewGame(payload.pgn, payload.timeControl);
   } catch (err) {
-    return { ok: false, error: `Could not parse PGN: ${err.message}` };
+    return { ok: false, error: pgnErrorText(err) };
   }
   const { headers, positions } = game;
   state.gameHeaders = headers;
@@ -2038,7 +2047,7 @@ function setProgress(percent) {
 /** The key a review is cached under: the same identity Practice uses for the game. */
 function currentGameKey() {
   const { initialFen, history } = state.positions.at(-1).searchOptions;
-  return gameKeyFor({ gameId: state.gameMeta?.gameId, initialFen, history });
+  return gameKeyFor({ gameId: state.gameMeta?.gameId, headers: state.gameHeaders, initialFen, history });
 }
 
 /** Work out one move's grade, reasons and lines from Stockfish's results. */
@@ -2163,6 +2172,7 @@ async function runFullAnalysis({ fresh = false, snapshot = null } = {}) {
 
   // The depth the finished review was searched at: a cached review can be deeper than asked for.
   let reviewDepth = depth;
+  state.reviewDepth = depth;
   // Queued games give way while this one needs the engines, and go on once it is saved: then a queue that holds this
   // game finds it done instead of reviewing it again.
   let resumeBatch = () => {};
@@ -2224,7 +2234,7 @@ async function runFullAnalysis({ fresh = false, snapshot = null } = {}) {
     if (stale()) return;
     if (cached) {
       restoreReview(cached);
-      reviewDepth = cached.depth;
+      reviewDepth = state.reviewDepth = cached.depth;
       // Nothing was searched, so start the engine now for the threat view, variations and drills.
       engine.init().then(() => {
         if (!stale() && state.currentPly > 0) requestHumanForecast(state.currentPly);
@@ -3514,7 +3524,7 @@ function showChartHover(ply) {
   if (state.chartMode === "times") {
     const seconds = chartTimes()?.[ply];
     const color = position.move?.color;
-    const left = color && position.practicalContext?.[color === "w" ? "whiteSeconds" : "blackSeconds"];
+    const left = color && position.clock?.[color === "w" ? "whiteSeconds" : "blackSeconds"];
     detail = ply ? `${formatSeconds(seconds)}${Number.isFinite(left) ? ` · ${formatSeconds(left)} left` : ""}` : "";
   } else {
     detail = state.evals[ply] ? formatEval(state.evals[ply].eval) : "…";
@@ -3661,6 +3671,15 @@ function exitDrillMode() {
   goToPly(state.currentPly, true);
 }
 
+/** Hint and Show Answer have nothing left to give once the answer is on the board. */
+function showDrillHelp(shown) {
+  const hadFocus = [dom.drillHintBtn, dom.drillRevealBtn].includes(document.activeElement);
+  dom.drillHintBtn.classList.toggle("hidden", !shown);
+  dom.drillRevealBtn.classList.toggle("hidden", !shown);
+  // Hiding the pressed button would drop keyboard focus to the page.
+  if (!shown && hadFocus) [dom.drillNextBtn, dom.drillRestartBtn].find((button) => !button.closest(".hidden"))?.focus({ preventScroll: true });
+}
+
 function loadCurrentDrillStep() {
   const mistakePly = state.drillPlies[state.drillIndex];
   const beforePly = mistakePly - 1;
@@ -3677,6 +3696,7 @@ function loadCurrentDrillStep() {
   dom.drillPromptText.textContent = forReader(drillPrompt({ playedSan, review: rev }), state.positions[mistakePly].move.color);
   dom.drillNextBtn.classList.add("hidden");
   dom.drillDoneCard.classList.add("hidden");
+  showDrillHelp(true);
   renderDrillDots();
 
   goToPly(beforePly, true);
@@ -3752,6 +3772,7 @@ function markDrillSolved(message, bestUci, mistakePly) {
     dom.drillDoneSummary.textContent = `You worked through all ${state.drillPlies.length} critical mistake${state.drillPlies.length > 1 ? "s" : ""} from this game.`;
     dom.drillDoneCard.classList.remove("hidden");
   }
+  showDrillHelp(false);
 }
 
 function rejectDrillAttempt(message, resetFen, stillCurrent) {
@@ -3952,7 +3973,9 @@ async function loadSavedSettings() {
       "fallbackUsername",
       "lichessUsername",
       "soundEnabled",
+      REVIEW_DEPTH_KEY,
     ]);
+    dom.depthSelect.value = String(reviewDepthFrom(stored[REVIEW_DEPTH_KEY]));
     if (stored.aiSettings && EDITION !== "web") {
       state.aiSettings = migrateCoachSettings({ ...state.aiSettings, ...stored.aiSettings });
     }
@@ -4024,16 +4047,22 @@ function openGame(payload) {
 }
 
 /** Keep the game in "Opened before", and in this tab's address so a reload brings it back. */
-function rememberOpened(meta) {
+async function rememberOpened(meta) {
   if (!meta || meta.example) return;
-  history.replaceState(null, "", `?recent=${encodeURIComponent(meta.gameId)}`);
   // Only what opening it again needs: page state such as `source` stays out.
   const { gameId, url, pgn, timeClass, timeControl, rated, endTime, accuracies, playedColor, colorConfirmed, accountUsername, white, black } = meta;
   const side = ({ username, rating, result }) => ({ username, rating, result });
-  void rememberRecentGame(trainingArea, {
+  let game = {
     gameId, url, pgn, timeClass, timeControl, rated, endTime, accuracies, playedColor, colorConfirmed, accountUsername,
     white: side(white), black: side(black),
-  });
+  };
+  // A paste is known by its moves, so pasting the same game again doesn't list it twice.
+  if (!siteOfGame(gameId) && !String(gameId).startsWith("pasted:")) {
+    game = { ...game, gameId: pastedGame(game, { key: await currentGameKey(), white: white.username, black: black.username }).gameId };
+    if (state.gameMeta !== meta) return;
+  }
+  history.replaceState(null, "", `?recent=${encodeURIComponent(game.gameId)}`);
+  void rememberRecentGame(trainingArea, game);
 }
 
 const startPanel = createStartPanel({
@@ -4646,21 +4675,21 @@ function buildAnnotatedPgn() {
     // Each [%eval] is the position's own evaluation, as on the chart, so a comment's change runs from
     // the previous move's [%eval] to this one's.
     const after = state.evals[ply]?.eval ?? review?.playedEval ?? null;
-    const comment = grade ? mistakeComment(grade, review.bestSan) : "";
+    const comment = grade ? mistakeComment(grade, review.bestSan, commentReason(moveInsight(ply).text, position.move.color)) : "";
     moves.push({
       san: position.move.san,
       color: position.move.color,
       number: position.move.number,
       nag: grade ? GRADE_NAG[grade] : undefined,
       eval: after,
-      clock: position.practicalContext?.[position.move.color === "w" ? "whiteSeconds" : "blackSeconds"],
+      clock: position.clock?.[position.move.color === "w" ? "whiteSeconds" : "blackSeconds"],
       comment: comment ? `${swingText(state.evals[ply - 1]?.eval, after)} ${comment}` : "",
       variation: comment ? lineSteps(before.fen, state.evals[ply - 1]?.pv, 8) : null,
     });
   }
   return annotatedPgn({
     headers: state.gameHeaders ?? {}, moves,
-    annotator: `ChessBot${APP_VERSION ? ` ${APP_VERSION}` : ""} (${ENGINE_NAME}, depth ${dom.depthSelect.value})`,
+    annotator: annotatorTag({ version: APP_VERSION, engine: ENGINE_NAME, depth: state.reviewDepth }),
   });
 }
 

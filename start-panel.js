@@ -3,6 +3,7 @@
 import { SITES, normalizeSite, readGameInput } from "./game-sites.js";
 import { FindError, findGame } from "./game-finder.js";
 import { readTags } from "./analysis.js";
+import { pastedTextError } from "./pgn-errors.js";
 import { pgnSideFor } from "./weakness.js";
 
 const byId = (id) => document.getElementById(id);
@@ -82,7 +83,7 @@ export function createStartPanel({ clients, on }) {
       const players = [dom.player.value.trim(), accounts[read.site]].filter(Boolean);
       find({ site: read.site, gameId: read.id, players, account: accounts[read.site] ?? "" });
     } else {
-      showError(read.kind === "empty" ? "Enter a player name, a game link or a PGN." :
+      showError(read.kind === "empty" ? "Enter a player name, a game link or a PGN." : pastedTextError(dom.input.value)?.message ??
         "ChessBot can't read that. It takes a Chess.com or Lichess name, a link to a game, or a PGN.");
       dom.input.focus();
     }

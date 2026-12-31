@@ -1,16 +1,55 @@
 // The review page's start-up and recovery decisions, kept out of review.js so they can be tested without a DOM.
 // Each takes the storage area and the page's own callbacks.
-import { withRecentGame } from "./player-games.js";
-import { TrainingTooLargeError } from "./training-store.js";
+import { pruneReviewIndex, withRecentGame } from "./player-games.js";
+import { TrainingTooLargeError, withPracticeLock } from "./training-store.js";
 
-/** Add a game that loaded to the start panel's list. A storage failure only skips the update. */
+export const REVIEW_INDEX_KEY = "gamesReviewIndex";
+/** The list keeps whole PGNs, in storage that practice data shares. No single game comes near this. */
+export const MAX_REMEMBERED_PGN = 100_000;
+
+/**
+ * Add a game that loaded to the start panel's list. A storage failure only skips the update.
+ * The lock keeps another tab from writing the list between this tab's read and its write.
+ */
 export async function rememberRecentGame(area, payload) {
+  if (payload.pgn?.length > MAX_REMEMBERED_PGN) return;
   try {
-    const stored = await area.get("recentGames");
-    await area.set({ recentGames: withRecentGame(stored.recentGames, payload) });
+    await withPracticeLock(async () => {
+      const stored = await area.get("recentGames");
+      await area.set({ recentGames: withRecentGame(stored.recentGames, payload) });
+    });
   } catch (error) {
     console.warn("ChessBot: could not update recent games", error);
   }
+}
+
+/**
+ * A pasted game as the recent list keeps it. `key` is its identity (gameKeyFor), so pasting it again doesn't list it
+ * twice; the prefix keeps it from being taken for a game opened from its site.
+ */
+export function pastedGame(payload, { key, white, black }) {
+  return { ...payload, gameId: `pasted:${key}`, white: { username: white }, black: { username: black } };
+}
+
+/** Add one finished review to the index the games lists read. Resolves to the index as stored; rejects when it can't. */
+export function rememberReviewSummary(area, gameId, summary, isStale = () => false) {
+  return withPracticeLock(async () => {
+    const stored = (await area.get(REVIEW_INDEX_KEY))[REVIEW_INDEX_KEY];
+    if (isStale()) return null;
+    const index = pruneReviewIndex({ ...(stored && typeof stored === "object" ? stored : {}), [String(gameId)]: summary });
+    await area.set({ [REVIEW_INDEX_KEY]: index });
+    return index;
+  });
+}
+
+export const REVIEW_DEPTH_KEY = "reviewDepth";
+export const DEFAULT_REVIEW_DEPTH = 16;
+const REVIEW_DEPTHS = [12, 14, 16, 18, 20];
+
+/** The saved depth choice, or the default when nothing usable is saved. */
+export function reviewDepthFrom(stored) {
+  const depth = typeof stored === "number" || typeof stored === "string" ? Number(stored) : NaN;
+  return REVIEW_DEPTHS.includes(depth) ? depth : DEFAULT_REVIEW_DEPTH;
 }
 
 /** Pick the first valid positive integer rating from primitive inputs (ignoring malformed objects). */

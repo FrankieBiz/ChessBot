@@ -1,3 +1,7 @@
+import { parseReviewGame } from "./analysis.js";
+import { puzzleId } from "./deck.js";
+import { siteKeyFromHeaders } from "./game-identity.js";
+import { siteOfGame } from "./game-sites.js";
 import {
   PROGRESS_KEY, analysisFingerprint, applyCredit, canWriteProgress, dailyCapFrom, earnsCredit, readProgress,
 } from "./progress.js";
@@ -90,8 +94,17 @@ export function saveReview(area, review) {
   return withPracticeLock(() => saveReviewLocked(area, review));
 }
 
-async function saveReviewLocked(area, { game, puzzles, removedIds = [] }) {
+/** A pasted PGN says less about a game than its site did, so a re-review from one keeps what the site recorded. */
+function withSiteDetails(game, saved) {
+  if (!siteOfGame(saved?.gameId) || siteOfGame(game.gameId)) return game;
+  const { gameId, timeClass, timeControl, endTime, chesscomAccuracy, date } = saved;
+  return { ...game, gameId, timeClass, timeControl, endTime, chesscomAccuracy, date };
+}
+
+async function saveReviewLocked(area, { game: reviewed, puzzles, removedIds = [] }) {
   await assertWritable(area);
+  const gameStorage = gameStorageKey(reviewed.gameKey);
+  const game = withSiteDetails(reviewed, (await area.get(gameStorage))[gameStorage]);
   const entries = { [VERSION_KEY]: TRAINING_VERSION, [gameStorageKey(game.gameKey)]: game };
   // A Practice tab may have recorded a result since this page loaded: keep the stored schedule.
   const keys = puzzles.map((puzzle) => puzzleStorageKey(puzzle.id));
@@ -359,17 +372,92 @@ async function pruneGamesLocked(area, limit = MAX_GAMES, orphanLimit = MAX_ORPHA
 }
 
 /**
- * A stable game identity: `chesscom:<id>` or `lichess:<id>` for a site's own games, otherwise `pgn:` and the first 16 hex
- * characters of SHA-256 over the starting FEN and the UCI moves, so headers and comments don't matter.
+ * A stable game identity: `chesscom:<id>` or `lichess:<id>` for a game opened from its site, or pasted with the site's
+ * link in its tags (`headers`). Any other game is `pgn:` and the first 16 hex characters of SHA-256 over the starting
+ * FEN and the UCI moves, so names and comments don't matter.
  */
-export async function gameKeyFor({ gameId, initialFen, history }) {
-  if (/^\d+$/.test(String(gameId ?? ""))) return `chesscom:${gameId}`;
+export async function gameKeyFor({ gameId, headers, initialFen, history }) {
+  const site = siteOfGame(gameId);
+  if (site === "chesscom") return `chesscom:${gameId}`;
   // A Lichess game's ID already carries its site.
-  if (/^lichess:[a-zA-Z0-9]{8}$/.test(String(gameId ?? ""))) return gameId;
+  if (site === "lichess") return gameId;
+  const tagged = siteKeyFromHeaders(headers);
+  if (tagged) return tagged;
   const bytes = new TextEncoder().encode(`${initialFen} ${history.join(" ")}`);
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
   const hex = [...digest].map((byte) => byte.toString(16).padStart(2, "0")).join("");
   return `pgn:${hex.slice(0, 16)}`;
+}
+
+/** True when a stored game has exactly these moves. An unreadable record has nothing worth keeping apart. */
+function hasMoves(game, { initialFen, history }) {
+  try {
+    const { searchOptions } = parseReviewGame(game.pgn).positions.at(-1);
+    return searchOptions.initialFen === initialFen && searchOptions.history.join(" ") === history.join(" ");
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * The key to save this review under, once anything an earlier review of the same moves left under its `pgn:` key has
+ * moved to the site's key. Call it before reading saved practice data. When both keys hold the game, the deeper
+ * review stays and each puzzle keeps the schedule that was practised most.
+ *
+ * A pasted PGN that names a site's game but has other moves was edited, so it keeps its `pgn:` key. A move that fails
+ * is undone and the earlier key returned: the game is still stored once.
+ */
+export async function claimGameKey(area, { gameId, headers, initialFen, history }) {
+  const key = await gameKeyFor({ gameId, headers, initialFen, history });
+  const movesKey = await gameKeyFor({ initialFen, history });
+  return key === movesKey ? key : withPracticeLock(() => claimLocked(area, { key, movesKey, fromSite: Boolean(siteOfGame(gameId)), initialFen, history }));
+}
+
+async function claimLocked(area, { key, movesKey, fromSite, initialFen, history }) {
+  const all = await area.get(null);
+  if (!isWritableVersion(all[VERSION_KEY])) return key;
+  const kept = all[gameStorageKey(key)];
+  if (kept && !fromSite && !hasMoves(kept, { initialFen, history })) return movesKey;
+  // By ply, which is what an ID adds to its game's key.
+  const cardsOf = (gameKey) => new Map(Object.entries(all)
+    .filter(([name, card]) => name.startsWith(puzzleStorageKey(puzzleId(gameKey, ""))) && card?.gameKey === gameKey && card.schedule)
+    .map(([, card]) => [card.id.slice(gameKey.length + 1), card]));
+  const earlier = all[gameStorageKey(movesKey)];
+  const earlierCards = cardsOf(movesKey);
+  if (!earlier && !earlierCards.size) return key;
+
+  const keptCards = cardsOf(key);
+  const useEarlier = !kept || (earlier?.color === kept.color && earlier.accuracyVersion === kept.accuracyVersion && earlier.depth > kept.depth);
+  const [cards, others] = useEarlier ? [earlierCards, keptCards] : [keptCards, earlierCards];
+  const entries = {};
+  // Credit that a card still waits for would be lost with the card.
+  const settled = settlePending(all, readProgress(PROGRESS_KEY in all ? all[PROGRESS_KEY] : undefined));
+  if (settled) entries[PROGRESS_KEY] = settled;
+  if (useEarlier && earlier) entries[gameStorageKey(key)] = { ...earlier, gameKey: key };
+  for (const ply of new Set([...cards.keys(), ...others.keys()])) {
+    const card = cards.get(ply) ?? others.get(ply);
+    const other = others.get(ply);
+    const practised = (other?.schedule.attempts ?? 0) > (card.schedule.attempts ?? 0) ? other : card;
+    const { practiceWrite: _write, ...rest } = card;
+    const id = puzzleId(key, ply);
+    entries[puzzleStorageKey(id)] = {
+      ...rest, id, gameKey: key, schedule: practised.schedule,
+      ...(practised.practiceWrite ? { practiceWrite: practised.practiceWrite } : {}),
+    };
+  }
+  const outdated = [
+    ...(earlier ? [gameStorageKey(movesKey)] : []), ...[...earlierCards.values()].map((card) => puzzleStorageKey(card.id)),
+  ];
+  const pick = (names) => Object.fromEntries(names.filter((name) => name in all).map((name) => [name, all[name]]));
+  try {
+    await area.set(entries);
+    await area.remove(outdated);
+    return key;
+  } catch (error) {
+    console.warn("ChessBot: could not move a saved game to its site's key", error);
+    await undoFailedSave(area, entries, pick(Object.keys(entries)), pick(outdated));
+    return kept ? key : movesKey;
+  }
 }
 
 /** What webStorageArea returns for a stored value that isn't valid JSON: present, but not readable. */

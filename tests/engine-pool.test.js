@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { EngineCrash } from "../engine.js";
 import { EnginePool, enginePoolSize } from "../engine-pool.js";
+import { runReview } from "../review-run.js";
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -93,7 +95,7 @@ test("a task error from a working engine reaches the caller", async () => {
   assert.equal(await pool.run(async () => "still works"), "still works");
 });
 
-test("a task whose engine fails after starting is not run again", async () => {
+test("a task that fails with an ordinary error is not run again", async () => {
   const pool = new EnginePool(() => fakeEngine("extra"), 2, fakeEngine("primary"));
   let attempts = 0;
   const crash = pool.run(async (engine) => {
@@ -192,4 +194,114 @@ test("two failed engine starts keep the original enqueue order among waiting pee
   releaseFirst();
   await Promise.all([holding, job1, job2, job3, job4]);
   assert.deepEqual(order, [4, 1, 2, 3]);
+});
+
+/** Engines that work, except the ones `crashes` names: each crashes the first time it runs the given task number. */
+function crashingPool(size, crashes) {
+  const engines = Array.from({ length: size }, (_, index) => fakeEngine(index ? `extra-${index}` : "primary"));
+  const [primary, ...extras] = engines;
+  const pool = new EnginePool(() => extras.shift(), size, primary);
+  const ran = [];
+  const task = (number) => pool.run(async (engine) => {
+    ran.push(`${number} on ${engine.name}`);
+    await tick();
+    if (crashes.get(number)?.has(engine.name)) {
+      // What StockfishEngine does when its worker dies: it stops itself, then rejects the search.
+      engine.terminate();
+      throw new EngineCrash("memory access out of bounds");
+    }
+    return number;
+  });
+  return { pool, engines, ran, task };
+}
+
+test("a task whose engine crashes runs once more on another engine, and the dead engine leaves the pool", async () => {
+  const { pool, engines, ran, task } = crashingPool(3, new Map([[1, new Set(["extra-1"])]]));
+  const results = await Promise.all(Array.from({ length: 8 }, (_, number) => task(number)));
+  assert.deepEqual(results, [0, 1, 2, 3, 4, 5, 6, 7]);
+  const attempts = ran.filter((entry) => entry.startsWith("1 on "));
+  assert.equal(attempts.length, 2);
+  assert.notEqual(attempts[0], attempts[1]);
+  assert.equal(ran.filter((entry) => entry.endsWith("extra-1")).length, 1);
+  assert.equal(pool.size, 2);
+  assert.equal(engines[1].terminated, true);
+});
+
+test("a task that crashes a second engine fails, and other work still finishes", async () => {
+  const everywhere = new Set(["primary", "extra-1", "extra-2"]);
+  const { pool, ran, task } = crashingPool(3, new Map([[1, everywhere]]));
+  const results = await Promise.allSettled([0, 1, 2, 3].map(task));
+  assert.deepEqual(results.map(({ status }) => status), ["fulfilled", "rejected", "fulfilled", "fulfilled"]);
+  assert.ok(results[1].reason instanceof EngineCrash);
+  assert.equal(ran.filter((entry) => entry.startsWith("1 on ")).length, 2);
+  assert.equal(pool.size, 1);
+});
+
+test("when the last engine crashes, every waiting and later task fails instead of waiting for ever", async () => {
+  const { pool, engines, task } = crashingPool(1, new Map([[0, new Set(["primary"])]]));
+  const results = await Promise.allSettled([0, 1, 2].map(task));
+  assert.deepEqual(results.map(({ status }) => status), ["rejected", "rejected", "rejected"]);
+  assert.ok(results.every(({ reason }) => reason instanceof EngineCrash));
+  await assert.rejects(task(3), /memory access out of bounds/);
+  pool.abort();
+  assert.equal(engines[0].aborted, true);
+});
+
+test("a cancelled task is never run again, whichever way it was cancelled", async () => {
+  // Stopping a review ends its searches with an ordinary "Analysis cancelled" error.
+  const { pool, ran } = crashingPool(2, new Map());
+  await assert.rejects(pool.run(async () => { ran.push("cancelled"); throw new Error("Analysis cancelled"); }), /cancelled/);
+  assert.deepEqual(ran, ["cancelled"]);
+
+  // A crash that lands after the pool stopped is reported, not queued behind nothing.
+  let crash;
+  const late = pool.run(() => new Promise((_, reject) => { crash = () => reject(new EngineCrash("late")); }));
+  await tick();
+  pool.abort();
+  crash();
+  await assert.rejects(late, /late/);
+});
+
+test("a review survives a crash with the same results as one without it", async () => {
+  const positions = Array.from({ length: 12 }, (_, index) => ({ index }));
+  const review = async (crashAt) => {
+    let made = 0;
+    const engines = () => ({ ...fakeEngine(`engine-${++made}`), async startNewGame() {} });
+    let crashed = false;
+    const analysis = {
+      async analyzeGamePosition(engine, position) {
+        await tick();
+        return { root: position.index };
+      },
+      async quickDecision(engine, before, after, depth, root) {
+        await tick();
+        if (after.index === crashAt && !crashed) {
+          crashed = true;
+          engine.terminate();
+          throw new EngineCrash("memory access out of bounds");
+        }
+        return { comparison: { ply: after.index, root: root.root, deep: false }, needsRefinement: after.index % 3 === 0 };
+      },
+      async finishDecision(engine, before, after, depth, quick) {
+        await tick();
+        return { ...quick.comparison, deep: true };
+      },
+    };
+    const roots = new Array(positions.length).fill(null);
+    const quick = [];
+    const finals = [];
+    const pool = new EnginePool(engines, 4, engines());
+    await runReview({
+      positions, depth: 16, pool, analysis,
+      onRoot: (index, root) => { roots[index] = root; },
+      onQuick: (ply, result) => { assert.equal(quick[ply], undefined, `move ${ply} was graded twice`); quick[ply] = result; },
+      onFinal: (ply, comparison) => { assert.equal(finals[ply], undefined, `move ${ply} finished twice`); finals[ply] = comparison; },
+    });
+    return { roots, quick, finals, size: pool.size };
+  };
+  const clean = await review(null);
+  const survived = await review(7);
+  assert.equal(clean.size, 4);
+  assert.equal(survived.size, 3);
+  assert.deepEqual({ ...survived, size: 0 }, { ...clean, size: 0 });
 });

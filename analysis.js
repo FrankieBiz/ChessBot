@@ -9,7 +9,10 @@ import {
   evalToWinForColor,
   winLossToAccuracy,
 } from "./engine.js";
-import { parseClockSeconds, parseTimeControl, practicalImpact } from "./practical-model.js";
+import {
+  PgnError, UNREADABLE_PGN, explainParseError, noMovesError, pastedTextError, scanMoves, severalGamesError, tooLongError, variantError,
+} from "./pgn-errors.js";
+import { clockControl, parseClockSeconds, parseTimeControl, practicalImpact } from "./practical-model.js";
 import { estimateDifficulty, readLichessRatings } from "./difficulty-model.js";
 import { detectMissedMate } from "./tactics.js";
 
@@ -72,7 +75,7 @@ function absentSentinel(text) {
   for (let code = 0xF0000; code <= 0xFFFFD; code++) {
     if (!used.has(code)) return String.fromCodePoint(code);
   }
-  throw new Error("Could not parse this PGN.");
+  throw new PgnError("unreadable", UNREADABLE_PGN);
 }
 
 const unescapeTag = (value, quote = '"') => {
@@ -192,16 +195,28 @@ export function effectiveGameResult(headers = {}, positions = []) {
   return "1/2-1/2";
 }
 
+/**
+ * One game as { headers, positions }. Every error it throws for bad input is a PgnError: plain words for the
+ * player, with whatever the parser said in `cause`.
+ */
 export function parseReviewGame(pgn, archiveTimeControl) {
+  const unusable = pastedTextError(pgn);
+  if (unusable) throw unusable;
   const { tags, severalGames } = readTags(pgn);
-  if (severalGames) throw new Error("This PGN has several games. Paste one game at a time.");
-  const conflictError = (side, first, second) => new Error(
+  if (severalGames) throw severalGamesError();
+  const conflictError = (side, first, second) => new PgnError("conflict",
     `This PGN names two different ${side} players ("${first}" and "${second}"). Keep one ${side} tag and try again.`);
   // chess.js keeps the last of two player tags while other readers take the first, so the two would disagree on sides.
   for (const side of ["White", "Black"]) {
-    const names = new Set(tags.filter((tag) => tag.name === side).map((tag) => tag.value.trim()));
-    if (names.size > 1) throw conflictError(side, ...names);
+    const [first, second] = new Set(tags.filter((tag) => tag.name === side).map((tag) => tag.value.trim()));
+    if (second !== undefined) throw conflictError(side, first, second);
   }
+  const variant = variantError(tags.find((tag) => tag.name === "Variant")?.value);
+  if (variant) throw variant;
+  // The full parse works out every position, which takes seconds for a text with thousands of moves.
+  const { plies, afterResult } = scanMoves(pgn);
+  if (afterResult) throw severalGamesError();
+  if (plies > MAX_REVIEW_PLIES) throw tooLongError(plies, MAX_REVIEW_PLIES);
   const tagQuote = absentSentinel(pgn);
   const parser = new Chess();
   // chess.js expects one comment per move. Keep braces in line comments as text.
@@ -215,7 +230,14 @@ export function parseReviewGame(pgn, archiveTimeControl) {
   // A single comment is matched too, so a quote inside it can't start a "tag value" that swallows the comments after it.
   const combined = withBraceComments.replace(/"(?:\\.|[^"\\])*"?|\{[^{}]*\}(?:\s*\{[^{}]*\})*/g,
     (block) => block.startsWith("{") ? block.replace(/\}\s*\{/g, " ") : block);
-  parser.loadPgn(combined);
+  try {
+    parser.loadPgn(combined);
+  } catch (error) {
+    // chess.js has played every move up to the one it refused, so its board still knows which move that is.
+    throw explainParseError(error, {
+      text: combined, fen: tags.find((tag) => tag.name.toLowerCase() === "fen")?.value, number: parser.moveNumber(), turn: parser.turn(),
+    });
+  }
   const headers = Object.fromEntries(Object.entries(parser.getHeaders()).map(([key, value]) => [key, readTagValue(value, tagQuote)]));
   for (const side of ["White", "Black"]) {
     const seen = tags.find((tag) => tag.name === side)?.value.trim();
@@ -225,18 +247,15 @@ export function parseReviewGame(pgn, archiveTimeControl) {
     }
   }
   const history = parser.history({ verbose: true });
-  if (!history.length) throw new Error("No legal chess moves found in this PGN.");
-  if (history.length > MAX_REVIEW_PLIES) {
-    throw new Error(`This game is too long to review (${Math.ceil(history.length / 2)} moves). ` +
-      `ChessBot reviews games of up to ${MAX_REVIEW_PLIES / 2} moves.`);
-  }
+  if (!history.length) throw noMovesError();
+  if (history.length > MAX_REVIEW_PLIES) throw tooLongError(history.length, MAX_REVIEW_PLIES);
   // Checkmate decides the game, so a Result tag or movetext marker that disagrees would credit the wrong side.
   const explicitResults = tags.filter((tag) => tag.name === "Result").map((tag) => tag.value.trim());
   if (parser.isCheckmate()) {
     const actual = parser.turn() === "w" ? "0-1" : "1-0";
     for (const candidate of [...explicitResults, headers.Result]) {
       if (["1-0", "0-1", "1/2-1/2"].includes(candidate) && candidate !== actual) {
-        throw new Error(`This PGN says ${candidate}, but the game ends in checkmate, so the result is ${actual}. ` +
+        throw new PgnError("conflict", `This PGN says ${candidate}, but the game ends in checkmate, so the result is ${actual}. ` +
           "Fix the Result and try again.");
       }
     }
@@ -249,9 +268,10 @@ export function parseReviewGame(pgn, archiveTimeControl) {
   const timeControl = parseTimeControl(rawTimeControl);
   const practicalSupported = initialFen === DEFAULT_POSITION && (!rawTimeControl || timeControl) &&
     headers.WhiteTitle !== "BOT" && headers.BlackTitle !== "BOT";
-  const comments = practicalSupported && timeControl
-    ? new Map(parser.getComments().map(({ fen, comment }) => [fen, comment]))
-    : new Map();
+  const comments = new Map(parser.getComments().map(({ fen, comment }) => [fen, comment]));
+  // Recorded clocks belong to every game that has them. Only the prediction models are limited to timeControl.
+  const seconds = history.map(({ after }) => parseClockSeconds(comments.get(after)));
+  const control = seconds.some(Number.isFinite) ? clockControl(rawTimeControl, seconds) : null;
   const clocks = { w: null, b: null };
   const lichessRatings = readLichessRatings(headers);
   const played = [];
@@ -283,25 +303,26 @@ export function parseReviewGame(pgn, archiveTimeControl) {
           : seen >= 5 ? "fivefold repetition"
             : Number(halfMoves) >= 150 ? "the 75-move rule" : null;
     if (automaticDraw && ply < history.length) {
-      if (!move) throw new Error(`This PGN starts from a position that is already drawn by ${automaticDraw}.`);
+      if (!move) throw new PgnError("conflict", `This PGN starts from a position that is already drawn by ${automaticDraw}.`);
       const ended = `${move.number}${move.color === "w" ? "." : "..."} ${move.san}`;
-      throw new Error(automaticDraw === "insufficient material"
+      throw new PgnError("conflict", automaticDraw === "insufficient material"
         ? `This PGN continues after the game ended in a draw by insufficient material after ${ended}.`
         : `This PGN continues after the game was drawn by ${automaticDraw} after ${ended}.`);
     }
     if (automaticDraw && badDrawResult) {
-      throw new Error(`This PGN says ${badDrawResult}, but the game ended in a draw by ${automaticDraw}. ` +
+      throw new PgnError("conflict", `This PGN says ${badDrawResult}, but the game ended in a draw by ${automaticDraw}. ` +
         "Fix the Result and try again.");
     }
-    if (move && timeControl) clocks[move.color] = parseClockSeconds(comments.get(fen));
+    if (move) clocks[move.color] = seconds[ply - 1];
     positions.push({
       ply, fen, move,
       ...describePosition(game, fen),
       lichessRatings,
       searchOptions: { initialFen, history: played.slice() },
       terminal: terminalPosition(game, ply === history.length, headers.Result, Boolean(automaticDraw)),
+      clock: control ? { ...control, whiteSeconds: clocks.w, blackSeconds: clocks.b } : null,
       practicalContext: practicalSupported ? {
-        ply, timeControl, whiteSeconds: clocks.w, blackSeconds: clocks.b,
+        ply, timeControl, whiteSeconds: timeControl ? clocks.w : null, blackSeconds: timeControl ? clocks.b : null,
       } : null,
     });
   }

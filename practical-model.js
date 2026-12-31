@@ -10,13 +10,40 @@ export function parseClockSeconds(comment) {
   return Number.isFinite(seconds) ? seconds : null;
 }
 
-export function parseTimeControl(value) {
+/** A recorded time control of any length, or null when it isn't one clock for the whole game ("1/86400", "-"). */
+export function readTimeControl(value) {
   const match = typeof value === "string" && value.trim().match(/^(\d+)(?:\+(\d+))?$/);
   if (!match) return null;
   const base = Number(match[1]);
   const increment = Number(match[2] ?? 0);
-  if (base < 60 || increment > 30 || base + 40 * increment >= 1500) return null;
-  return { base, increment };
+  return Number.isSafeInteger(base) && Number.isSafeInteger(increment) && base + increment > 0 ? { base, increment } : null;
+}
+
+/** The time controls the practical-impact and difficulty models were fitted on; null for any other. */
+export function parseTimeControl(value) {
+  const control = readTimeControl(value);
+  if (!control || control.base < 60 || control.increment > 30 || control.base + 40 * control.increment >= 1500) return null;
+  return control;
+}
+
+/**
+ * The time control behind a game's recorded clocks: { base, increment, estimated }, with a null base when the
+ * recorded control isn't one clock for the whole game.
+ * `seconds` holds the clock after each half-move, so entries two apart belong to the same side. Without a recorded
+ * control the base is the highest clock seen, and the increment the smallest whole number that explains every rise.
+ */
+export function clockControl(recorded, seconds) {
+  if (recorded && recorded !== "?") {
+    return { ...(readTimeControl(recorded) ?? { base: null, increment: 0 }), estimated: false };
+  }
+  let base = null;
+  let rise = 0;
+  seconds.forEach((value, index) => {
+    if (!Number.isFinite(value)) return;
+    base = Math.max(base ?? 0, value);
+    if (Number.isFinite(seconds[index - 2])) rise = Math.max(rise, value - seconds[index - 2]);
+  });
+  return { base, increment: Math.ceil(rise), estimated: true };
 }
 
 export function practicalImpact(best, played, context, mover) {

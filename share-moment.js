@@ -1,7 +1,7 @@
 // What the share dialog offers and what each choice puts in the picture. No DOM access: share-dialog.js draws it.
 // A shared picture reaches people who don't know who sent it, so it names White and Black and never says "you".
 import { moveLabel } from "./eval-chart.js";
-import { namingSide } from "./share-card.js";
+import { namingSide } from "./side-text.js";
 
 const SIDE = { w: "White", b: "Black" };
 

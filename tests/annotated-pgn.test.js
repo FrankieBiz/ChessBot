@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Chess } from "../vendor/chess.js/chess.js";
-import { annotatedPgn, clockTag, evalTag, GRADE_NAG, mistakeComment, pgnFileName, swingText } from "../annotated-pgn.js";
+import { readFileSync } from "node:fs";
+import {
+  annotatedPgn, annotatorTag, clockTag, commentReason, evalTag, GRADE_NAG, mistakeComment, pgnFileName, swingText,
+} from "../annotated-pgn.js";
+import { describeTactic } from "../motifs.js";
 
 test("tags follow Lichess's computer-analysis format", () => {
   assert.equal(evalTag({ type: "cp", value: 52 }), "[%eval 0.52]");
@@ -108,4 +112,46 @@ test("a tag with a literal U+E000 survives export and re-import unchanged", asyn
   assert.equal(out.headers.White, 'A\uE000B "C"');
   const second = reexport(out.pgn, parseReviewGame);
   assert.equal(second.headers.White, 'A\uE000B "C"');
+});
+
+test("a flagged move's comment gives the plain-word reason, then the better move", () => {
+  assert.equal(mistakeComment("blunder", "Kd2", "Black wins White's rook: Nxc6 takes the rook on c6."),
+    "Blunder. Black wins White's rook: Nxc6 takes the rook on c6. Kd2 was best.");
+  assert.equal(mistakeComment("miss", "", "White missed a fork."), "Miss. White missed a fork.");
+  assert.equal(mistakeComment("good", "g4", "Never shown."), "");
+});
+
+test("a reason in a file names the sides, because the reader may be neither player", () => {
+  const taken = { kind: "free capture", san: "Nxc6", targets: [{ piece: "r", square: "c6" }], lead: [], gain: 5 };
+  const allowed = commentReason(describeTactic(taken, { owner: "opponent", color: "b" }), "w");
+  assert.match(allowed, /Nxc6 takes White's undefended rook on c6\./);
+  const missed = commentReason(describeTactic(taken, { owner: "player", color: "b", missed: true }), "b");
+  assert.match(missed, /^Black missed a free capture\./);
+  assert.match(missed, /Black would win/);
+  for (const text of [allowed, missed]) assert.doesNotMatch(text, /\byou/i);
+  assert.equal(commentReason("Your king comes under fire. You were winning, and you have less now.", "w"),
+    "White's king comes under fire. White was winning, and White has less now.");
+});
+
+test("a reason leaves out what the comment already says", () => {
+  assert.equal(commentReason("Nxc6 takes your undefended rook on c6. Kd2 was the stronger move.", "w"),
+    "Nxc6 takes White's undefended rook on c6.");
+  assert.equal(commentReason("h3 moves a pawn in front of your castled king on g1. Stockfish's evaluation goes from +0.3 to -1.2 after 10. h3. " +
+    "Its best line was 10. Nf3 Nc6 11. d4.", "w"), "h3 moves a pawn in front of White's castled king on g1.");
+  assert.equal(commentReason("This gives away a major advantage (-32 expected-score points). Compare the continuation after Nf3 with what happened in the game.", "w"), "");
+  // The points are jargon, but what the move missed is the reason.
+  assert.equal(commentReason("Black just made a major error, and Qxe5 would have punished it immediately (-24 expected-score points).", "w"),
+    "Black just made a major error, and Qxe5 would have punished it immediately.");
+  assert.equal(commentReason("The forcing check Qh5+ seized the initiative and disrupted Black's coordination (costing 12 expected-score points).", "w"),
+    "The forcing check Qh5+ seized the initiative and disrupted Black's coordination.");
+  assert.equal(commentReason("", "w"), "");
+  assert.equal(commentReason(undefined, "w"), "");
+});
+
+test("the annotator states the depth the review used, never the depth picker's value", () => {
+  assert.equal(annotatorTag({ version: "4.0.0", depth: 12 }), "ChessBot 4.0.0 (Stockfish 19, depth 12)");
+  assert.equal(annotatorTag({ depth: 16 }), "ChessBot (Stockfish 19, depth 16)");
+  assert.equal(annotatorTag({ version: "4.0.0", depth: null }), "ChessBot 4.0.0 (Stockfish 19)");
+  // The page used to print the picker, which can change after the review.
+  assert.doesNotMatch(readFileSync(new URL("../review.js", import.meta.url), "utf8"), /depth \$\{dom\.depthSelect\.value\}/);
 });

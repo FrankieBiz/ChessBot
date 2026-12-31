@@ -3,8 +3,9 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 import {
-  estimateWidth, fitText, namingSide, shareCardSvg, shareFileName, spriteDefinitions, wrapText, xmlText,
+  estimateWidth, fitText, shareCardSvg, shareFileName, spriteDefinitions, wrapText, xmlText,
 } from '../share-card.js';
+import { namingSide } from '../side-text.js';
 
 const sprite = await readFile(new URL('../node_modules/cm-chessboard/assets/pieces/standard.svg', import.meta.url), 'utf8');
 const base = {

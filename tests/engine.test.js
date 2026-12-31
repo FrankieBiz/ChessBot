@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { IncompleteStockfishSearch, classifyMove, computeGameAccuracy, computeProGameAccuracy, formatEval, gameMoveScore, parseUciInfoLine, StockfishEngine } from '../engine.js';
+import { EngineCrash, IncompleteStockfishSearch, classifyMove, computeGameAccuracy, computeProGameAccuracy, formatEval, gameMoveScore, parseUciInfoLine, StockfishEngine } from '../engine.js';
 import { CHESSCOM_ACCURACY_FIXTURES } from './fixtures/chesscom-accuracy.js';
 
 const move = {
@@ -360,6 +360,55 @@ test('a root move with a promotion letter on a move that is not a promotion is i
   try {
     const fen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
     await assert.rejects(engine.analyzePosition(fen, 14, { multiPv: 1 }), IncompleteStockfishSearch);
+  } finally {
+    engine.terminate();
+    globalThis.Worker = originalWorker;
+  }
+});
+
+test('a dead or stuck worker rejects its search with EngineCrash; stopping the engine does not', async (t) => {
+  const originalWorker = globalThis.Worker;
+  let worker;
+  class SilentWorker {
+    constructor() { worker = this; }
+    postMessage(command) {
+      const emit = (data) => this.onmessage?.({ data });
+      if (command === 'uci') queueMicrotask(() => emit('uciok'));
+      if (command === 'isready') queueMicrotask(() => emit('readyok'));
+    }
+    terminate() {}
+  }
+  globalThis.Worker = SilentWorker;
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const engine = new StockfishEngine('stockfish.js');
+  const fen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+  const searching = async () => {
+    const search = engine.analyzePosition(fen, 9, { multiPv: 1 });
+    search.catch(() => {});
+    await new Promise((resolve) => setImmediate(resolve));
+    return search.then(() => assert.fail('the search finished'), (error) => ({ error }));
+  };
+  try {
+    let pending = searching();
+    await new Promise((resolve) => setImmediate(resolve));
+    worker.onerror({ message: 'memory access out of bounds' });
+    let { error } = await pending;
+    assert.ok(error instanceof EngineCrash);
+    assert.match(error.message, /^Stockfish worker error: memory access out of bounds$/);
+
+    pending = searching();
+    await new Promise((resolve) => setImmediate(resolve));
+    t.mock.timers.tick(45_000);
+    ({ error } = await pending);
+    assert.ok(error instanceof EngineCrash);
+    assert.match(error.message, /timed out/);
+
+    pending = searching();
+    await new Promise((resolve) => setImmediate(resolve));
+    engine.abort();
+    ({ error } = await pending);
+    assert.ok(!(error instanceof EngineCrash));
+    assert.match(error.message, /cancelled/);
   } finally {
     engine.terminate();
     globalThis.Worker = originalWorker;

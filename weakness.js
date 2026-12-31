@@ -98,7 +98,6 @@ export function userDecisions({ positions, evals, moveReviews, playedColor }) {
       evalAfter: { eval: review.playedEval, bestMove: review.playedPv?.[1] },
       review,
     }).tag : null;
-    const context = before.practicalContext;
     decisions.push({
       ply,
       fen: before.fen,
@@ -108,7 +107,7 @@ export function userDecisions({ positions, evals, moveReviews, playedColor }) {
       review,
       root,
       theme: mistake ? themeForTag(tag) : null,
-      lowClock: isLowClock(context?.[clockKey], context?.timeControl?.base),
+      lowClock: isLowClock(before.clock?.[clockKey], before.clock?.base),
       findChance: Number.isFinite(review.difficulty?.chance) ? review.difficulty.chance : null,
       expectedBefore: sideScore(root.winWhite, playedColor),
     });

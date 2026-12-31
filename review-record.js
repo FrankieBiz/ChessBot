@@ -5,12 +5,12 @@ import { localDate, puzzlesFromDecisions } from "./deck.js";
 import { ACCURACY_MODEL_VERSION, computeGameAccuracy } from "./engine.js";
 import { siteOfGame } from "./game-sites.js";
 import { findBookMoves } from "./opening-book.js";
-import { pruneReviewIndex, reviewSummary } from "./player-games.js";
-import { gameKeyFor, loadTraining, saveReview, withPracticeLock } from "./training-store.js";
+import { reviewSummary } from "./player-games.js";
+import { rememberReviewSummary } from "./review-start.js";
+import { claimGameKey, loadTraining, saveReview } from "./training-store.js";
 import { gameAccuracy, gameDate, summarizeGame, userDecisions, userResult } from "./weakness.js";
 
-/** Review summaries by site game ID, for the games list. */
-export const REVIEW_INDEX_KEY = "gamesReviewIndex";
+export { REVIEW_INDEX_KEY } from "./review-start.js";
 
 function openingFromHeaders(headers) {
   if (!headers) return "";
@@ -91,11 +91,12 @@ export async function savePracticeReview({
   const { initialFen, history } = review.positions.at(-1).searchOptions;
   const record = practiceRecord({ review, meta, headers, playedColor, depth, today });
 
+  // Before reading the saved data: this can move an earlier paste of the same game to its site's key.
+  const gameKey = await claimGameKey(area, { gameId: record.game.gameId, headers, initialFen, history });
+  if (isStale()) return "stale";
   const data = await loadTraining(area);
   if (isStale()) return "stale";
   if (!data.writable) return "newer-data";
-  const gameKey = await gameKeyFor({ gameId: record.game.gameId, initialFen, history });
-  if (isStale()) return "stale";
   const previous = data.games.get(gameKey);
   const game = {
     ...record.game,
@@ -134,11 +135,5 @@ export async function saveReviewIndex({ area, gameId, positions, moveReviews, de
     ...review, accuracy: { w: sideAccuracy(review, "w"), b: sideAccuracy(review, "b") }, depth, reviewedAt: now(),
   });
   // One shared record: a queued review and the open game's can finish together, and neither may drop the other's entry.
-  return withPracticeLock(async () => {
-    const stored = (await area.get(REVIEW_INDEX_KEY))?.[REVIEW_INDEX_KEY] ?? {};
-    if (isStale()) return null;
-    const index = pruneReviewIndex({ ...stored, [String(gameId)]: summary });
-    await area.set({ [REVIEW_INDEX_KEY]: index });
-    return index;
-  });
+  return rememberReviewSummary(area, gameId, summary, isStale);
 }

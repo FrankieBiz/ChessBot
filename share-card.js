@@ -29,14 +29,6 @@ export const estimateWidth = (text, size, weight = 400) => [...String(text)].red
   sum + (/[\u1100-\u{1faff}]/u.test(char) ? 1 : /[MW@%]/.test(char) ? 0.92 : /[A-Z]/.test(char) ? 0.68 : /[ijlt.,:;'!| ]/.test(char) ? 0.31 : 0.56)
 ), 0) * size * (weight >= 600 ? 1.05 : 1);
 
-/** Coach text for a reader who isn't the player: "your queen" becomes "White's queen". */
-export function namingSide(sentence, side) {
-  return String(sentence ?? "")
-    .replace(/\byour\b/gi, `${side}'s`)
-    .replace(/\byou (win|lose)\b/gi, `${side} $1s`)
-    .replace(/\byou\b/gi, side);
-}
-
 /** `text` cut to `width` with an ellipsis. */
 export function fitText(text, width, size, weight, measure = estimateWidth) {
   const chars = [...String(text ?? "")];

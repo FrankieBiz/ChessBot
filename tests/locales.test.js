@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
+import { TARGETS, targetFiles } from "../scripts/lib/source-files.mjs";
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const manifests = ["chrome", "firefox"].map((browser) => [browser, JSON.parse(read(`browsers/${browser}/manifest.json`))]);
@@ -56,7 +57,10 @@ test("both manifests take the same texts from the locale files", () => {
   }
 });
 
-test("the build puts the locale files in the packages", () => {
+test("the build puts every locale in the packages", async () => {
   // A manifest with default_locale and no _locales folder doesn't install.
-  assert.match(read("scripts/build.mjs"), /"_locales"/);
+  for (const name of ["chrome", "firefox"]) {
+    const packaged = (await targetFiles(TARGETS[name])).filter((path) => path.startsWith("_locales/"));
+    assert.equal(packaged.length, locales.length, name);
+  }
 });

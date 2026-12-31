@@ -4,7 +4,7 @@ import {
   advantagePoints, areaPath, formatSeconds, linePath, moveLabel, moveTimes, phaseDivisions, plyAt,
 } from "../eval-chart.js";
 
-const position = (phase, move = null, practicalContext = null) => ({ phase, move, practicalContext });
+const position = (phase, move = null, clock = null) => ({ phase, move, clock });
 
 test("phase divisions mark the first middlegame and endgame plies", () => {
   const positions = ["opening", "opening", "middlegame", "middlegame", "endgame", "endgame"].map((phase) => position(phase));
@@ -17,9 +17,9 @@ test("phase divisions mark the first middlegame and endgame plies", () => {
 
 test("move times come from each side's clock before and after, plus the increment", () => {
   const control = { base: 180, increment: 2 };
-  const at = (color, white, black) => position("opening", { color }, { timeControl: control, whiteSeconds: white, blackSeconds: black });
+  const at = (color, white, black) => position("opening", { color }, { ...control, whiteSeconds: white, blackSeconds: black });
   const positions = [
-    { phase: "opening", move: null, practicalContext: { timeControl: control, whiteSeconds: null, blackSeconds: null } },
+    position("opening", null, { ...control, whiteSeconds: null, blackSeconds: null }),
     at("w", 178, null), at("b", 178, 175), at("w", 170, 175), at("b", 170, 176),
   ];
   assert.deepEqual(moveTimes(positions), [null, 4, 7, 10, 1]);
@@ -28,8 +28,8 @@ test("move times come from each side's clock before and after, plus the incremen
 test("a game without clocks has no move times", () => {
   assert.equal(moveTimes([position("opening"), position("opening", { color: "w" })]), null);
   const control = { base: 60, increment: 0 };
-  const noComments = [position("opening", null, { timeControl: control }),
-    position("opening", { color: "w" }, { timeControl: control, whiteSeconds: null, blackSeconds: null })];
+  const noComments = [position("opening", null, { ...control }),
+    position("opening", { color: "w" }, { ...control, whiteSeconds: null, blackSeconds: null })];
   assert.equal(moveTimes(noComments), null);
 });
 
