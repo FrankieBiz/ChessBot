@@ -15,6 +15,9 @@ import { compareRootMoves } from "./analysis.js";
 import { StockfishEngine } from "./engine.js";
 import { drillHint, drillPrompt, drillRejection, drillSuccess, judgeDrillAttempt } from "./drills.js";
 import { TACTIC_LABEL, describeTactic } from "./motifs.js";
+import { answerCapture, captureQuestion } from "./capture-question.js";
+import { lineSteps, lineText } from "./lines.js";
+import { LINE_STEP_MS, REPLY_PAUSE_MS, StepTimer, describeWrongTry, solveReason } from "./retry-feedback.js";
 import { moveToUci, parseUciMove, replayGame } from "./variation.js";
 import {
   OUTCOMES, addDays, advanceQueue, applyResult, buildSession, currentId, dueCount, isDue, isRepeat,
@@ -73,6 +76,10 @@ const dom = {
   sessionCounter: byId("sessionCounter"),
   puzzleContext: byId("puzzleContext"),
   puzzlePrompt: byId("puzzlePrompt"),
+  retryDetail: byId("retryDetail"),
+  tryAgainBtn: byId("tryAgainBtn"),
+  takeBtn: byId("takeBtn"),
+  takeText: byId("takeText"),
   rewardLine: byId("rewardLine"),
   saveError: byId("saveError"),
   saveRetryBtn: byId("saveRetryBtn"),
@@ -127,6 +134,12 @@ const state = {
   attempt: newAttempt(),
   finished: false,
   checking: false,
+  // A wrong try is on the board, with or without its reply: Try again, or the next move, puts the puzzle back.
+  refuted: false,
+  // "What if they take?" for the move that ended the puzzle, and its line while it is stepped by hand.
+  question: null,
+  takeRun: 0,
+  takeStep: null,
   epoch: 0,
   skipped: 0,
   // This session's first-pass results by card ID, for the recap. Counts come only from confirmed saves.
@@ -160,13 +173,16 @@ const showCoordinates = (orientation) => renderCoordinates(byId("rankCoords"), b
 showCoordinates("w");
 const userColor = (puzzle) => (puzzle.color === "b" ? COLOR.black : COLOR.white);
 
-/** The best move after a puzzle ends, drawn with the review's arrow component in the shape layer. */
+/**
+ * The one engine arrow on the board, drawn with the review's arrow component in the shape layer: the best move after
+ * a puzzle ends, or with `kind` "reply" the opponent's answer to a wrong try.
+ */
 let bestArrowMove = null;
-function showBestArrow(move) {
-  bestArrowMove = move ? { from: move.from, to: move.to } : null;
+function showBestArrow(move, kind = move?.kind ?? "best") {
+  bestArrowMove = move ? { from: move.from, to: move.to, kind } : null;
   const layer = byId("shapeLayer");
   if (!layer) return;
-  const arrow = move ? arrowParts({ ...bestArrowMove, kind: "best" }, board.getOrientation(), boardPrefs.arrowWidth) : null;
+  const arrow = move ? arrowParts(bestArrowMove, board.getOrientation(), boardPrefs.arrowWidth) : null;
   layer.replaceChildren(...(arrow ? [buildSvg(arrow)] : []));
 }
 let engine = null;
@@ -400,6 +416,7 @@ function switchTab(name, { focus = false } = {}) {
   if (name !== "session") {
     // Browsing pauses the puzzle: no board input, no playback.
     stopLine();
+    tryAgain({ animate: false });
     board.disableMoveInput();
     hidePromotionPicker();
   } else if (leaving !== "session" && state.puzzle && !state.finished) {
@@ -430,6 +447,7 @@ function stopLine() {
   state.lineTimer = null;
   state.lineStep = null;
   dom.showLineBtn.textContent = "Show best line";
+  stopTake();
 }
 
 // Another tab can review cards without changing the limit. Read both from one snapshot
@@ -544,6 +562,8 @@ function loadCurrentPuzzle() {
   reconcileQueue();
   stopLine();
   cancelMotion();
+  clearWrongTry();
+  setDetail("");
   state.epoch++;
   hidePromotionPicker();
   keyboard.reset();
@@ -564,7 +584,7 @@ function loadCurrentPuzzle() {
     loadCurrentPuzzle();
     return;
   }
-  Object.assign(state, { puzzle, game, attempt: newAttempt(), finished: false, checking: false });
+  Object.assign(state, { puzzle, game, attempt: newAttempt(), finished: false, checking: false, question: null });
   dom.themeWrap.classList.remove("is-idle");
   document.body.classList.remove("board-idle");
 
@@ -592,7 +612,7 @@ function loadCurrentPuzzle() {
   dom.controls.classList.remove("hidden");
   dom.hintBtn.classList.remove("hidden");
   dom.revealBtn.classList.remove("hidden");
-  for (const node of [dom.showLineBtn, dom.openGameLink, dom.nextBtn, dom.done, dom.rewardLine]) node.classList.add("hidden");
+  for (const node of [dom.takeBtn, dom.showLineBtn, dom.openGameLink, dom.nextBtn, dom.done, dom.rewardLine]) node.classList.add("hidden");
   renderScoresheet();
   readyEngine();
 }
@@ -600,6 +620,8 @@ function loadCurrentPuzzle() {
 function handleBoardInput(event) {
   if (event.type === INPUT_EVENT_TYPE.moveInputStarted) {
     if (!state.puzzle || state.finished || state.checking) return false;
+    // The press itself puts the puzzle back, so the next drag starts from it.
+    tryAgain({ animate: false });
     collapseDetails();
     const moves = state.game.moves({ square: event.squareFrom, verbose: true });
     board.removeMarkers(MARKER_TYPE.dot);
@@ -629,6 +651,8 @@ function commitMove(move) {
     return false;
   }
   if (!played) return false;
+  clearWrongTry();
+  setDetail("");
   collapseDetails();
   const deliversMate = state.game.isCheckmate();
   board.setPosition(state.game.fen(), true);
@@ -655,6 +679,11 @@ function showSideToMove(turn) {
   dom.sideToMove.textContent = turn ? `${turn === "b" ? "Black" : "White"} to move` : "";
 }
 
+// Before the board's own keys: picking a piece after a wrong try puts the puzzle back first. The arrow keys still read
+// the position with the reply on it.
+dom.board.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" || event.key === " ") tryAgain({ animate: false });
+});
 const keyboard = attachBoardKeyboard({
   element: dom.board,
   board,
@@ -713,13 +742,14 @@ async function judgeAttempt(san, uci, deliversMate, epoch) {
   const attempt = { attemptUci: uci, gameUci: puzzle.gameMove.uci, review, color: puzzle.color, deliversMate };
   let judgement = judgeDrillAttempt(attempt);
   let comparison = null;
-  if (judgement.verdict === "unknown") {
+  // The game move needs no verdict, but its line shows what goes wrong.
+  if (judgement.verdict === "unknown" || judgement.verdict === "game-move") {
     // Moves in the saved lines are compared without a search, so they never wait for Stockfish.
     const stored = puzzle.root.lines.some((line) => line.pv[0] === uci);
     if (!stored) setPrompt(`Checking ${san}…`);
     try {
       comparison = await compareRootMoves(stored ? null : await readyEngine(), puzzlePosition(puzzle), uci, puzzle.depth, puzzle.root);
-      judgement = judgeDrillAttempt({ ...attempt, comparison });
+      if (judgement.verdict === "unknown") judgement = judgeDrillAttempt({ ...attempt, comparison });
     } catch {
       // Still unknown: Stockfish is unavailable or the comparison didn't finish.
     }
@@ -739,7 +769,10 @@ async function judgeAttempt(san, uci, deliversMate, epoch) {
     });
     // The tactic is read only from the engine line that starts with this exact move.
     const tactic = credit ? verifiedFind(puzzle, evidenceLine({ puzzle, uci, verdict, comparison })) : null;
-    let message = drillSuccess({ attemptSan: san, judgement, review, deliversMate });
+    const solved = verdict === "best"
+      ? { uci, pv: puzzle.best.pv, evaluation: puzzle.root.eval }
+      : { uci, pv: comparison?.played.pv ?? [], evaluation: comparison?.played.eval };
+    let message = withReason(drillSuccess({ attemptSan: san, judgement, review, deliversMate }), puzzle, solved);
     if (step.record && !isRepeat(state.queue)) {
       if (before.lastResult === OUTCOMES.fail) message = `You found it this time. ${message}`;
       recordOutcome(step.record, { credit: credit ? { kind: tactic?.kind ?? null } : null, san, uci, tactic });
@@ -747,21 +780,181 @@ async function judgeAttempt(san, uci, deliversMate, epoch) {
       markRecovered(puzzle.id);
       message = `${message} You found it. Try it again tomorrow.`;
     }
-    finishPuzzle(message, "success");
+    finishPuzzle(message, "success", solved);
     playMotion(dom.puzzlePrompt, "is-entering");
     return;
   }
-  if (verdict === "unknown") {
-    setPrompt(`Couldn't check ${san}. Try another move or show the answer.`, "error");
-  } else {
+  if (verdict !== "unknown") {
     if (step.record) recordOutcome(step.record);
-    setPrompt(drillRejection({ attemptSan: san, judgement, review }), "error");
+    const wrong = describeWrongTry({
+      fenEarlier: lastMove()?.before, fenBefore: puzzle.fen, uci, comparison, best: puzzle.best, color: puzzle.color,
+      phase: puzzle.phase, loss: judgement.loss ?? puzzle.winLoss, gameMove: verdict === "game-move",
+      target: review.missedMate?.drill ? review.missedMate.available : null,
+    });
+    if (wrong) {
+      showWrongTry(wrong, epoch);
+      return;
+    }
   }
+  setPrompt(verdict === "unknown" ? `Couldn't check ${san}. Try another move or show the answer.`
+    : drillRejection({ attemptSan: san, judgement, review }), "error");
   announce(dom.puzzlePrompt.textContent);
-  setTimeout(() => {
-    if (epoch === state.epoch && !state.finished) board.setPosition(puzzle.fen, !state.reducedMotion);
-  }, state.reducedMotion ? 0 : 420);
+  retrySteps.start([{ wait: 420, run: () => board.setPosition(puzzle.fen, !state.reducedMotion) }], {
+    isCurrent: () => epoch === state.epoch && !state.finished && !state.checking, instant: state.reducedMotion,
+  });
 }
+
+/** The opponent's last move before the puzzle, or undefined at the start of a game. */
+const lastMove = () => state.game.history({ verbose: true }).at(-1);
+
+/** The message with one verified sentence on why the solving move works, when there is one. */
+function withReason(message, puzzle, { uci, pv, evaluation }) {
+  const previous = lastMove();
+  const gameLine = puzzle.root.lines.find((line) => line.pv[0] === puzzle.gameMove.uci);
+  const reason = solveReason({
+    fenEarlier: previous?.before, fenBefore: puzzle.fen, uci, pv, evaluation,
+    previousUci: previous && moveToUci(previous), previousCaptured: previous?.captured,
+    game: gameLine ? { san: puzzle.gameMove.san, line: gameLine.pv, evaluation: gameLine.eval } : null,
+    color: puzzle.color, phase: puzzle.phase,
+  });
+  return reason ? `${message} ${reason}` : message;
+}
+
+/* A wrong try: the reply that refutes it, on the board and in words */
+
+const retrySteps = new StepTimer();
+
+function setDetail(text) {
+  dom.retryDetail.textContent = text;
+  dom.retryDetail.classList.toggle("hidden", !text);
+}
+
+/** Leave the wrong try on the board, play the reply that refutes it, and wait for Try again or the next move. */
+function showWrongTry({ text, detail, reply }, epoch) {
+  state.refuted = true;
+  setPrompt(text, "error");
+  setDetail(detail);
+  announce(`${text} Press Enter on the board, or Try again, to put the position back.`);
+  dom.tryAgainBtn.classList.remove("hidden");
+  if (!reply) return;
+  retrySteps.start([{
+    wait: REPLY_PAUSE_MS,
+    run: () => {
+      board.setPosition(reply.fen, !state.reducedMotion);
+      showBestArrow(reply, "reply");
+    },
+  }], { isCurrent: () => state.refuted && epoch === state.epoch, instant: state.reducedMotion });
+}
+
+/** Stop showing a wrong try. The board itself is the caller's to set. */
+function clearWrongTry() {
+  retrySteps.cancel();
+  if (!state.refuted) return;
+  state.refuted = false;
+  dom.tryAgainBtn.classList.add("hidden");
+  showBestArrow(null);
+}
+
+/** Put the puzzle back after a wrong try. The explanation stays until the next one. */
+function tryAgain({ animate = true } = {}) {
+  if (!state.refuted) return;
+  const hadFocus = document.activeElement === dom.tryAgainBtn;
+  clearWrongTry();
+  board.setPosition(state.puzzle.fen, animate && !state.reducedMotion);
+  if (hadFocus) dom.board.focus();
+}
+
+dom.tryAgainBtn.addEventListener("click", () => tryAgain());
+globalThis.addEventListener("pagehide", () => {
+  retrySteps.cancel();
+  stopLine();
+});
+
+/* "What if they take?": the capture the solving move seems to allow, played out */
+
+const TAKE_DEPTH = 16;
+const takeSteps = new StepTimer();
+
+/** The capture's result, with its line in small print. */
+function setTakeText(text, line = "") {
+  dom.takeText.replaceChildren(text, ...(line ? [element("span", "retry-detail take-line", line)] : []));
+  dom.takeText.classList.toggle("hidden", !text);
+}
+
+/** End the capture's search or line, wherever it is. */
+function stopTake() {
+  state.takeRun++;
+  takeSteps.cancel();
+  state.takeStep = null;
+  setTakeText("");
+  dom.takeBtn.textContent = state.question?.question ?? "";
+}
+
+/** Search the capture, play what follows on the board, and say how it ends once the captures have stopped. */
+async function whatIfTheyTake() {
+  const { puzzle, question } = state;
+  if (!puzzle || !question || !state.finished) return;
+  if (state.takeStep) {
+    state.takeStep();
+    return;
+  }
+  stopLine();
+  const run = state.takeRun;
+  setTakeText("Stockfish is checking that capture…");
+  announce(dom.takeText.textContent);
+  let answer = null;
+  try {
+    const searchEngine = await readyEngine();
+    if (searchEngine && run === state.takeRun) {
+      answer = await answerCapture(searchEngine, {
+        question, fen: puzzle.fen, searchOptions: puzzlePosition(puzzle).searchOptions, depth: TAKE_DEPTH,
+      });
+    }
+  } catch {
+    // Said below, unless the page has moved on.
+  }
+  if (run !== state.takeRun) return;
+  if (!answer) {
+    setTakeText("Couldn't check that capture with Stockfish. Try again.");
+    announce(dom.takeText.textContent);
+    return;
+  }
+  const steps = lineSteps(puzzle.fen, answer.line, answer.line.length);
+  setTakeText("");
+  const show = (index) => {
+    board.setPosition(steps[index].fen, !state.reducedMotion);
+    showBestArrow(steps[index], index % 2 ? "reply" : "best");
+  };
+  const finish = () => {
+    setTakeText(answer.text, lineText(steps));
+    announce(answer.text);
+  };
+  show(0);
+  if (!state.reducedMotion) {
+    takeSteps.start([
+      ...steps.slice(1).map((_, index) => ({ wait: LINE_STEP_MS, run: () => show(index + 1) })),
+      { wait: LINE_STEP_MS, run: finish },
+    ], { isCurrent: () => run === state.takeRun });
+    return;
+  }
+  // Reduced motion: one move per press, as with the best line.
+  let index = 0;
+  const label = () => { dom.takeBtn.textContent = `Next move (${index + 1} of ${steps.length})`; };
+  state.takeStep = () => {
+    show(++index);
+    announce(steps[index].label);
+    if (index < steps.length - 1) {
+      label();
+      return;
+    }
+    state.takeStep = null;
+    dom.takeBtn.textContent = question.question;
+    finish();
+  };
+  label();
+}
+
+dom.takeBtn.addEventListener("click", whatIfTheyTake);
 
 /** A card that failed earlier this session and is now solved: counted once in the recap. */
 function markRecovered(id) {
@@ -956,9 +1149,15 @@ function showReward(result) {
   announce(text);
 }
 
-function finishPuzzle(message, tone) {
+/** End the puzzle. `solved` is the move on the board, with Stockfish's line for it: { uci, pv }. */
+function finishPuzzle(message, tone, solved) {
   const { puzzle } = state;
   state.finished = true;
+  clearWrongTry();
+  setDetail("");
+  state.question = captureQuestion({ fen: puzzle.fen, uci: solved.uci, pv: solved.pv });
+  dom.takeBtn.textContent = state.question?.question ?? "";
+  dom.takeBtn.classList.toggle("hidden", !state.question);
   board.disableMoveInput();
   hidePromotionPicker();
   keyboard.reset();
@@ -1023,6 +1222,7 @@ async function finishSession() {
   const played = state.results.size > 0 || state.newResults.size > 0;
   state.puzzle = null;
   dom.newLead.classList.add("hidden");
+  state.question = null;
   board.disableMoveInput();
   showBestArrow(null);
   board.removeMarkers(MARKER_TYPE.circle);
@@ -1249,6 +1449,8 @@ dom.hintBtn.addEventListener("click", () => {
   if (step.record) recordOutcome(step.record);
   const best = parseUciMove(state.puzzle.best.uci);
   if (!best) return;
+  tryAgain();
+  setDetail("");
   board.removeMarkers(MARKER_TYPE.circle);
   board.addMarker(MARKER_TYPE.circle, best.from);
   setPrompt(drillHint({ review: puzzleReview(state.puzzle), fromSquare: best.from }));
@@ -1273,7 +1475,9 @@ dom.revealBtn.addEventListener("click", () => {
       // Keep the puzzle position.
     }
   }
-  finishPuzzle(`Best move was ${state.puzzle.best.san}.`, "");
+  const { puzzle } = state;
+  const solved = { uci: puzzle.best.uci, pv: puzzle.best.pv, evaluation: puzzle.root.eval };
+  finishPuzzle(withReason(`Best move was ${puzzle.best.san}.`, puzzle, solved), "", solved);
 });
 
 dom.showLineBtn.addEventListener("click", () => {

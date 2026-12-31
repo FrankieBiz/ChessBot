@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="./practice.css" />
   <link rel="stylesheet" href="./trends.css" />
   <link rel="stylesheet" href="./practice-start.css" />
+  <link rel="stylesheet" href="./retry.css" />
 </head>
 <body class="page-practice">
   <header class="topbar">
@@ -87,6 +88,8 @@
           </div>
           <p id="puzzleContext" class="puzzle-context"></p>
           <p id="puzzlePrompt" class="drill-prompt hidden"></p>
+          <p id="retryDetail" class="retry-detail hidden"></p>
+          <p id="takeText" class="take-text hidden"></p>
           <p id="rewardLine" class="reward-line hidden"></p>
           <div id="saveError" class="save-error hidden" role="alert">
             <span>Couldn't save progress.</span>
@@ -104,8 +107,10 @@
 
           <div id="puzzleControls" class="drill-controls hidden">
             <button id="nextBtn" class="btn btn-primary hidden" type="button">Next</button>
+            <button id="tryAgainBtn" class="btn btn-primary hidden" type="button">Try again</button>
             <button id="hintBtn" class="btn btn-secondary" type="button">Hint</button>
             <button id="revealBtn" class="btn btn-secondary" type="button">Show Answer</button>
+            <button id="takeBtn" class="btn btn-secondary hidden" type="button"></button>
             <button id="showLineBtn" class="btn btn-secondary hidden" type="button">Show best line</button>
             <a id="openGameLink" class="btn btn-secondary hidden" href="./review.html" target="_blank" rel="noopener">Open game</a>
           </div>

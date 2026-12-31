@@ -311,12 +311,11 @@ export function tacticName(tactic) {
 }
 
 /**
- * Explain a tactic from the reviewed player's side. `owner` is "player" when the reviewed player
- * plays it (found or missed) and "opponent" when the opponent plays it against them.
- * `color` is the color of the side that plays the tactic.
+ * The tactic's own sentence, as in "Nc7+ attacks your king on e8 and your rook on a8." `your` names the attacked
+ * pieces' owner: true when they belong to the reader.
  */
-export function describeTactic(tactic, { owner, color, missed = false }) {
-  const yours = owner === "opponent" ? "your " : "the ";
+export function tacticSentence(tactic, { your = false } = {}) {
+  const yours = your ? "your " : "the ";
   const piece = (target) => `${yours}${PIECE_NAME[target.piece]} on ${target.square}`;
   const [front, back] = tactic.targets;
   const move = tactic.san;
@@ -349,17 +348,29 @@ export function describeTactic(tactic, { owner, color, missed = false }) {
       core = `${move} ends the game.`;
       break;
     default:
-      core = `${move} takes ${owner === "opponent" ? "your" : "the"} undefended ${PIECE_NAME[front.piece]} on ${front.square}.`;
+      core = `${move} takes ${yours}undefended ${PIECE_NAME[front.piece]} on ${front.square}.`;
   }
+  return core;
+}
+
+/**
+ * Explain a tactic from the reviewed player's side. `owner` is "player" when the reviewed player
+ * plays it (found or missed) and "opponent" when the opponent plays it against them.
+ * `color` is the color of the side that plays the tactic. `you` says whether the reviewed player is the reader;
+ * otherwise the text names the side.
+ */
+export function describeTactic(tactic, { owner, color, missed = false, you = true }) {
+  const core = tacticSentence(tactic, { your: owner === "opponent" && you });
   const name = tacticName(tactic);
   const article = tactic.kind === "checkmate" ? "" : /^[aeiou]/.test(name) ? "an " : "a ";
   // A mate a few moves ahead is forced, not immediate.
   const verb = tactic.mates && tactic.lead.length ? "forces" : null;
   const opening = owner === "opponent" ? `${SIDE[color]} ${verb ?? "has"} ${article}${name}. `
-    : missed ? `You missed ${article}${name}. ` : `This ${verb ?? "is"} ${article}${name}. `;
+    : missed ? `${you ? "You" : SIDE[color]} missed ${article}${name}. ` : `This ${verb ?? "is"} ${article}${name}. `;
   const lead = tactic.lead.length ? `After ${tactic.lead.join(" ")}, ` : "";
   const outcome = tactic.mates ? ""
-    : ` In Stockfish's line, ${owner === "opponent" ? `${SIDE[color]} wins` : missed ? "you would win" : "you win"} ` +
+    : ` In Stockfish's line, ${owner === "opponent" ? `${SIDE[color]} wins`
+      : `${you ? "you" : SIDE[color]} ${missed ? "would win" : you ? "win" : "wins"}`} ` +
       `${points(tactic.gain)}${tactic.promotes ? ", counting the promotion" : ""}.`;
   return `${opening}${lead}${core}${outcome}`;
 }

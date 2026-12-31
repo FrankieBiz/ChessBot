@@ -1,0 +1,39 @@
+/* Retry and "What if they take?", on Review and Practice. Tokens come from review.css. */
+
+/* The refuting line and its evaluations: small print under the reason, in scoresheet figures. */
+.retry-detail {
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+/* How the capture ends, once the captures have stopped. */
+.take-text {
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: var(--s-2) var(--s-3);
+}
+
+.take-line {
+  display: block;
+  margin-top: var(--s-1);
+}
+
+/* A question is a sentence, not a label: when it wraps, its lines keep off the border. */
+#drillTakeBtn,
+#takeBtn,
+.coach-actions [data-action="take"] {
+  padding-block: var(--s-1);
+  text-align: left;
+}
+
+/* The card's own buttons have a shorter minimum that would win over the phone's touch target. */
+@media (max-width: 600px), (pointer: coarse) {
+  .coach-actions .btn[data-action="take"] { min-height: 44px; }
+}
