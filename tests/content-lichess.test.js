@@ -16,7 +16,7 @@ class Node {
 }
 
 /** `parts` lists the selectors present inside the page's main element. */
-function page({ path, main, parts = [], username = 'Someone', runtimeId = 'abc', answer = { ok: true } }) {
+function page({ path, main, parts = [], username = 'Someone', runtimeId = 'abc', answer = { ok: true }, leftover = null }) {
   const nodes = new Map(parts.map((selector) => [selector, Object.assign(new Node('div'), { textContent: '1-0' })]));
   const root = Object.assign(new Node('main'), { querySelector: (selector) => nodes.get(selector) ?? null });
   for (const node of nodes.values()) { root.append(node); node.querySelector = (selector) => nodes.get(selector) ?? null; }
@@ -32,6 +32,7 @@ function page({ path, main, parts = [], username = 'Someone', runtimeId = 'abc',
     querySelector: (selector) => (main === 'round' && selector === 'main.round' ? root
       : main === 'analyse' && selector.startsWith('main.analyse') ? nodes.get('.game__meta') ?? null : null),
   };
+  if (leftover) nodes.get('.rcontrols .follow-up').append(leftover);
   const location = { pathname: path };
   vm.runInContext(SOURCE, vm.createContext({
     document, location, console, setTimeout: (fn) => timers.push(fn), MutationObserver: class { constructor(fn) { observer = fn; } observe() {} },
@@ -72,6 +73,13 @@ test('no button during a game, and it appears when the game ends', () => {
   view.nodes.set('.rcontrols .ricons', new Node('div'));
   view.change();
   assert.equal(view.button(), null);
+});
+
+test("a button left by the script from before an update is replaced by one that works", () => {
+  const leftover = Object.assign(new Node('div'), { id: 'chessbot-lichess-review' });
+  const view = page({ path: '/q7ZvsdUFabcd', main: 'round', parts: FINISHED_ROUND, leftover });
+  assert.equal(leftover.parentElement, null);
+  assert.ok(view.button().listeners.click);
 });
 
 test('no button on other pages', () => {

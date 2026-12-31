@@ -24,8 +24,8 @@
 
 ## What makes it different
 
-- **A checked reason for every mistake.** Stockfish 19 grades each move. ChessBot then says what happened, such as the piece the reply wins, and checks it against the board and the engine's lines. A fork or a pin is named only when the line wins material or mates. If the better move seems to lose a piece, **What if they take?** plays the capture and shows what happens.
-- **Practice from your own mistakes.** Retry keeps the answer hidden until you find it or ask for it, and a wrong try plays the reply that refutes it. Your mistakes then come back as puzzles after 1, 3, 7, 21 and 60 days. Missing a day costs nothing.
+- **Reasons that are checked.** Stockfish 19 grades each move. ChessBot then says what went wrong, such as the piece the reply wins, when it can check that against the board and the engine's lines. When it can't, it shows the change in evaluation and the better line instead of guessing. A fork or a pin is named only when the line wins material or mates. If the better move seems to lose a piece, **What if they take?** plays the capture and shows what happens.
+- **Practice from your own mistakes.** Retry keeps the answer hidden until you find it or ask for it, and a wrong try plays the reply that refutes it. Your mistakes then come back as puzzles after 1, 3, 7, 21 and 60 days. Miss a day and your puzzles, XP and level stay.
 - **What keeps happening across your games.** Review your last 10 or 20 games in one go, and pause whenever you like. **Weaknesses** groups the mistakes that repeat, for example by kind of mistake, game phase or low clock.
 - **It runs on your computer.** There is no server and no account, and your reviews stay in your browser.
 - **Free, with no limits.** Review as many games as you like. There is no paid tier and there are no ads.

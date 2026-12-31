@@ -9,7 +9,7 @@ Scopri perché una mossa era un errore, con un motivo verificato sulla scacchier
 
 Finisci una partita su Chess.com o Lichess, oppure incolla un PGN. Stockfish 19 valuta ogni mossa sul tuo computer e ChessBot apre la mossa che ha deciso la partita.
 
-• Ogni errore ha un motivo che corrisponde alla posizione e alle varianti del motore.
+• Quando un motivo si può verificare sulla scacchiera o nella variante del motore, lo leggi in parole semplici. Altrimenti vedi il cambio di valutazione e la variante migliore.
 • Gratis e senza limiti. Nessun account, nessuna pubblicità.
 • Analizza insieme le ultime 10 o 20 partite e vedi quali errori si ripetono. I tuoi errori tornano come esercizi.
 

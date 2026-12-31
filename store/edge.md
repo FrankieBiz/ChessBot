@@ -19,7 +19,7 @@ ChessBot: Free Chess Review & Analysis
 ```
 
 ```text
-A checked reason for every mistake in your Chess.com and Lichess games. Free, no limits, no account. See what keeps going wrong.
+Checked reasons for the mistakes in your Chess.com and Lichess games. Free, no limits, no account. See what keeps going wrong.
 ```
 
 ## Description
@@ -32,7 +32,7 @@ Find out why a move was a mistake, with a reason that was checked on the board.
 Finish a game on Chess.com or Lichess, or paste a PGN. Stockfish 19 grades every move on your own computer. ChessBot then opens the move that decided the game and tells you what happened, for example "Black wins your queen and your bishop for a rook and a pawn".
 
 REASONS CHECKED ON THE BOARD
-• Every inaccuracy, mistake, miss and blunder gets a reason that fits the position and the engine's lines.
+• When a reason can be checked on the board or in the engine's line, you get it in plain words. Otherwise you see the change in evaluation and the better line.
 • A fork, pin, skewer or back-rank mate is named only when the line wins material or mates.
 • If the better move seems to lose a piece, "What if they take?" plays the capture and shows what happens.
 
@@ -44,7 +44,7 @@ FREE, WITH NO LIMITS
 SEE WHAT KEEPS GOING WRONG
 • Review your last 10 or 20 games in one go, then see which mistakes repeat.
 • Retry a mistake with the answer hidden. A wrong try plays the reply that refutes it.
-• Your mistakes come back as puzzles after 1, 3, 7, 21 and 60 days. Nothing is taken away if you miss a day.
+• Your mistakes come back as puzzles after 1, 3, 7, 21 and 60 days. Miss a day and your puzzles, XP and level stay.
 
 ALSO INCLUDED
 • Ten move grades, an accuracy estimate for both players, an advantage chart and a move-time chart.

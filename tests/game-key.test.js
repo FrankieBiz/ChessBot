@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { applyCredit, emptyProgress, PROGRESS_KEY } from "../progress.js";
-import { TRAINING_VERSION, claimGameKey, gameKeyFor, loadTraining, saveReview } from "../training-store.js";
+import { TRAINING_VERSION, claimGameKey, gameKeyFor, loadTraining, movedGame, saveResult, saveReview } from "../training-store.js";
+import { openStartupGame } from "../review-start.js";
 
 const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 const HISTORY = ["e2e4", "e7e5", "g1f3", "b8c6"];
@@ -134,4 +135,39 @@ test("pasting a game opened from the site before keeps what the site said about 
   const saved = (await loadTraining(area)).games.get(SITE_KEY);
   assert.equal(saved.depth, 18);
   for (const [name, value] of Object.entries(site)) assert.deepEqual(saved[name], value, name);
+});
+
+test("a deeper paste merged over the site's review keeps what the site said", async () => {
+  const site = { gameId: "123456789", timeClass: "blitz", timeControl: "180+2", endTime: 1796000000, chesscomAccuracy: { white: 90, black: 80 }, date: "2026-12-01" };
+  const area = new Area({
+    ...stored(SITE_KEY, { depth: 16, game: site }),
+    ...stored(MOVES_KEY, { depth: 20, game: { timeClass: "Custom PGN", timeControl: null, endTime: null, chesscomAccuracy: null, date: "2026-12-05" } }),
+  });
+  await claimGameKey(area, { gameId: "123456789", initialFen: START, history: HISTORY });
+  const game = (await loadTraining(area)).games.get(SITE_KEY);
+  assert.equal(game.depth, 20);
+  for (const [name, value] of Object.entries(site)) assert.deepEqual(game[name], value, name);
+});
+
+test("a link and an open puzzle from before a game moved still find it", async () => {
+  const area = new Area(stored(MOVES_KEY, { plies: [3] }));
+  const card = area.data[`training:card:${MOVES_KEY}:3`];
+  await claimGameKey(area, pasted);
+  const { games, puzzles } = await loadTraining(area);
+  // The save that follows the move replaces the record and keeps the trace.
+  await saveReview(area, { game: { ...games.get(SITE_KEY), movedFrom: undefined, depth: 18 }, puzzles: [puzzles.get(`${SITE_KEY}:3`)], removedIds: [] });
+
+  const opened = [];
+  const open = (key) => openStartupGame({ params: new URLSearchParams({ game: key }), area, loadTraining, load: (payload) => { opened.push(payload.pgn); return { ok: true }; } });
+  assert.deepEqual(await open(MOVES_KEY), { status: "loaded", source: "practice" });
+  assert.deepEqual(opened, [MOVES]);
+  assert.equal((await open("pgn:0000000000000000")).missingGame, true);
+  assert.equal(movedGame(games.values(), "chesscom:1"), null);
+
+  const after = schedule({ step: 1, attempts: 1, due: "2027-01-03", lastResult: "pass", lastReviewed: "2026-12-31" });
+  const saved = await saveResult(area, { id: card.id, before: card.schedule, after, today: "2026-12-31", outcome: "pass", token: "t1" });
+  assert.equal(saved.status, "saved");
+  assert.deepEqual(area.data[`training:card:${SITE_KEY}:3`].schedule, after);
+  assert.equal(`training:card:${MOVES_KEY}:3` in area.data, false);
+  assert.equal((await saveResult(area, { id: `${MOVES_KEY}:9`, before: card.schedule, after, today: "2026-12-31", outcome: "pass", token: "t2" })).status, "removed");
 });

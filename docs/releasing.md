@@ -5,7 +5,8 @@
 1. Set the version in `package.json` and run `npm install --package-lock-only` so that the lock file agrees.
 2. In [CHANGELOG.md](../CHANGELOG.md), move the entries under **Unreleased** to `## [X.Y.Z] - YYYY-MM-DD`.
 3. Check it on your computer: `npm test`, `npm run ui:gate` and `npm run build`. Load the packages in Chrome and Firefox and review one game in each.
-4. Merge to `main`, then tag that commit and push the tag:
+4. Merge to `main`. Wait for the **Web version** workflow, and check that https://frankiebiz.github.io/ChessBot/ opens: the release notes and every share link point there. It needs GitHub Pages, which is turned on once under **Settings**, **Pages**, **Source: GitHub Actions**.
+5. Tag that commit and push the tag:
 
    ```bash
    git tag vX.Y.Z

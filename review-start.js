@@ -1,7 +1,7 @@
 // The review page's start-up and recovery decisions, kept out of review.js so they can be tested without a DOM.
 // Each takes the storage area and the page's own callbacks.
 import { pruneReviewIndex, withRecentGame } from "./player-games.js";
-import { TrainingTooLargeError, withPracticeLock } from "./training-store.js";
+import { TrainingTooLargeError, movedGame, withPracticeLock } from "./training-store.js";
 
 export const REVIEW_INDEX_KEY = "gamesReviewIndex";
 /** The list keeps whole PGNs, in storage that practice data shares. No single game comes near this. */
@@ -117,7 +117,9 @@ export async function openStartupGame({ params, area, loadTraining, load }) {
   if (practice) {
     let record;
     try {
-      record = (await loadTraining(area)).games.get(practice);
+      const { games } = await loadTraining(area);
+      // A pasted game moves to its site's key at its next review, and older links still have the first one.
+      record = games.get(practice) ?? movedGame(games.values(), practice);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       return { status: "failed", source: "practice", error: `Couldn't read saved practice games. ${message}` };

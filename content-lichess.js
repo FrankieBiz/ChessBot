@@ -105,6 +105,8 @@
     }, 200);
   }
 
+  // After an update Firefox can run this again on an open page, where the old script's button no longer works.
+  document.getElementById(WRAPPER_ID)?.remove();
   place();
   // Lichess redraws its controls when a game ends, and changes games without loading a new page.
   new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true });

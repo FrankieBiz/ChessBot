@@ -10,7 +10,7 @@ Descubra por que um lance foi um erro, com um motivo verificado no tabuleiro.
 Termine uma partida no Chess.com ou no Lichess, ou cole um PGN. O Stockfish 19 avalia cada lance no seu próprio computador. Depois, o ChessBot abre o lance que decidiu a partida e diz o que aconteceu, por exemplo: "As pretas ganham sua dama e seu bispo em troca de uma torre e um peão".
 
 MOTIVOS VERIFICADOS NO TABULEIRO
-• Cada imprecisão, erro, chance perdida e erro grave tem um motivo que combina com a posição e com as linhas do motor.
+• Quando um motivo pode ser verificado no tabuleiro ou na linha do motor, você o recebe em palavras simples. Caso contrário, vê a mudança na avaliação e a linha melhor.
 • Um garfo, uma cravada ou um mate do corredor só é citado quando a linha ganha material ou dá mate.
 • Se o lance melhor parece perder uma peça, você pode ver o que acontece quando o adversário captura.
 
@@ -22,7 +22,7 @@ GRÁTIS E SEM LIMITES
 VEJA O QUE SE REPETE
 • Analise de uma vez suas últimas 10 ou 20 partidas e veja quais erros se repetem.
 • Tente de novo um erro com a resposta escondida. Se errar, você vê o lance que refuta a tentativa.
-• Seus erros voltam como exercícios depois de 1, 3, 7, 21 e 60 dias. Você não perde nada se pular um dia.
+• Seus erros voltam como exercícios depois de 1, 3, 7, 21 e 60 dias. Se pular um dia, seus exercícios, seu XP e seu nível continuam lá.
 
 BOM SABER
 • O aplicativo e as explicações estão em inglês.

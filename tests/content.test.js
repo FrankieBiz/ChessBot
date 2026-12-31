@@ -618,3 +618,22 @@ test("Escape closes the username field and returns to the button", async () => {
   assert.equal(page.doc.querySelector(".clgr-name-form"), null);
   assert.equal(page.doc.activeElement, button);
 });
+
+test("a button left by the script from before an update is replaced by one that works", async () => {
+  // Firefox runs the updated script in pages that are already open, where the old script's listeners are dead.
+  const { doc, el, run, tick } = createHarness();
+  const native = el("a", { href: "/analysis/game/live/123456789" }, "Game Review");
+  const buttons = el("div", { class: "game-over-modal-shell-buttons" }, "", [native]);
+  const modal = el("div", { class: "game-over-modal-shell-container" }, "", [el("div", { class: "game-over-modal-shell-content" }, "", [buttons])]);
+  doc.body.appendChild(el("div", { id: "board-layout-chessboard" }, "", [modal]));
+  run();
+  tick();
+  const [before] = doc.querySelectorAll(".clgr-btn-wrapper");
+  assert.ok(before);
+  run();
+  tick();
+  const after = doc.querySelectorAll(".clgr-btn-wrapper");
+  assert.equal(after.length, 1);
+  assert.notEqual(after[0], before);
+  assert.equal(native.nextElementSibling, after[0]);
+});

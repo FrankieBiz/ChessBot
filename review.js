@@ -54,7 +54,7 @@ import {
 import { annotatedPgn, annotatorTag, commentReason, GRADE_NAG, mistakeComment, pgnFileName, swingText } from "./annotated-pgn.js";
 import { answerCapture, captureQuestion } from "./capture-question.js";
 import { guardedInsight, hidesAnswer } from "./retry-guard.js";
-import { swingSentence } from "./swing-text.js";
+import { scoreAfter, swingSentence } from "./swing-text.js";
 import { REPLY_PAUSE_MS, StepTimer, describeWrongTry, solveReason } from "./retry-feedback.js";
 import { problemReportUrl } from "./report.js";
 import {
@@ -3165,7 +3165,9 @@ function renderMoveCost(ply) {
   const { color } = state.positions[ply]?.move ?? {};
   const text = review && COSTLY_GRADES.has(review.classification.key)
     // The same scores as beside the board. The move's own comparison can end on a slightly different one.
-    ? swingSentence({ before: state.evals[ply - 1]?.eval, after: state.evals[ply]?.eval ?? review.playedEval, color, you: isPlayerMove(ply) }) : "";
+    ? swingSentence({
+      before: state.evals[ply - 1]?.eval, after: scoreAfter({ next: state.evals[ply]?.eval, played: review.playedEval, color }), color, you: isPlayerMove(ply),
+    }) : "";
   dom.moveCost.textContent = text;
   dom.moveCost.classList.toggle("hidden", !text);
 }

@@ -3,7 +3,7 @@
     "message": "ChessBot: Ücretsiz Satranç Analizi"
   },
   "extensionDescription": {
-    "message": "Chess.com ve Lichess oyunlarındaki her hata için doğrulanmış bir neden. Ücretsiz, sınırsız, hesapsız. Tekrarlanan hatalarını gör."
+    "message": "Chess.com ve Lichess oyunlarındaki hataların doğrulanmış nedenleri. Ücretsiz, sınırsız, hesapsız. Tekrarlanan hatalarını gör."
   },
   "actionTitle": {
     "message": "ChessBot’u aç"

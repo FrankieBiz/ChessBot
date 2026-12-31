@@ -1,6 +1,6 @@
 # ChessBot privacy policy
 
-Last updated: 30 December 2026. This policy covers the ChessBot browser extension, version 4.0.0 and later, and the web version at https://frankiebiz.github.io/ChessBot/.
+Last updated: 31 December 2026. This policy covers the ChessBot browser extension, version 4.0.0 and later, and the web version at https://frankiebiz.github.io/ChessBot/.
 
 ChessBot reviews chess games on your computer. Stockfish runs inside the extension, or inside the web page. ChessBot has no account, no server, no analytics and no tracking, and it sends nothing to its developers.
 
@@ -12,7 +12,7 @@ ChessBot keeps the following in the browser's extension storage (`storage.local`
 - The last 15 games you opened or pasted, with the players' names and ratings. If the game page shows your signed-in username, ChessBot saves it with the game to tell which side you played.
 - The games you reviewed and your practice progress: your mistakes as practice puzzles and when each one is due, and your practice totals (how many puzzles you solved on the first try, on how many days, the date of the last one, how often you found each kind of tactic, your momentum bonus and your practice rating). Each puzzle also keeps a note of its last saved result: a random ID, the date, and the XP, find and rating change it added. The practice totals keep a revision number and the random IDs of up to the last 50 credited results. ChessBot uses these only to tell whether a save that reported an error already counted. If it can't tell, it adds nothing and says so, rather than risk counting a result twice.
 - If you review many games at once: the games that are waiting, with their moves, and how far the queue has got, so you can pause it and carry on later. The queue is deleted when it finishes or you discard it.
-- For a moment, the game you selected a button for: its ID and the usernames on the page. The review page deletes it as soon as it opens.
+- While ChessBot looks for a game you selected a button for: its ID and the usernames on the page. ChessBot deletes this when the game opens, or when the search fails or you cancel it. If you close the page during the search, a later visit to the review page deletes it once it is more than an hour old.
 - If you set up AI Coach: the provider, the endpoint address, the model name and the API key you enter.
 
 **Saved reviews.** So that a game you have reviewed opens at once, ChessBot also keeps Stockfish's results and the moves of up to 500 reviewed games in the browser's database (IndexedDB). When there are more, it drops the ones you opened longest ago.
@@ -28,7 +28,7 @@ As with any web request, a site you contact also sees your IP address and browse
 1. **Chess.com.** ChessBot sends requests to Chess.com's public API (`api.chess.com`):
    - When you ask for a game, by selecting the ChessBot Review button or the toolbar button on a finished game or by pasting its link, ChessBot sends players' usernames and archive dates to the API and looks for the game ID in the answer on your device. A game that has just ended can take a few minutes to appear. ChessBot asks again until it does, or until it gives up and says so.
    - When you open a player's games, or review many games at once, it asks for that player's public game archives.
-   - On the review page, it loads the public profile of each Chess.com player shown beside the board, and of the username you saved, to show their photo. Photos load from Chess.com's image servers (such as `images.chesscomfiles.com`).
+   - On the review page, it loads the public profile of each Chess.com player shown beside the board, of a player whose games you open, and of the username you saved, to show their photo. Photos load from Chess.com's image servers (such as `images.chesscomfiles.com`).
 2. **Lichess.** ChessBot sends requests to Lichess's public API (`lichess.org`):
    - When you open a Lichess player's games, or review many of them at once, it sends that username and asks for their latest public games.
    - When you open one Lichess game, it sends the game's ID. If you paste your own link to a game, ChessBot removes the last four characters first, because they are private to you.

@@ -1,8 +1,18 @@
 // What a mistake cost, in words: where the player stood before the move and where they stand after it.
 import { evalToWinForColor, formatEval } from "./engine.js";
+import { moverMateDistance } from "./tactics.js";
 
 const MINUS = "−";
 const signed = (value) => formatEval(value).replace(/^-/, MINUS);
+
+/**
+ * The score after a move, as a sentence that starts before it counts: `next` is the next position's own score, the one
+ * beside the board. A mate the mover still has is one move longer from here, because the move just played counts too.
+ */
+export function scoreAfter({ next, played = null, color }) {
+  if (!next) return played;
+  return moverMateDistance(next, color) > 0 ? { ...next, value: next.value + Math.sign(next.value) } : next;
+}
 
 /** Where a side stands, from its winning chances (0 to 100). */
 function standing(evaluation, color) {

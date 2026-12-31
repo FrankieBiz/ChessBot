@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { swingSentence } from '../swing-text.js';
+import { scoreAfter, swingSentence } from '../swing-text.js';
 
 const cp = (value) => ({ type: 'cp', value });
 const say = (before, after, color = 'w', you = true) => swingSentence({ before, after, color, you });
@@ -35,4 +35,17 @@ test('mates count as winning or losing for the right side', () => {
 test('a missing evaluation says nothing', () => {
   assert.equal(say(null, cp(1)), '');
   assert.equal(say(cp(1), undefined), '');
+});
+
+test('a mate the player still has is counted from before the move, like the one they missed', () => {
+  const mate = (value) => ({ type: 'mate', value });
+  // Qxf7+ instead of Qg7#: the next position says mate in 1, but the move just played makes it two.
+  for (const [color, sign] of [['w', 1], ['b', -1]]) {
+    assert.deepEqual(scoreAfter({ next: mate(sign), color }), mate(2 * sign));
+    // A mate against the player counts the same from both sides of the move.
+    assert.deepEqual(scoreAfter({ next: mate(-3 * sign), color }), mate(-3 * sign));
+  }
+  assert.equal(say(mate(1), scoreAfter({ next: mate(1), color: 'w' })), 'You are still winning, but by less (M1 to M2).');
+  assert.deepEqual(scoreAfter({ next: cp(180), played: cp(0), color: 'w' }), cp(180));
+  assert.deepEqual(scoreAfter({ next: undefined, played: cp(7), color: 'w' }), cp(7));
 });

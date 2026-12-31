@@ -7,7 +7,7 @@ These are settings of the repository, not files, so the owner has to change them
 **Description**
 
 ```text
-Free chess review for Chess.com, Lichess and PGN games. A checked reason for every mistake, practice from your own errors, and Stockfish 19 on your own computer. Chrome, Firefox and web.
+Free chess review for Chess.com, Lichess and PGN games. Checked reasons for the mistakes, practice from your own errors, and Stockfish 19 on your own computer. Chrome, Firefox and web.
 ```
 
 **Website:** `https://frankiebiz.github.io/ChessBot/`, once the web version is live.
@@ -24,7 +24,7 @@ The same from a terminal:
 
 ```bash
 gh repo edit FrankieBiz/ChessBot \
-  --description "Free chess review for Chess.com, Lichess and PGN games. A checked reason for every mistake, practice from your own errors, and Stockfish 19 on your own computer. Chrome, Firefox and web." \
+  --description "Free chess review for Chess.com, Lichess and PGN games. Checked reasons for the mistakes, practice from your own errors, and Stockfish 19 on your own computer. Chrome, Firefox and web." \
   --homepage https://frankiebiz.github.io/ChessBot/ \
   --remove-topic game-review \
   --add-topic chess-training,chess-puzzles,lichess,chess-com,manifest-v3,spaced-repetition,open-source,privacy,local-first

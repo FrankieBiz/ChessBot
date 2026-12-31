@@ -94,6 +94,13 @@ export function saveReview(area, review) {
   return withPracticeLock(() => saveReviewLocked(area, review));
 }
 
+/** The saved game that was stored under `gameKey` before it moved to its site's key (claimGameKey), or null. */
+export function movedGame(games, gameKey) {
+  if (!String(gameKey).startsWith("pgn:")) return null;
+  for (const game of games) if (game?.movedFrom === gameKey) return game;
+  return null;
+}
+
 /** A pasted PGN says less about a game than its site did, so a re-review from one keeps what the site recorded. */
 function withSiteDetails(game, saved) {
   if (!siteOfGame(saved?.gameId) || siteOfGame(game.gameId)) return game;
@@ -104,7 +111,8 @@ function withSiteDetails(game, saved) {
 async function saveReviewLocked(area, { game: reviewed, puzzles, removedIds = [] }) {
   await assertWritable(area);
   const gameStorage = gameStorageKey(reviewed.gameKey);
-  const game = withSiteDetails(reviewed, (await area.get(gameStorage))[gameStorage]);
+  const saved = (await area.get(gameStorage))[gameStorage];
+  const game = { ...withSiteDetails(reviewed, saved), ...(saved?.movedFrom ? { movedFrom: saved.movedFrom } : {}) };
   const entries = { [VERSION_KEY]: TRAINING_VERSION, [gameStorageKey(game.gameKey)]: game };
   // A Practice tab may have recorded a result since this page loaded: keep the stored schedule.
   const keys = puzzles.map((puzzle) => puzzleStorageKey(puzzle.id));
@@ -213,6 +221,16 @@ function settlePending(all, progress) {
   return settled ? current : null;
 }
 
+/** Where a puzzle is stored: under its ID, or under its game's new key when the game has moved since the page loaded it. */
+function storedPuzzleKey(all, id) {
+  const key = puzzleStorageKey(id);
+  if (key in all) return key;
+  const split = String(id).lastIndexOf(":");
+  const games = Object.entries(all).filter(([name]) => name.startsWith(GAME_PREFIX)).map(([, game]) => game);
+  const game = movedGame(games, String(id).slice(0, split));
+  return game ? puzzleStorageKey(puzzleId(game.gameKey, String(id).slice(split + 1))) : key;
+}
+
 /**
  * Save one Practice result and any credit it earns under the practice lock.
  *
@@ -238,9 +256,9 @@ function settlePending(all, progress) {
  */
 export function saveResult(area, { id, before, after, today, outcome, credit = null, puzzleRating = null, fingerprint = null, token }) {
   return withPracticeLock(async () => {
-    const key = puzzleStorageKey(id);
     const all = await area.get(null);
     if (!isWritableVersion(all[VERSION_KEY])) throw new TrainingVersionError();
+    const key = storedPuzzleKey(all, id);
     const cap = dailyCapFrom(all[SETTINGS_KEY]);
     let progress = readProgress(PROGRESS_KEY in all ? all[PROGRESS_KEY] : undefined);
     const settled = settlePending(all, progress);
@@ -433,7 +451,9 @@ async function claimLocked(area, { key, movesKey, fromSite, initialFen, history 
   // Credit that a card still waits for would be lost with the card.
   const settled = settlePending(all, readProgress(PROGRESS_KEY in all ? all[PROGRESS_KEY] : undefined));
   if (settled) entries[PROGRESS_KEY] = settled;
-  if (useEarlier && earlier) entries[gameStorageKey(key)] = { ...earlier, gameKey: key };
+  // A Practice page or link made before this move still has the old key, and finds the game by it.
+  if (useEarlier && earlier) entries[gameStorageKey(key)] = { ...withSiteDetails(earlier, kept), gameKey: key, movedFrom: movesKey };
+  else if (kept) entries[gameStorageKey(key)] = { ...kept, movedFrom: movesKey };
   for (const ply of new Set([...cards.keys(), ...others.keys()])) {
     const card = cards.get(ply) ?? others.get(ply);
     const other = others.get(ply);

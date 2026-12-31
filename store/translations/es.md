@@ -10,7 +10,7 @@ Descubre por qué una jugada fue un error, con un motivo comprobado en el tabler
 Termina una partida en Chess.com o Lichess, o pega un PGN. Stockfish 19 califica cada jugada en tu propio equipo. Después, ChessBot abre la jugada que decidió la partida y te dice qué pasó, por ejemplo: "Las negras ganan tu dama y tu alfil a cambio de una torre y un peón".
 
 MOTIVOS COMPROBADOS EN EL TABLERO
-• Cada imprecisión, error, ocasión perdida y error grave tiene un motivo que encaja con la posición y con las líneas del motor.
+• Cuando un motivo se puede comprobar en el tablero o en la línea del motor, lo recibes en palabras sencillas. Si no, ves el cambio de evaluación y la línea mejor.
 • Un ataque doble, una clavada o un mate del pasillo solo se nombra cuando la línea gana material o da mate.
 • Si la jugada mejor parece perder una pieza, puedes ver qué pasa cuando el rival la captura.
 
@@ -22,7 +22,7 @@ GRATIS Y SIN LÍMITES
 MIRA QUÉ SE REPITE
 • Revisa de una vez tus últimas 10 o 20 partidas y descubre qué errores se repiten.
 • Reintenta un error con la respuesta oculta. Si fallas, verás la jugada que refuta tu intento.
-• Tus errores vuelven como problemas a los 1, 3, 7, 21 y 60 días. No pierdes nada si un día no entras.
+• Tus errores vuelven como problemas a los 1, 3, 7, 21 y 60 días. Si un día no entras, conservas tus problemas, tus XP y tu nivel.
 
 CONVIENE SABER
 • La aplicación y sus explicaciones están en inglés.

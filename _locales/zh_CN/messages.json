@@ -3,7 +3,7 @@
     "message": "ChessBot：免费国际象棋复盘与分析"
   },
   "extensionDescription": {
-    "message": "为你在 Chess.com 和 Lichess 对局中的每个失误给出经过棋盘验证的原因。免费，不限次数，无需账号。还能看出哪些失误反复出现。"
+    "message": "针对你在 Chess.com 和 Lichess 对局中的失误，给出经过棋盘验证的原因。免费，不限次数，无需账号。还能看出哪些失误反复出现。"
   },
   "actionTitle": {
     "message": "打开 ChessBot"

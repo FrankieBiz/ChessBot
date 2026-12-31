@@ -3,7 +3,7 @@
     "message": "ChessBot : analyse d’échecs gratuite"
   },
   "extensionDescription": {
-    "message": "Une raison vérifiée pour chaque erreur de vos parties Chess.com et Lichess. Gratuit, sans limite ni compte. Voyez ce qui se répète."
+    "message": "Des raisons vérifiées pour les erreurs de vos parties Chess.com et Lichess. Gratuit, sans limite ni compte. Voyez ce qui se répète."
   },
   "actionTitle": {
     "message": "Ouvrir ChessBot"

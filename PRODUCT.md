@@ -24,7 +24,7 @@ web
 ChessBot is a browser extension for Chrome and Firefox that reviews finished chess games. Its store name is **ChessBot: Free Chess Review & Analysis**.
 
 - Stockfish 19 grades every move with one of ten grades: Brilliant, Great, Best, Excellent, Good, Book, Inaccuracy, Mistake, Miss and Blunder.
-- Every Inaccuracy, Mistake, Miss and Blunder gets a reason in plain words, checked against the board and Stockfish's lines. The coach names a tactic only when the line wins material or mates.
+- An Inaccuracy, Mistake, Miss or Blunder gets a reason in plain words when one can be checked against the board and Stockfish's lines. Otherwise the card gives the change in evaluation and the better line. The coach names a tactic only when the line wins material or mates.
 - When a review finishes, ChessBot points the player to their turning point: their most important mistake, or their best move in a clean game.
 - The player's Mistakes, Misses and Blunders come back later as practice puzzles on a spaced schedule.
 - Ten or twenty games can be reviewed in one go, and the result says which mistakes keep happening.

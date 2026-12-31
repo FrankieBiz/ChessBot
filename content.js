@@ -699,6 +699,9 @@
   let pollTimer = null;
 
   function startObserver() {
+    // After an update Firefox runs the new script in pages that are already open. The old script's button is still
+    // there and does nothing any more.
+    removeAllWrappers();
     tryInjectAll();
 
     let injectScheduled = false;

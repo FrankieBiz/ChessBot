@@ -15,7 +15,7 @@
 
 **Short description**
 
-ChessBot reviews your finished chess games and gives a checked reason for every mistake. It is free, has no limits and needs no account.
+ChessBot reviews your finished chess games and gives checked reasons for the mistakes. It is free, has no limits and needs no account.
 
 **Description**
 

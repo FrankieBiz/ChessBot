@@ -9,7 +9,7 @@ Cari tahu mengapa sebuah langkah salah, dengan alasan yang sudah diperiksa di pa
 
 Selesaikan partai di Chess.com atau Lichess, atau tempel PGN. Stockfish 19 menilai setiap langkah di komputer Anda sendiri. ChessBot lalu membuka langkah yang menentukan partai itu.
 
-• Setiap kesalahan punya alasan yang sesuai dengan posisi dan varian mesin.
+• Jika alasannya bisa diperiksa di papan atau di varian mesin, Anda akan membacanya. Jika tidak, Anda melihat perubahan evaluasi dan varian yang lebih baik.
 • Gratis dan tanpa batas. Tanpa akun dan tanpa iklan.
 • Tinjau 10 atau 20 partai terakhir sekaligus dan lihat kesalahan mana yang berulang. Kesalahan Anda kembali sebagai latihan.
 

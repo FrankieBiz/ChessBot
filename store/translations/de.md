@@ -10,7 +10,7 @@ Finde heraus, warum ein Zug ein Fehler war, mit einem Grund, der am Brett geprü
 Beende eine Partie auf Chess.com oder Lichess oder füge eine PGN ein. Stockfish 19 bewertet jeden Zug auf deinem eigenen Computer. Danach öffnet ChessBot den Zug, der die Partie entschieden hat, und sagt dir, was passiert ist, zum Beispiel: „Schwarz gewinnt deine Dame und deinen Läufer für einen Turm und einen Bauern“.
 
 AM BRETT GEPRÜFTE GRÜNDE
-• Jede Ungenauigkeit, jeder Fehler, jede verpasste Chance und jeder Patzer bekommt einen Grund, der zur Stellung und zu den Varianten der Engine passt.
+• Lässt sich ein Grund am Brett oder in der Variante der Engine prüfen, bekommst du ihn in klaren Worten. Sonst siehst du die geänderte Bewertung und die bessere Variante.
 • Eine Gabel, eine Fesselung oder ein Grundreihenmatt wird nur genannt, wenn die Variante Material gewinnt oder matt setzt.
 • Wenn der bessere Zug eine Figur zu verlieren scheint, kannst du ansehen, was nach dem Schlagen passiert.
 
@@ -22,7 +22,7 @@ KOSTENLOS UND OHNE LIMIT
 SIEH, WAS SICH WIEDERHOLT
 • Analysiere deine letzten 10 oder 20 Partien auf einmal und sieh, welche Fehler sich wiederholen.
 • Versuche einen Fehler noch einmal, ohne die Lösung zu sehen. Ein falscher Versuch zeigt den Zug, der ihn widerlegt.
-• Deine Fehler kommen nach 1, 3, 7, 21 und 60 Tagen als Aufgaben zurück. Ein ausgelassener Tag kostet dich nichts.
+• Deine Fehler kommen nach 1, 3, 7, 21 und 60 Tagen als Aufgaben zurück. Lässt du einen Tag aus, bleiben deine Aufgaben, XP und dein Level erhalten.
 
 GUT ZU WISSEN
 • Die App und ihre Erklärungen sind auf Englisch.

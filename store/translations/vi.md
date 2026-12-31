@@ -9,7 +9,7 @@ Tìm hiểu vì sao một nước đi là sai lầm, với lý do đã được 
 
 Chơi xong một ván trên Chess.com hoặc Lichess, hoặc dán PGN. Stockfish 19 đánh giá từng nước đi ngay trên máy tính của bạn. Sau đó ChessBot mở nước đi quyết định ván cờ.
 
-• Mỗi sai lầm có một lý do phù hợp với thế cờ và các biến của engine.
+• Khi lý do có thể được kiểm chứng trên bàn cờ hoặc trong biến của engine, bạn sẽ đọc được bằng lời đơn giản. Nếu không, bạn thấy thay đổi đánh giá và biến tốt hơn.
 • Miễn phí và không giới hạn. Không cần tài khoản, không quảng cáo.
 • Xem lại 10 hoặc 20 ván gần nhất cùng lúc để biết lỗi nào lặp lại. Sai lầm của bạn quay lại dưới dạng bài tập.
 

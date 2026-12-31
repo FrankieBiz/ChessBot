@@ -53,8 +53,10 @@ export function pgnReaderSide(pgn, accounts) {
 export function findRequest(read, { typed = "", saved = "", last = null } = {}) {
   const again = last?.site === read.site && last?.gameId === read.id ? last : null;
   const signedIn = again && !again.savedAccount ? again.account : "";
+  // Only the page's own names are kept: a name typed last time may have been the mistake.
+  const pagePlayers = again?.pagePlayers ?? again?.players ?? [];
   return {
-    site: read.site, gameId: read.id, daily: read.daily, players: [...new Set([typed.trim(), ...(again?.players ?? [])].filter(Boolean))],
+    site: read.site, gameId: read.id, daily: read.daily, players: [...new Set([typed.trim(), ...pagePlayers].filter(Boolean))], pagePlayers,
     account: signedIn || saved, savedAccount: !signedIn, ...(typed.trim() ? { typed: typed.trim() } : {}),
   };
 }
