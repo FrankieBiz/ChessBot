@@ -6,11 +6,12 @@ All notable changes to ChessBot are recorded here. The format follows [Keep a Ch
 
 ## [4.0.1] - 2026-12-31
 
-The same as [4.0.0](https://github.com/FrankieBiz/ChessBot/releases/tag/v4.0.0), with one correction for Firefox.
+The same as [4.0.0](https://github.com/FrankieBiz/ChessBot/releases/tag/v4.0.0), with two corrections for Firefox.
 
 ### Changed
 
-- **Firefox now says what ChessBot sends.** To find your games and show profile photos, ChessBot sends players' names to Chess.com and Lichess. The Firefox package used to declare that it needs no data. It now declares "website content", so Firefox tells you when you install, and may ask you to accept it before it updates. What ChessBot sends hasn't changed; [PRIVACY.md](PRIVACY.md) lists all of it.
+- **Firefox now says what ChessBot sends.** To find your games and show profile photos, ChessBot sends players' names and game IDs to Chess.com and Lichess. The Firefox package used to declare that it needs no data. It now declares "browsing activity" and "website content", so Firefox tells you when you install, and may ask you to accept it before it updates. What ChessBot sends hasn't changed; [PRIVACY.md](PRIVACY.md) lists all of it.
+- **ChessBot stays out of Firefox's private windows.** It saves the games you open, and nothing from a private window should be saved.
 
 ## [4.0.0] - 2026-12-31
 
