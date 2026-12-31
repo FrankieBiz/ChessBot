@@ -656,3 +656,6 @@
   .page-review .chart-tabs button { min-height: 44px; }
   .page-review .guided-footer .btn { min-height: 44px; }
 }
+
+/* What an error cost, under the reason: a quieter second line. */
+.move-cost { color: var(--text-muted); }

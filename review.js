@@ -54,6 +54,7 @@ import {
 import { annotatedPgn, annotatorTag, commentReason, GRADE_NAG, mistakeComment, pgnFileName, swingText } from "./annotated-pgn.js";
 import { answerCapture, captureQuestion } from "./capture-question.js";
 import { guardedInsight, hidesAnswer } from "./retry-guard.js";
+import { swingSentence } from "./swing-text.js";
 import { REPLY_PAUSE_MS, StepTimer, describeWrongTry, solveReason } from "./retry-feedback.js";
 import { problemReportUrl } from "./report.js";
 import {
@@ -448,6 +449,7 @@ const dom = {
   moveHeadline: document.getElementById("moveHeadline"),
   coachMotifTag: document.getElementById("coachMotifTag"),
   moveSubline: document.getElementById("moveSubline"),
+  moveCost: document.getElementById("moveCost"),
   evalDeltaStrip: document.getElementById("evalDeltaStrip"),
   evalDeltaText: document.getElementById("evalDeltaText"),
   practicalImpactText: document.getElementById("practicalImpactText"),
@@ -3111,8 +3113,20 @@ function renderAiCoach(ply) {
   dom.aiCoachOutput.classList.toggle("hidden", view.text === null);
 }
 
+/** After an error, what it cost: where the player stood and where they stand now. */
+function renderMoveCost(ply) {
+  const review = ply > 0 ? state.moveReviews[ply] : null;
+  const { color } = state.positions[ply]?.move ?? {};
+  const text = review && COSTLY_GRADES.has(review.classification.key)
+    ? swingSentence({ before: state.evals[ply - 1]?.eval, after: review.playedEval, color, you: isPlayerMove(ply) }) : "";
+  dom.moveCost.textContent = text;
+  dom.moveCost.classList.toggle("hidden", !text);
+}
+const COSTLY_GRADES = new Set(["inaccuracy", "mistake", "miss", "blunder"]);
+
 function renderCoachCard(ply) {
   dom.aiCoachOutput.classList.add("hidden");
+  renderMoveCost(ply);
   dom.moveBadge.title = "";
   renderCoachReply(ply);
   renderDeepCheck(ply);

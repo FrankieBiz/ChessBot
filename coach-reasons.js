@@ -71,7 +71,7 @@ function piecesWord(types) {
 
 /**
  * What one side gives up and gets back, with equal pieces cancelled.
- * Returns { phrase, noun } from the losing side's view, or null when nothing is lost.
+ * Returns { phrase, noun, left, points } from the losing side's view, or null when nothing is lost.
  */
 export function describeLoss(lost, won) {
   const left = [...lost];
@@ -88,14 +88,14 @@ export function describeLoss(lost, won) {
   const net = left.reduce((sum, type) => sum + VALUE[type], 0) - got.reduce((sum, type) => sum + VALUE[type], 0);
   if (net < 1 || !left.length) return null;
   if (left.length === 1 && left[0] === "r" && got.length === 1 && VALUE[got[0]] === 3) {
-    return { phrase: "the exchange (your rook for a minor piece)", noun: "the exchange", left };
+    return { phrase: "the exchange (your rook for a minor piece)", noun: "the exchange", left, points: net };
   }
   const returned = got.length ? ` for ${piecesWord(got).replace(/\byour /g, "a ")}` : "";
   const phrase = `${piecesWord(left)}${returned}`;
   const base = left.length === 1
     ? left[0] === "p" ? "a pawn" : left[0] === "q" ? "the queen" : VALUE[left[0]] === 3 ? "a piece" : "a rook"
     : left.every((type) => type === "p") ? `${COUNT[left.length] ?? left.length} pawns` : null;
-  return { phrase, noun: base ? `${base}${returned}` : "material", left };
+  return { phrase, noun: base ? `${base}${returned}` : "material", left, points: net };
 }
 
 /**
@@ -409,6 +409,16 @@ export function describeFact(fact, { san, color, you = true, detail = true }) {
 }
 
 /**
+ * Whether what the player missed tells the story better than what the move allowed: the better move wins or takes back
+ * more than the reply wins, or the reply's gain only comes much later in the line.
+ */
+export function missedMatters({ consequence, better } = {}) {
+  if (better?.kind !== "gain") return false;
+  if (!consequence) return true;
+  return consequence.kind === "material" && (consequence.later || better.gain.points > consequence.loss.points);
+}
+
+/**
  * Turn reasons into the coach card's title, text and tag. `san` is the played move, `bestSan` the best one, and
  * `you` says whether the reader played it; otherwise the text names the side.
  * Returns null when no reason could be verified, so the caller keeps its general wording.
@@ -418,15 +428,17 @@ export function describeError(reasons, { san, bestSan, color, you = true }) {
   const { consequence, better, bestFact, fact } = reasons;
   const described = describeConsequence(consequence, { san, color, you }) ??
     (consequence ? null : describeFact(fact, { san, color, you }));
+  const missedFirst = missedMatters(reasons);
   const sentences = described ? [described.text] : [];
-  let { title = null, tag = null } = described ?? {};
+  let { title = null, tag = null } = (missedFirst ? null : described) ?? {};
 
   if (better?.kind === "recapture") {
     sentences.push(`${bestSan} takes back on ${better.square}.`);
     title ??= `${san} doesn't take back`;
     tag ??= "Missed Recapture";
   } else if (better?.kind === "gain") {
-    sentences.push(`${bestSan} wins ${better.gain.phrase.replace(/\byour /g, "a ")} in Stockfish's line.`);
+    // The first sentence is what the card shows, so the bigger half of the story goes first.
+    sentences[missedFirst ? "unshift" : "push"](`${bestSan} wins ${better.gain.phrase.replace(/\byour /g, "a ")} in Stockfish's line.`);
     title ??= `${san} misses winning ${better.gain.noun}`;
     tag ??= "Missed Tactic";
   } else if (bestFact && (!reasons.blunder || consequence)) {

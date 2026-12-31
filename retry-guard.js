@@ -1,6 +1,6 @@
 // What a move the player can still retry may say. Until it is solved, or the player asks for the answer, the text says
 // what the played move allowed, or that there was something better, and never names the better move.
-import { describeConsequence, describeFact } from "./coach-reasons.js";
+import { describeConsequence, describeFact, missedMatters } from "./coach-reasons.js";
 import { PIECE_NAME, tacticName, tacticSentence } from "./motifs.js";
 import { TRAINABLE_GRADES } from "./review-guide.js";
 import { moverMateDistance } from "./tactics.js";
@@ -79,6 +79,7 @@ export function guardedInsight({ move, review, playedEval = review.playedEval, b
       free ? `${opponent} can take your undefended ${PIECE_NAME[allowed.targets[0].piece]}.` : `${san} allows ${named(allowed)}.`,
       best, known);
   }
+  if (missedMatters(review.reasons ?? {})) return MATERIAL_HERE;
   if (consequence) {
     const wording = (detail) => describeConsequence(consequence, { san, color, detail })?.text;
     return firstSafe([wording(true), wording(false)], BETTER_HERE, best, known);

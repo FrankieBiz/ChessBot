@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { describeError, describeLoss, explainError } from "../coach-reasons.js";
+import { describeError, describeLoss, explainError, missedMatters } from "../coach-reasons.js";
 
 const explain = (input) => describeError(explainError({ phase: "middlegame", color: "w", ...input }), {
   san: input.san, bestSan: input.bestSan, color: input.color ?? "w",
 });
 
 test("losses cancel equal pieces and name the exchange", () => {
-  assert.deepEqual(describeLoss(["n"], ["p"]), { phrase: "your knight for a pawn", noun: "a piece for a pawn", left: ["n"] });
+  assert.deepEqual(describeLoss(["n"], ["p"]), { phrase: "your knight for a pawn", noun: "a piece for a pawn", left: ["n"], points: 2 });
   assert.equal(describeLoss(["r"], ["b"]).noun, "the exchange");
   assert.equal(describeLoss(["p", "p"], []).noun, "two pawns");
   assert.equal(describeLoss(["b"], ["n"]), null);
@@ -187,3 +187,14 @@ test("recovering a piece the opponent just took is not a gain", () => {
   assert.equal(reasons.better, null);
 });
 
+
+test("the bigger half of the story comes first: what was missed, or what the move allowed", () => {
+  const loss = (points) => ({ phrase: "a pawn", noun: "a pawn", left: ["p"], points });
+  const material = (points, later = false) => ({ kind: "material", loss: loss(points), key: { san: "Bxh3", square: "h3", piece: "p", lead: [] }, why: "", underDefended: false, later });
+  const gain = { kind: "gain", gain: { phrase: "your rook and a pawn for a knight", noun: "material", left: ["r", "p"], points: 3 } };
+  const first = (consequence) => describeError({ consequence, better: gain, bestFact: null, fact: null, blunder: true }, { san: "gxf3", bestSan: "Nxd4", color: "w" }).text.split(". ")[0];
+  assert.equal(first(material(1)), "Nxd4 wins a rook and a pawn for a knight in Stockfish's line");
+  assert.equal(first(material(9, true)), "Nxd4 wins a rook and a pawn for a knight in Stockfish's line", "a loss far down the line is not the lead");
+  assert.match(first(material(5)), /^Black wins a pawn/, "a bigger immediate loss stays first");
+  assert.equal(missedMatters({ consequence: { kind: "king", checks: ["Qh4+"] }, better: gain }), false);
+});
