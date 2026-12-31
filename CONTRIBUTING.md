@@ -26,6 +26,8 @@ npm run build
 
 Load `dist/chrome` as an unpacked extension in Chrome, or `dist/firefox/manifest.json` as a temporary add-on in Firefox. Rebuild after each change, then reload the extension.
 
+The build also writes `dist/web`, the no-install version with Stockfish's small network. To build only that, run `node scripts/build.mjs web`, then serve the folder with any static server, such as `python3 -m http.server --directory dist/web`. `npm run check:dist` checks that every import and asset in the built packages points to a file that exists. A push to `main` publishes `dist/web` to GitHub Pages.
+
 ## Code guidelines
 
 - **Keep logic in pure modules.** Grading, tactics, drills, and the models are plain functions with no DOM or browser APIs, so they can be tested in Node.js. `review.js` should stay a thin layer that wires them to the page.

@@ -28,6 +28,25 @@ None of this is sent to the ChessBot developers. Uninstalling the extension dele
 2. **AI Coach, only if you set it up.** AI Coach is off until you set up a provider in Settings. Nothing is sent until you select AI Explain. Then ChessBot sends the position, the side that played the move, the move played, its grade, the expected-score loss, Stockfish's lines and evaluations, the search depth and the selected model to the endpoint you chose, with your API key if you entered one. Player names and the rest of the game are not sent. The endpoint can be OpenAI, DeepSeek, Google Gemini, any HTTPS address you enter, or a local model on `localhost` or `127.0.0.1`. The browser asks your permission for that address the first time. The provider's own privacy policy applies to what it does with the request.
 3. **Links you choose to open.** Report a problem opens a GitHub bug form in a new tab, with your ChessBot version, browser and any error message in the link. It includes no game data, and nothing is filed unless you submit the form. Example games in opening study open on `lichess.org`.
 
+## Sharing a review
+
+Share is something you start, and nothing is uploaded when you use it.
+
+- **The image** is drawn on your computer. It shows the position, the move, both players' names and ratings, and the accuracy.
+- **The link** holds the game itself: the moves, the players' names and ratings, the result, the date, the time control and, when they fit, the clock times. All of it comes after the `#` in the address, which browsers do not send to the website. Anyone who has the link can see the game.
+- **Hide player names** replaces the names with White and Black in both. The ratings and the date stay.
+- If you use your device's share sheet, the app you pick receives the image and the link.
+
+A game opened from a shared link is not saved for practice.
+
+## The web version
+
+The [web version](https://frankiebiz.github.io/ChessBot/) runs the same pages without installing anything, and the rest of this policy applies to it with these differences:
+
+- It is hosted on GitHub Pages. Like any website, opening it sends GitHub your IP address and browser details. [GitHub's privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) applies. ChessBot adds no analytics, no cookies and no trackers.
+- Your settings, reviewed games and practice puzzles are kept in this browser's site data for the web version's address. Clearing the site's data deletes them. They are separate from the extension's.
+- AI Coach is not offered, so no API key is stored there.
+
 ## What ChessBot does not do
 
 - It does not sell your data or share it, except as described above.
