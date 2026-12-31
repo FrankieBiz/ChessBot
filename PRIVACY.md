@@ -8,10 +8,11 @@ ChessBot reviews chess games on your computer. Stockfish runs inside the extensi
 
 ChessBot keeps the following in the browser's extension storage (`storage.local`):
 
-- Your settings: board theme, piece set, arrow width and colours, whether the board shows coordinates, sound, daily practice limit, and the Chess.com or Lichess username you enter.
-- The last 15 games you opened, with the players' names and ratings. If the game page shows your signed-in username, ChessBot saves it with the game to tell which side you played.
+- Your settings: board theme, piece set, arrow width and colours, whether the board shows coordinates, sound, search depth, daily practice limit, and the Chess.com or Lichess username you enter.
+- The last 15 games you opened or pasted, with the players' names and ratings. If the game page shows your signed-in username, ChessBot saves it with the game to tell which side you played.
 - The games you reviewed and your practice progress: your mistakes as practice puzzles and when each one is due, and your practice totals (how many puzzles you solved on the first try, on how many days, the date of the last one, how often you found each kind of tactic, your momentum bonus and your practice rating). Each puzzle also keeps a note of its last saved result: a random ID, the date, and the XP, find and rating change it added. The practice totals keep a revision number and the random IDs of up to the last 50 credited results. ChessBot uses these only to tell whether a save that reported an error already counted. If it can't tell, it adds nothing and says so, rather than risk counting a result twice.
-- If you review many games at once: which games are waiting and how far the queue has got, so you can pause it and carry on later.
+- If you review many games at once: the games that are waiting, with their moves, and how far the queue has got, so you can pause it and carry on later. The queue is deleted when it finishes or you discard it.
+- For a moment, the game you selected a button for: its ID and the usernames on the page. The review page deletes it as soon as it opens.
 - If you set up AI Coach: the provider, the endpoint address, the model name and the API key you enter.
 
 **Saved reviews.** So that a game you have reviewed opens at once, ChessBot also keeps Stockfish's results and the moves of up to 500 reviewed games in the browser's database (IndexedDB). When there are more, it drops the ones you opened longest ago.
@@ -42,7 +43,10 @@ Nothing is shared unless you choose to share it.
 
 - **Images.** ChessBot draws the picture on your device and gives it to you to copy or save. It shows a position, the move, the players' names and ratings, and their accuracy.
 - **Links.** A share link opens the game in the web version. The game itself (the moves, the players' names and ratings, the result, the date, the time control and, when they fit, the clock times) is in the part of the link after `#`, which browsers don't send to a server. ChessBot keeps no copy of it anywhere else. **Anyone who has the link can read the game**, including the app or site you send it through, and a link can't be taken back once you have sent it.
-- **Names.** Turn on **Hide player names** to leave the names out of both.
+- **Names.** Turn on **Hide player names** to leave the names out of both. The ratings and the date stay.
+- **The share sheet.** If you use your device's own share sheet, the app you pick receives the image and the link.
+
+A game opened from a shared link is not saved for practice.
 
 ## What ChessBot reads on web pages
 
@@ -60,25 +64,6 @@ The web version is the same review page without the extension.
 - Your settings, reviews and practice progress stay in that browser's storage for `frankiebiz.github.io`. They are separate from the extension's. Clearing the site's data in your browser deletes them.
 - It asks Chess.com and Lichess for games in the same way as the extension, and only when you ask for a game or a player.
 - It has no AI Coach, so it never asks for an API key, and it adds nothing to other web pages.
-
-## Sharing a review
-
-Share is something you start, and nothing is uploaded when you use it.
-
-- **The image** is drawn on your computer. It shows the position, the move, both players' names and ratings, and the accuracy.
-- **The link** holds the game itself: the moves, the players' names and ratings, the result, the date, the time control and, when they fit, the clock times. All of it comes after the `#` in the address, which browsers do not send to the website. Anyone who has the link can see the game.
-- **Hide player names** replaces the names with White and Black in both. The ratings and the date stay.
-- If you use your device's share sheet, the app you pick receives the image and the link.
-
-A game opened from a shared link is not saved for practice.
-
-## The web version
-
-The [web version](https://frankiebiz.github.io/ChessBot/) runs the same pages without installing anything, and the rest of this policy applies to it with these differences:
-
-- It is hosted on GitHub Pages. Like any website, opening it sends GitHub your IP address and browser details. [GitHub's privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) applies. ChessBot adds no analytics, no cookies and no trackers.
-- Your settings, reviewed games and practice puzzles are kept in this browser's site data for the web version's address. Clearing the site's data deletes them. They are separate from the extension's.
-- AI Coach is not offered, so no API key is stored there.
 
 ## What ChessBot does not do
 
