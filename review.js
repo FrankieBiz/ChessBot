@@ -7,7 +7,6 @@ import {
 } from "./board-setup.js";
 import { evalScale, firstSentence, gradeTone, moveActions, openingInvitation } from "./review-guide.js";
 import {
-  ACCURACY_MODEL_VERSION,
   CLASSIFICATIONS,
   StockfishEngine,
   computeACPL,
@@ -23,14 +22,15 @@ import {
 } from "./coach.js";
 
 import {
-  analyzeGamePosition, compareRootMoves, deepCheckDecision, displayTagText, effectiveGameResult, parseReviewGame, scoreDecision, terminalPosition,
+  analyzeGamePosition, compareRootMoves, deepCheckDecision, parseReviewGame, scoreDecision, terminalPosition,
 } from "./analysis.js";
 import { EnginePool, enginePoolSize } from "./engine-pool.js";
 import { runReview } from "./review-run.js";
+import { parseUci, pvToSan, scoreMove } from "./review-scoring.js";
+import { REVIEW_INDEX_KEY, describeGame, savePracticeReview, saveReviewIndex } from "./review-record.js";
 import { createReviewCache, snapshotReview } from "./review-cache.js";
 import { AI_PRESETS, CoachError, CoachRequests, coachEndpoint, coachErrorMessage, coachFetchError, coachReplyText, coachRequestBody, migrateCoachSettings } from "./coach-api.js";
-import { coachEvidence } from "./coach-evidence.js";
-import { findTactic, reviewTactics } from "./motifs.js";
+import { findTactic } from "./motifs.js";
 import { captureGain, describeThreat, lineSteps, threatFen } from "./lines.js";
 import {
   BOARD_PREF_DEFAULTS, BOARD_PREF_KEYS, BOARD_THEMES, applyBoardPrefsToRoot, boardPrefChanges, normalizeBoardPref,
@@ -40,21 +40,19 @@ import {
   arrowLine, arrowParts, buildSvg, legendParts, lineArrowKind, makeShape, shapeColor, squareAt, squareCenter, toggleShape,
 } from "./board-shapes.js";
 import { annotatedPgn, GRADE_NAG, mistakeComment, pgnFileName, swingText } from "./annotated-pgn.js";
-import { explainError } from "./coach-reasons.js";
 import { problemReportUrl } from "./report.js";
 import {
   advantagePoints, areaPath, formatSeconds, linePath, moveLabel, moveTimes, phaseDivisions, plyAt,
 } from "./eval-chart.js";
-import { bookForReview, findBookMoves } from "./opening-book.js";
 import { BOOK_MAX_PLY } from "./opening-book-data.js";
 import { OPENING_EXPLORER_SAMPLE, openingChoices } from "./opening-explorer.js";
-import { comparePersonalPerformance, peerDecisionPrediction, peerPerformance } from "./performance.js";
+import { comparePersonalPerformance, peerPerformance } from "./performance.js";
 import { trainingPriority } from "./practical-model.js";
 import { computeDecisionQuality } from "./decision-quality.js";
 import { drillHint, drillPrompt, drillRejection, drillSuccess, judgeDrillAttempt } from "./drills.js";
-import { dueCount, localDate, puzzlesFromDecisions } from "./deck.js";
-import { confirmedSide, gameAccuracy, gameDate, pgnSideFor, summarizeGame, userDecisions, userResult } from "./weakness.js";
-import { gameKeyFor, loadTraining, saveReview, webStorageArea } from "./training-store.js";
+import { dueCount, localDate } from "./deck.js";
+import { confirmedSide, pgnSideFor } from "./weakness.js";
+import { gameKeyFor, loadTraining, webStorageArea } from "./training-store.js";
 import { describeVariation, moveToUci, parseUciMove, replayVariation } from "./variation.js";
 import {
   HUMAN_MOVE_SEARCH_DEPTH, candidateCpScores, candidateScores, forecastHumanMoves, humanContext, moveFeatureRows,
@@ -65,8 +63,7 @@ import { STOCKFISH } from "./vendor/stockfish/engine-config.js";
 import { MoveListSync } from "./move-list-sync.js";
 import { loadRecentGame, openStartupGame, practiceSaveNotice, recordedRating, stoppedReviewCard } from "./review-start.js";
 import {
-  ChessComError, TIME_CLASSES, createChessComClient, flaggedMoveText, initialsFor, normalizeUsername, pruneReviewIndex,
-  reviewSummary, tally,
+  ChessComError, TIME_CLASSES, createChessComClient, flaggedMoveText, initialsFor, normalizeUsername, tally,
 } from "./player-games.js";
 
 const extension = globalThis.browser ?? globalThis.chrome;
@@ -798,37 +795,6 @@ moreDepthSelect?.addEventListener("change", () => {
 });
 setupMenu(document.getElementById("boardMenuBtn"), document.getElementById("boardMenu"));
 
-function parseUci(uci) {
-  if (!uci || uci.length < 4) return null;
-  return {
-    from: uci.slice(0, 2),
-    to: uci.slice(2, 4),
-    promotion: uci.length >= 5 ? uci[4].toLowerCase() : undefined,
-  };
-}
-
-function pvToSan(fen, pvUci, maxMoves = 6) {
-  if (!fen || !Array.isArray(pvUci) || pvUci.length === 0) return "";
-  const sim = new Chess(fen);
-  const out = [];
-  for (let i = 0; i < Math.min(pvUci.length, maxMoves); i++) {
-    const parsed = parseUci(pvUci[i]);
-    if (!parsed) break;
-    try {
-      const m = sim.move({
-        from: parsed.from,
-        to: parsed.to,
-        promotion: parsed.promotion || "q",
-      });
-      if (!m) break;
-      out.push(m.san);
-    } catch {
-      break;
-    }
-  }
-  return out.join(" ");
-}
-
 function applyUciToFen(fen, uci) {
   const parsed = parseUci(uci);
   if (!parsed) return null;
@@ -843,26 +809,6 @@ function applyUciToFen(fen, uci) {
   } catch {
     return null;
   }
-}
-
-function extractOpeningName(headers) {
-  if (!headers) return "";
-  if (headers.Opening) return headers.Opening;
-  if (headers.ECOUrl) {
-    const slug = headers.ECOUrl.split("/openings/")[1];
-    if (slug) {
-      try {
-        return decodeURIComponent(slug)
-          .replace(/-/g, " ")
-          .replace(/\b\d+\.\.\.?\S*/g, "")
-          .replace(/\s+/g, " ")
-          .trim();
-      } catch {
-        // A malformed opening URL can appear in an imported PGN.
-      }
-    }
-  }
-  return headers.ECO ? `ECO ${headers.ECO}` : "";
 }
 
 /** Put a position on the board. Every position change goes through here so drawings and the threat follow it. */
@@ -1292,11 +1238,7 @@ function loadGameFromPayload(payload) {
   state.analysisRunId++;
   state.isAnalyzing = false;
 
-  const whiteName = displayTagText(payload.white?.username || headers.White, "White");
-  const blackName = displayTagText(payload.black?.username || headers.Black, "Black");
-  const result = effectiveGameResult(headers, positions);
-  const bookMoves = findBookMoves(positions);
-  const opening = displayTagText(extractOpeningName(headers)) || bookMoves.findLast((match) => match?.name)?.name || "";
+  const { whiteName, blackName, result, bookMoves, opening } = describeGame({ payload, headers, positions });
   // Trust the signed-in account or saved username over the page's bottom player when choosing a side.
   const knownSide = confirmedSide({
     colorConfirmed: payload.colorConfirmed,
@@ -1519,7 +1461,6 @@ function stripButtonFor(handle) {
 // ── Games by a player, in the inspector ────────────────────────────────────────────────────────────
 // Nonmodal: the board keeps its position until a game is chosen. Opening remembers the review tab and move;
 // closing before choosing a game restores both. A game opened from the list keeps one way back to its row.
-const REVIEW_INDEX_KEY = "gamesReviewIndex";
 const games = {
   open: false,
   username: null,
@@ -1535,7 +1476,7 @@ const games = {
   returnPly: 0,
   returnPositions: null,
   opener: null,
-  // Review summaries by Chess.com game ID: each side's accuracy and the move worth opening at.
+  // Review summaries by site game ID: each side's accuracy and the move worth opening at.
   reviewIndex: {},
 };
 const GAMES_FRESH_MS = 5 * 60 * 1000;
@@ -1562,23 +1503,22 @@ async function loadReviewIndex() {
   }
 }
 
-/** Remember a finished Chess.com review's accuracies and flagged moves, so the games list can show them. */
+/** Remember a finished review's accuracies and flagged moves, so the games list can show them. */
 async function recordReviewIndex(runId, depth) {
-  const meta = state.gameMeta;
-  if (!isChessComGame(meta)) return;
-  const summary = reviewSummary({
-    positions: state.positions, moveReviews: state.moveReviews, accuracy: state.gameAccuracy, depth, reviewedAt: Date.now(),
-  });
   try {
-    const stored = (await trainingArea.get(REVIEW_INDEX_KEY))?.[REVIEW_INDEX_KEY] ?? {};
-    if (runId !== state.analysisRunId) return;
-    const index = pruneReviewIndex({ ...stored, [String(meta.gameId)]: summary });
-    await trainingArea.set({ [REVIEW_INDEX_KEY]: index });
-    games.reviewIndex = index;
-    if (games.open && games.status === "ok") renderGamesBody();
+    const index = await saveReviewIndex({
+      area: trainingArea, gameId: state.gameMeta?.gameId, positions: state.positions, moveReviews: state.moveReviews, depth,
+      isStale: () => runId !== state.analysisRunId,
+    });
+    if (index) showReviewIndex(index);
   } catch {
     // The list simply shows the game as unreviewed.
   }
+}
+
+function showReviewIndex(index) {
+  games.reviewIndex = index;
+  if (games.open && games.status === "ok") renderGamesBody();
 }
 
 function setStripsExpanded() {
@@ -1977,59 +1917,23 @@ async function recordReviewedGame(runId, depth) {
   dom.trainingNotice.classList.add("hidden");
   const meta = state.gameMeta;
   if (!meta?.pgn) return;
-  try {
-    // Read everything from state before the first await: it is consistent only at the end of a finished run.
-    const playedColor = confirmedSide(meta, dom.fallbackUsernameInput.value);
-    if (!playedColor) {
-      if (/^\d+$/.test(String(meta.gameId ?? ""))) {
-        const known = [meta.accountUsername, dom.fallbackUsernameInput.value].some((n) => typeof n === "string" && n.trim());
-        showTrainingNotice(known
-          ? "Not saved for practice: you aren't a player in this game."
-          : "Not saved for practice: ChessBot couldn't tell which side you played. Add your Chess.com username in Settings.");
-      }
-      return;
+  const playedColor = confirmedSide(meta, dom.fallbackUsernameInput.value);
+  if (!playedColor) {
+    if (/^\d+$/.test(String(meta.gameId ?? ""))) {
+      const known = [meta.accountUsername, dom.fallbackUsernameInput.value].some((n) => typeof n === "string" && n.trim());
+      showTrainingNotice(known
+        ? "Not saved for practice: you aren't a player in this game."
+        : "Not saved for practice: ChessBot couldn't tell which side you played. Add your Chess.com username in Settings.");
     }
-    const { initialFen, history } = state.positions.at(-1).searchOptions;
-    const today = localDate();
-    const source = { positions: state.positions, evals: state.evals, initialRoots: state.initialRoots, moveReviews: state.moveReviews, playedColor };
-    const decisions = userDecisions(source);
-    const accuracy = gameAccuracy(source);
-    const opponent = (playedColor === "w" ? meta.black : meta.white)?.username ?? "";
-    const date = gameDate({ endTime: meta.endTime, headers: state.gameHeaders ?? {} }, today);
-    const result = userResult(meta.result, playedColor, state.positions.at(-1)?.terminal);
-    const { gameId = null, pgn, timeClass, timeControl = null, endTime = null } = meta;
-
-    const data = await loadTraining(trainingArea);
-    if (!data.writable || runId !== state.analysisRunId) return;
-    const gameKey = await gameKeyFor({ gameId, initialFen, history });
-    if (runId !== state.analysisRunId) return;
-    const previous = data.games.get(gameKey);
-
-    const summary = summarizeGame({
-      gameKey,
-      reviewedAt: previous?.accuracyVersion === ACCURACY_MODEL_VERSION ? previous.reviewedAt : Date.now(),
-      date,
-      color: playedColor,
-      result,
-      timeClass,
-      opponent,
-      depth,
-      decisions,
-      ...accuracy,
-      chesscomAccuracy: meta.accuracies ?? meta.chesscomAccuracy ?? null,
+    return;
+  }
+  const isStale = () => runId !== state.analysisRunId;
+  try {
+    const outcome = await savePracticeReview({
+      area: trainingArea, review: state, meta, headers: state.gameHeaders ?? {}, playedColor, depth, isStale,
+      onSummary: (summaries) => renderPersonalPerformance(comparePersonalPerformance(summaries)),
     });
-    const game = { ...summary, gameId, pgn, timeControl, endTime };
-    renderPersonalPerformance(comparePersonalPerformance({ current: game, history: [...data.games.values()] }));
-    // Old summaries use the previous accuracy scale; allow a re-review to replace them even at a
-    // lower depth. A current-version deeper review still wins.
-    if (previous && previous.color === playedColor && previous.depth > depth &&
-        previous.accuracyVersion === ACCURACY_MODEL_VERSION) return;
-    const existing = [...data.puzzles.values()].filter((puzzle) => puzzle.gameKey === gameKey);
-    const { puzzles, removedIds } = puzzlesFromDecisions({
-      gameKey, color: playedColor, opponent, gameDate: date, decisions, today, existing,
-    });
-    await saveReview(trainingArea, { game, puzzles, removedIds });
-    if (runId === state.analysisRunId) await refreshPracticeBadge();
+    if (outcome === "saved" && !isStale()) await refreshPracticeBadge();
   } catch (error) {
     console.warn("ChessBot: practice save failed", error);
     if (runId !== state.analysisRunId) return;
@@ -2050,37 +1954,9 @@ function currentGameKey() {
 
 /** Work out one move's grade, reasons and lines from Stockfish's results. */
 function rescoreMove(ply) {
-  const comparison = state.comparisons[ply];
-  if (!comparison) return;
-  const before = state.positions[ply - 1];
-  const pos = state.positions[ply];
-  // Miss depends on the opponent's previous loss, so a move is scored again when that loss changes.
-  const prevOpponentWinLoss = state.moveReviews[ply - 1]?.winLoss ?? 0;
-  const { root } = comparison;
-  const review = scoreDecision(before, pos, comparison, prevOpponentWinLoss);
-  const book = bookForReview(pos.terminal ? null : state.bookMoves[ply], review);
-  state.moveReviews[ply] = {
-    ...review,
-    provisional: state.pendingPlies.has(ply),
-    book,
-    peerDifficulty: peerDecisionPrediction(before, state.initialRoots[ply - 1], pos.move.color),
-    coachReply: coachEvidence(pos, review),
-    tactics: reviewTactics({
-      fenEarlier: state.positions[ply - 2]?.fen, fenBefore: before.fen, fenAfter: pos.fen, playedUci: pos.move.uci, grade: review.classification.key,
-      playedPv: review.playedPv, bestPv: root.pv,
-    }),
-    reasons: ["inaccuracy", "mistake", "miss", "blunder"].includes(review.classification.key) ? explainError({
-      fenEarlier: state.positions[ply - 2]?.fen, fenBefore: before.fen, fenAfter: pos.fen,
-      previousUci: before.move?.uci, previousCaptured: before.move?.captured, playedUci: pos.move.uci,
-      playedPv: review.playedPv, bestPv: root.pv, color: pos.move.color, phase: before.phase, winLoss: review.winLoss,
-    }) : null,
-    bestSan: pvToSan(before.fen, root.pv, 1),
-    pvSan: pvToSan(before.fen, root.pv),
-    pvEvalStr: formatEval(root.eval),
-    secondPvSan: pvToSan(before.fen, root.secondPv, 5),
-    secondEvalStr: root.secondEval ? formatEval(root.secondEval) : "",
-    playedPvSan: pvToSan(before.fen, review.playedPv),
-  };
+  const review = scoreMove(state, ply, { provisional: state.pendingPlies.has(ply) });
+  if (!review) return;
+  state.moveReviews[ply] = review;
   state.coachCache.delete(ply);
 }
 
