@@ -1,64 +1,79 @@
 import { cp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { TARGETS, sourcePath, targetFiles } from "./lib/source-files.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const at = (...parts) => join(root, ...parts);
-const browsers = ["chrome", "firefox"];
 const { version } = JSON.parse(await readFile(at("package.json"), "utf8"));
 const chessModule = at("node_modules", "chess.js", "dist", "esm", "chess.js");
-const engineBase = "stockfish-19-single";
-
 const { version: stockfishVersion } = JSON.parse(await readFile(at("node_modules", "stockfish", "package.json"), "utf8"));
-const { size: engineBytes } = await stat(at("node_modules", "stockfish", "bin", `${engineBase}.wasm`));
-// The page fetches the .wasm file; the worker imports the script. Both paths are relative to the extension's root.
-const engineConfig = `export const STOCKFISH = ${JSON.stringify({
-  // Names the engine that made a cached review, so another build of Stockfish never reuses it.
-  id: `${engineBase}@${stockfishVersion}`,
-  script: `./vendor/stockfish/${engineBase}.js`,
-  wasm: `./vendor/stockfish/${engineBase}.wasm`,
-  bytes: engineBytes,
-  bootstrap: "./engine-worker.js",
-}, null, 2)};\n`;
+
+// The page fetches the .wasm file; the worker imports the script. Both paths are relative to the package's root.
+async function engineConfig(engine) {
+  const { size } = await stat(at("node_modules", "stockfish", "bin", `${engine}.wasm`));
+  return `export const STOCKFISH = ${JSON.stringify({
+    // Names the engine that made a cached review, so another build of Stockfish never reuses it.
+    id: `${engine}@${stockfishVersion}`,
+    script: `./vendor/stockfish/${engine}.js`,
+    wasm: `./vendor/stockfish/${engine}.wasm`,
+    bytes: size,
+    bootstrap: "./engine-worker.js",
+  }, null, 2)};\n`;
+}
 
 async function copyChess(vendor) {
   await mkdir(join(vendor, "chess.js"), { recursive: true });
   await cp(chessModule, join(vendor, "chess.js", "chess.js"));
 }
 
+async function copySource(path, stage, target) {
+  await mkdir(dirname(join(stage, path)), { recursive: true });
+  await cp(at(sourcePath(path, target)), join(stage, path));
+}
+
+/** Put one target's files in dist/<name>. A missing file stops the build before anything is written. */
+async function stageTarget(name, target) {
+  const files = await targetFiles(target);
+  const stage = at("dist", name);
+  const vendor = join(stage, "vendor");
+  const engineDir = join(vendor, "stockfish");
+  // Start from an empty folder, so a removed file or a stray folder never ends up in the zip.
+  await rm(stage, { recursive: true, force: true });
+  await mkdir(engineDir, { recursive: true });
+  await Promise.all([
+    // Vendored packages are copied whole below: the board also loads sprites that only a string names.
+    ...files.filter((path) => !path.startsWith("vendor/")).map((path) => copySource(path, stage, target)),
+    copyChess(vendor),
+    cp(at("node_modules", "cm-chessboard", "src"), join(vendor, "cm-chessboard", "src"), { recursive: true }),
+    cp(at("node_modules", "cm-chessboard", "assets"), join(vendor, "cm-chessboard", "assets"), { recursive: true }),
+    cp(at("LICENSE"), join(stage, "LICENSE")),
+    cp(at("node_modules", "chess.js", "LICENSE"), join(vendor, "chess.js", "LICENSE")),
+    cp(at("node_modules", "cm-chessboard", "LICENSE"), join(vendor, "cm-chessboard", "LICENSE")),
+    cp(at("node_modules", "stockfish", "Copying.txt"), join(engineDir, "COPYING.txt")),
+    ...["js", "wasm"].map((ext) => cp(at("node_modules", "stockfish", "bin", `${target.engine}.${ext}`), join(engineDir, `${target.engine}.${ext}`))),
+    engineConfig(target.engine).then((text) => writeFile(join(engineDir, "engine-config.js"), text)),
+    writeFile(join(engineDir, "SOURCE.txt"), "Stockfish.js 19.0.2 corresponding source and build scripts\nhttps://github.com/nmrugg/stockfish.js/tree/v19.0.2\n"),
+  ]);
+  return stage;
+}
+
+/** Stamp the version into a browser's manifest and zip the package. */
+async function packExtension(name, target, stage) {
+  const manifest = JSON.parse(await readFile(at(target.manifest), "utf8"));
+  manifest.version = version;
+  await writeFile(join(stage, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
+  const archive = at("dist", `chessbot-${name}-v${version}.zip`);
+  execFileSync("zip", ["-q", "-r", "-FS", archive, "."], { cwd: stage });
+  console.log(`Built dist/${basename(archive)}`);
+}
+
 if (process.argv[2] === "--test") {
   await copyChess(at("vendor"));
 } else {
-  const files = ["analysis.js", "annotated-pgn.js", "background.js", "board-keyboard.js", "board-prefs.js", "board-setup.js", "board-shapes.js", "calibration-data.js", "coach-api.js", "coach-evidence.js", "coach-reasons.js", "coach.js", "content.css", "content.js", "decision-quality.js", "deck.js", "difficulty-data.js", "difficulty-model.js", "drills.js", "engine-pool.js", "engine-source.js", "engine-worker.js", "engine.js", "eval-chart.js", "game-identity.js", "game-sites.js", "grade-icons.js", "human-move-data.js", "human-move-model.js", "icons", "lichess-games.js", "lines.js", "motifs.js", "move-list-sync.js", "opening-book-data.js", "opening-book.js", "opening-explorer-data.js", "opening-explorer.js", "performance-data.js", "pgn-errors.js", "performance.js", "player-games.js", "practical-model.js", "practice.css", "practice.html", "practice.js", "progress.js", "report.js", "review-cache.js", "review-guide.js", "review-run.js", "review-start.js", "review.css", "review.html", "review.js", "share-card.js", "tactics.js", "training-store.js", "variation.js", "weakness.js"];
-  await Promise.all(browsers.map(async (browser) => {
-    const stage = at("dist", browser);
-    const vendor = join(stage, "vendor");
-    const engineDir = join(vendor, "stockfish");
-    // Start from an empty folder, so a removed file or a stray folder never ends up in the zip.
-    await rm(stage, { recursive: true, force: true });
-    await mkdir(engineDir, { recursive: true });
-    await Promise.all([
-      ...files.map((name) => cp(at(name), join(stage, name), { recursive: true })),
-      copyChess(vendor),
-      cp(at("node_modules", "cm-chessboard", "src"), join(vendor, "cm-chessboard", "src"), { recursive: true }),
-      cp(at("node_modules", "cm-chessboard", "assets"), join(vendor, "cm-chessboard", "assets"), { recursive: true }),
-      cp(at("LICENSE"), join(stage, "LICENSE")),
-      cp(at("node_modules", "chess.js", "LICENSE"), join(vendor, "chess.js", "LICENSE")),
-      cp(at("node_modules", "cm-chessboard", "LICENSE"), join(vendor, "cm-chessboard", "LICENSE")),
-      cp(at("node_modules", "stockfish", "Copying.txt"), join(engineDir, "COPYING.txt")),
-      ...["js", "wasm"].map((ext) => cp(at("node_modules", "stockfish", "bin", `${engineBase}.${ext}`), join(engineDir, `${engineBase}.${ext}`))),
-      writeFile(join(engineDir, "engine-config.js"), engineConfig),
-      writeFile(join(engineDir, "SOURCE.txt"), "Stockfish.js 19.0.2 corresponding source and build scripts\nhttps://github.com/nmrugg/stockfish.js/tree/v19.0.2\n"),
-    ]);
-    if (browser === "firefox") {
-      await cp(at("browsers", browser, "background.js"), join(stage, "background.js"));
-    }
-    const manifest = JSON.parse(await readFile(at("browsers", browser, "manifest.json"), "utf8"));
-    manifest.version = version;
-    await writeFile(join(stage, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
-    const archive = at("dist", `chessbot-${browser}-v${version}.zip`);
-    execFileSync("zip", ["-q", "-r", "-FS", archive, "."], { cwd: stage });
-    console.log(`Built dist/${basename(archive)}`);
+  await Promise.all(Object.entries(TARGETS).map(async ([name, target]) => {
+    const stage = await stageTarget(name, target);
+    if (target.manifest) await packExtension(name, target, stage);
   }));
 }
