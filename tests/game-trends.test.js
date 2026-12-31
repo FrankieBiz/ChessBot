@@ -67,6 +67,18 @@ test("openings are grouped by colour, need three games, and keep unknown results
   assert.equal(openingResults(games(3, { result: null, accuracy: null })).white[0].score, null);
 });
 
+test("reviews from before openings were saved get theirs from the PGN's tags", () => {
+  const old = (i, tags) => game(i, { opening: undefined, pgn: `${tags}\n\n1. e4 c5 *` });
+  const results = openingResults([
+    old(1, '[Opening "Sicilian Defense: Najdorf Variation"]'),
+    old(2, '[ECOUrl "https://www.chess.com/openings/Sicilian-Defense-Open-2...d6-3.d4"]'),
+    old(3, '[ECO "B90"]\n[Opening "Sicilian Defense"]'),
+    old(4, '[Event "Casual"]'), old(5, '[Opening "<img src=x>"]'),
+  ]);
+  assert.deepEqual(results.white.map(({ name, games: count }) => [name, count]), [["Sicilian Defense", 3]]);
+  assert.deepEqual([results.named, results.unknown], [3, 2]);
+});
+
 test("a summary says when a game has no opening, and older ones say nothing", () => {
   const base = { gameKey: "g", reviewedAt: 1, date: "2026-11-01", color: "w", result: 1, decisions: [], accuracy: 80 };
   assert.equal(summarizeGame({ ...base, opening: "Ruy Lopez" }).opening, "Ruy Lopez");

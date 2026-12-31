@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { parseReviewGame } from "../analysis.js";
 import { clockText, clocksAt } from "../move-clocks.js";
 
-const timeControl = { base: 300, increment: 0 };
-const at = (whiteSeconds, blackSeconds) => ({ practicalContext: { timeControl, whiteSeconds, blackSeconds } });
+const at = (whiteSeconds, blackSeconds) => ({ clock: { base: 300, increment: 0, estimated: false, whiteSeconds, blackSeconds } });
 
 test("both strips show the clock as it stood at the move", () => {
   const positions = [at(null, null), at(299, null), at(299, 296), at(280, 296), at(280, 250)];
@@ -19,11 +19,16 @@ test("a move without a clock keeps the last known one", () => {
 
 test("a game without clocks shows none", () => {
   assert.equal(clocksAt([at(null, null), at(null, null)], 1), null);
-  assert.equal(clocksAt([{ practicalContext: null }, {}], 1), null);
-  // Clocks without a time control still show, once a side has moved.
-  const loose = [{ practicalContext: { timeControl: null, whiteSeconds: null, blackSeconds: null } },
-    { practicalContext: { timeControl: null, whiteSeconds: 80, blackSeconds: null } }];
-  assert.deepEqual(clocksAt(loose, 1), { w: 80, b: null });
+  assert.equal(clocksAt([{ clock: null }, {}], 1), null);
+});
+
+test("every game with clock comments shows them, whatever its time control", () => {
+  const pgn = (tag, first, second) => `${tag}\n\n1. e4 {[%clk ${first}]} e5 {[%clk ${second}]} *`;
+  const clocks = (tag, ...times) => clocksAt(parseReviewGame(pgn(tag, ...times)).positions, 1);
+  assert.deepEqual(clocks('[TimeControl "1800"]', "0:29:58", "0:29:51"), { w: 1798, b: 1800 });
+  assert.deepEqual(clocks('[TimeControl "5400+30"]', "1:30:25", "1:29:00"), { w: 5425, b: 5400 });
+  // Without a time control the starting time is a guess, so it isn't shown as a clock.
+  assert.deepEqual(clocks('[Event "Club"]', "0:01:20", "0:01:10"), { w: 80, b: null });
 });
 
 test("clocks round down and show tenths near the end", () => {

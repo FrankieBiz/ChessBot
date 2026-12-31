@@ -7,14 +7,14 @@ const SECONDS = { w: "whiteSeconds", b: "blackSeconds" };
  * Null when the game has no clocks at all. A move without a clock keeps that side's last known one.
  */
 export function clocksAt(positions, ply) {
-  const contexts = positions.map((position) => position?.practicalContext ?? null);
-  if (!contexts.some((context) => context && (Number.isFinite(context.whiteSeconds) || Number.isFinite(context.blackSeconds)))) return null;
+  const clocks = positions.map((position) => position?.clock ?? null);
+  if (!clocks.some((clock) => clock && (Number.isFinite(clock.whiteSeconds) || Number.isFinite(clock.blackSeconds)))) return null;
   const at = Math.max(0, Math.min(ply, positions.length - 1));
-  // Before a side's first move its clock shows the time the game started with.
-  const base = contexts.find((context) => context?.timeControl)?.timeControl.base ?? null;
+  // Before a side's first move its clock shows the time the game started with, when the PGN says what that was.
+  const base = clocks.find((clock) => clock && !clock.estimated)?.base ?? null;
   const read = (color) => {
     for (let index = at; index > 0; index--) {
-      const seconds = contexts[index]?.[SECONDS[color]];
+      const seconds = clocks[index]?.[SECONDS[color]];
       if (Number.isFinite(seconds)) return seconds;
     }
     return base;

@@ -1,4 +1,5 @@
 // Accuracy over time and results by opening, from the saved game summaries. Pure functions: no DOM, storage or clock.
+import { displayTagText, openingFromHeaders, readTags } from "./analysis.js";
 import { ACCURACY_MODEL_VERSION } from "./engine.js";
 
 /** The accuracy chart covers this many of the latest games. */
@@ -90,21 +91,30 @@ export function openingFamily(name) {
 // The two sites also differ in apostrophes and hyphens: "King's Indian Defense", "Kings Indian Defense".
 const familyKey = (family) => family.toLowerCase().replace(/['’]/g, "").replace(/-/g, " ").replace(/defence/g, "defense");
 
+/** A game's opening. Reviews from before it was saved still have their PGN, whose tags usually name it. */
+function openingOf({ opening, pgn }) {
+  if (typeof opening === "string") return opening;
+  const { tags } = readTags(pgn);
+  return displayTagText(openingFromHeaders(Object.fromEntries(tags.map(({ name, value }) => [name, value])))) || null;
+}
+
 /**
  * Results by opening for each colour, the most played first. Only openings with OPENING_MIN_GAMES games are listed.
  * `score` is the share of points from games with a known result, and `accuracy` covers games on the current scale;
- * either is null without such games. `unknown` counts reviews from before the opening was saved.
+ * either is null without such games. `unknown` counts reviews from before the opening was saved whose PGN
+ * doesn't name it either.
  */
 export function openingResults(summaries) {
   const groups = { w: new Map(), b: new Map() };
   let unknown = 0;
   let named = 0;
   for (const game of summaries) {
-    if (typeof game.opening !== "string") {
+    const opening = openingOf(game);
+    if (opening === null) {
       unknown++;
       continue;
     }
-    const family = openingFamily(game.opening);
+    const family = openingFamily(opening);
     if (!family || !groups[game.color]) continue;
     named++;
     const key = familyKey(family);

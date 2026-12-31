@@ -42,7 +42,7 @@ test('a game survives the trip: moves, players, ratings, result, clocks, move an
   assert.equal(game.orientation, 'b');
   const again = parseReviewGame(sharedGamePgn(game));
   assert.deepEqual(moves(again), moves(source));
-  assert.deepEqual(again.positions.map(({ practicalContext }) => practicalContext), source.positions.map(({ practicalContext }) => practicalContext));
+  assert.deepEqual(again.positions.map(({ clock }) => clock), source.positions.map(({ clock }) => clock));
   const { White, Black, WhiteElo, BlackElo, Result, TimeControl, Date: date } = again.headers;
   assert.deepEqual({ White, Black, WhiteElo, BlackElo, Result, TimeControl, date }, {
     White: 'Player1', Black: 'Player2', WhiteElo: '2389', BlackElo: '2498', Result: '1/2-1/2', TimeControl: '300+3', date: '2017.12.28',
@@ -67,7 +67,7 @@ test('an ordinary 80-move game fits in a link under 2,000 characters with its cl
   assert.match(url.slice(WEB_APP_URL.length), /^#g=1\.[A-Za-z0-9_-]+$/);
   assert.ok(url.length < MAX_LINK_LENGTH, `${url.length} characters`);
   const game = await decodeGame(sharedGameCode(new URL(url).hash));
-  assert.equal(game.clocks[159], source.positions[160].practicalContext.blackSeconds);
+  assert.equal(game.clocks[159], source.positions[160].clock.blackSeconds);
 });
 
 test('clock times are dropped before a link gets too long', async () => {

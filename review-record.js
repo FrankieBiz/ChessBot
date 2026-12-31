@@ -1,36 +1,16 @@
 // What a finished review leaves behind: the game's summary and puzzles for Practice, and its line in the games list.
 // The review page and the batch queue both save here. No DOM access; the storage area is passed in.
-import { displayTagText, effectiveGameResult } from "./analysis.js";
+import { displayTagText, effectiveGameResult, openingFromHeaders } from "./analysis.js";
 import { localDate, puzzlesFromDecisions } from "./deck.js";
 import { ACCURACY_MODEL_VERSION, computeGameAccuracy } from "./engine.js";
 import { siteOfGame } from "./game-sites.js";
 import { findBookMoves } from "./opening-book.js";
 import { reviewSummary } from "./player-games.js";
 import { rememberReviewSummary } from "./review-start.js";
-import { claimGameKey, loadTraining, saveReview } from "./training-store.js";
+import { claimGameKey, hasMoves, loadTraining, saveReview } from "./training-store.js";
 import { gameAccuracy, gameDate, summarizeGame, userDecisions, userResult } from "./weakness.js";
 
 export { REVIEW_INDEX_KEY } from "./review-start.js";
-
-function openingFromHeaders(headers) {
-  if (!headers) return "";
-  if (headers.Opening) return headers.Opening;
-  if (headers.ECOUrl) {
-    const slug = headers.ECOUrl.split("/openings/")[1];
-    if (slug) {
-      try {
-        return decodeURIComponent(slug)
-          .replace(/-/g, " ")
-          .replace(/\b\d+\.\.\.?\S*/g, "")
-          .replace(/\s+/g, " ")
-          .trim();
-      } catch {
-        // A malformed opening URL can appear in an imported PGN.
-      }
-    }
-  }
-  return headers.ECO ? `ECO ${headers.ECO}` : "";
-}
 
 /** The names, result and opening a game goes by, from its payload, PGN headers and moves. */
 export function describeGame({ payload = {}, headers = {}, positions }) {
@@ -97,7 +77,9 @@ export async function savePracticeReview({
   const data = await loadTraining(area);
   if (isStale()) return "stale";
   if (!data.writable) return "newer-data";
-  const previous = data.games.get(gameKey);
+  // A PGN copied before the game ended can sit under the same key. It is not a review of this game.
+  const saved = data.games.get(gameKey);
+  const previous = saved && hasMoves(saved, { initialFen, history }) ? saved : undefined;
   const game = {
     ...record.game,
     gameKey,
@@ -128,12 +110,14 @@ function sideAccuracy({ positions, moveReviews }, color) {
  * Remember a site game's accuracies and flagged moves, so the games list can show them. A pasted PGN has no row in
  * any list and is skipped. Resolves to the whole index, or null when nothing was written.
  */
-export async function saveReviewIndex({ area, gameId, positions, moveReviews, depth, now = () => Date.now(), isStale = () => false }) {
+export async function saveReviewIndex({
+  area, gameId, positions, moveReviews, depth, now = () => Date.now(), isStale = () => false, onlyNew = false,
+}) {
   if (!siteOfGame(gameId)) return null;
   const review = { positions, moveReviews };
   const summary = reviewSummary({
     ...review, accuracy: { w: sideAccuracy(review, "w"), b: sideAccuracy(review, "b") }, depth, reviewedAt: now(),
   });
   // One shared record: a queued review and the open game's can finish together, and neither may drop the other's entry.
-  return rememberReviewSummary(area, gameId, summary, isStale);
+  return rememberReviewSummary(area, gameId, summary, { isStale, onlyNew });
 }

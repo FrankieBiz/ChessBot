@@ -99,7 +99,7 @@ const extension = globalThis.browser ?? globalThis.chrome;
 const trainingArea = extension?.storage?.local ?? webStorageArea(pageStorage());
 // "Stockfish 19", or "Stockfish 19 lite" in the web version: named wherever the page describes the engine or its depth.
 const ENGINE_NAME = STOCKFISH.name;
-const depthText = (depth) => (EDITION === "web" ? `${ENGINE_NAME}, depth ${depth}` : `Depth ${depth}`);
+const depthText = (depth, engine = state.reviewEngine) => (EDITION === "web" ? `${engine}, depth ${depth}` : `Depth ${depth}`);
 const APP_VERSION = extension?.runtime?.getManifest?.().version ?? (WEB_VERSION ? `${WEB_VERSION} (web)` : undefined);
 const SVG_NS = "http://www.w3.org/2000/svg";
 // Arrow kinds for a line played on the board or a variation's best move. Every engine arrow uses the shape layer.
@@ -213,8 +213,6 @@ const state = {
   openingDeparturePly: -1,
   openingReentryPly: -1,
   evals: [],
-  // The depth the review on screen was searched at. The picker can change without a new review.
-  reviewDepth: null,
   moveReviews: [],
   // Per ply: the engine comparison behind moveReviews, and the first root search used for peer predictions.
   comparisons: [],
@@ -256,8 +254,10 @@ const state = {
   invitation: { kind: "pending" },
   // Every move has a grade. Deeper checks may still change some of them.
   graded: false,
-  // The depth of the review on the page. A cached review can be deeper than the depth asked for.
+  // The depth of the review on the page. The picker can change without a new review, and a cached one can be deeper.
   reviewDepth: null,
+  // The engine behind it: the example's isn't always this page's own.
+  reviewEngine: ENGINE_NAME,
   // The reader has pressed, stepped or picked something since the review began, so nothing moves by itself any more.
   readerActed: false,
   // `shown`: the move last opened or offered. `changed`: a deeper check replaced an earlier answer. `watch`: the leading candidates still being checked. `fixed`: they settled.
@@ -340,7 +340,7 @@ function badgeTextColor(hex) {
 /** A bug-report link with the version, browser and engine count. It contains no game data. */
 function reportUrl(error = "", engines = null) {
   return problemReportUrl({
-    version: APP_VERSION, userAgent: navigator.userAgent, engines, error,
+    version: APP_VERSION, userAgent: navigator.userAgent, engines, error, edition: EDITION,
   });
 }
 
@@ -2272,9 +2272,9 @@ function restoreReview(snapshot) {
 
 /**
  * Review the loaded game, from the cache when it has this game at this depth or deeper. `fresh` always searches, and
- * `snapshot` is a finished review to show as it is.
+ * `snapshot` is a finished review to show as it is, made by `engineName`.
  */
-async function runFullAnalysis({ fresh = false, snapshot = null } = {}) {
+async function runFullAnalysis({ fresh = false, snapshot = null, engineName = ENGINE_NAME } = {}) {
   if (!state.positions.length || state.isAnalyzing) return;
 
   const runId = ++state.analysisRunId;
@@ -2289,6 +2289,7 @@ async function runFullAnalysis({ fresh = false, snapshot = null } = {}) {
   updateExportButtons();
   const depth = Number(dom.depthSelect.value) || 16;
   state.reviewDepth = depth;
+  state.reviewEngine = snapshot ? engineName : ENGINE_NAME;
   renderDepthMenu();
 
   cancelDeepCheck();
@@ -2472,7 +2473,8 @@ async function runFullAnalysis({ fresh = false, snapshot = null } = {}) {
     if (!cached) announceReview(`Review complete.${state.lead.offer ? ` ${invitationText()}` : ""}`);
     // One after the other: the practice save may prune to make room, and the index write must not take that room.
     saves.push(recordReviewedGame(runId, reviewDepth).then(() => recordReviewIndex(runId, reviewDepth)).then(refreshSavedPuzzles));
-    webEdition.reviewFinished();
+    // The example comes from the full engine, so the line about the smaller one would be wrong there.
+    if (state.reviewEngine === ENGINE_NAME) webEdition.reviewFinished();
   } catch (err) {
     if (runId !== state.analysisRunId) return;
     pool?.abort();
@@ -2772,7 +2774,7 @@ async function checkCurrentDecision() {
       `${review.classification.label} → ${deeper.classification.label}`;
     const evidence = { stable: "Two deeper comparisons agree", single: "One deeper comparison", borderline: "Grade still uncertain" };
     state.deepChecks.set(ply, {
-      status: `${depthText(deeper.depth)} · ${change} · ${deeper.winLoss.toFixed(1)} of 100 in winning chances lost. ${evidence[deeper.searchConfidence]}.`,
+      status: `${depthText(deeper.depth, ENGINE_NAME)} · ${change} · ${deeper.winLoss.toFixed(1)} of 100 in winning chances lost. ${evidence[deeper.searchConfidence]}.`,
       line: pvToSan(before.fen, comparison.root.pv),
       pv: comparison.root.pv.slice(0, 6),
     });
@@ -4854,7 +4856,7 @@ dom.pastePgnBtn.addEventListener("click", () => openStart());
 
 /** The example: a finished review shipped with ChessBot, so its first screen needs no engine and no network. */
 async function openExample() {
-  const { payload, packed } = EXAMPLE_REVIEW;
+  const { payload, packed, engineName } = EXAMPLE_REVIEW;
   if (!loadGameFromPayload({ ...payload, example: true }).ok) return;
   startPanel.close();
   let snapshot = null;
@@ -4864,7 +4866,7 @@ async function openExample() {
   } catch (error) {
     console.warn("ChessBot: the example review could not be read", error);
   }
-  runFullAnalysis({ snapshot });
+  runFullAnalysis({ snapshot, engineName });
 }
 
 // The button on Lichess is off until the player asks for it: the browser then asks for access to lichess.org.
@@ -5420,7 +5422,7 @@ function buildAnnotatedPgn() {
   }
   return annotatedPgn({
     headers: state.gameHeaders ?? {}, moves,
-    annotator: annotatorTag({ version: APP_VERSION, engine: ENGINE_NAME, depth: state.reviewDepth }),
+    annotator: annotatorTag({ version: APP_VERSION, engine: state.reviewEngine, depth: state.reviewDepth }),
   });
 }
 
@@ -5495,7 +5497,7 @@ const shareDialog = createShareDialog({
     white: state.gameMeta.white, black: state.gameMeta.black, result: state.gameMeta.result, opening: state.gameMeta.opening,
     timeControl: state.gameMeta.timeControl, accuracy: state.gameAccuracy, orientation: state.orientation,
     colors: boardColors(), spriteUrl: `./vendor/cm-chessboard/assets/${PIECE_SETS[state.pieceSet]}`,
-    note: EDITION === "web" ? `Reviewed with ${ENGINE_NAME}` : undefined,
+    note: EDITION === "web" ? `Reviewed with ${state.reviewEngine}` : undefined,
     momentOf: (ply) => {
       const review = state.moveReviews[ply];
       if (!review) return null;

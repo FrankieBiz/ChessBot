@@ -40,7 +40,7 @@ A game you have reviewed opens again at once. **Share** makes a picture of the t
 
 **On Chess.com.** Finish a game, then select **ChessBot Review** beside Chess.com's own review button, or the ChessBot button in the toolbar. If Chess.com hasn't published the game yet, ChessBot keeps checking and opens it when it appears.
 
-**On Lichess.** Select the ChessBot toolbar button and type your Lichess name to see your recent games, or paste a game link. To get a **ChessBot Review** button on finished Lichess games too, turn it on in ChessBot. Your browser asks for permission first.
+**On Lichess.** Select the ChessBot toolbar button, choose **Lichess** and type your name there to see your recent games, or paste a game link. To get a **ChessBot Review** button on finished Lichess games too, turn it on in ChessBot. Your browser asks for permission first.
 
 **With a PGN.** Paste it into the same box on the start screen. You can copy or download any review as an annotated PGN.
 

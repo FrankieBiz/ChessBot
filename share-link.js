@@ -55,8 +55,8 @@ export function gameToShare({
 }) {
   const played = positions.slice(1);
   const { fen, searchOptions } = positions[0];
-  const clocks = played.map(({ move, practicalContext }) => {
-    const seconds = practicalContext?.[move.color === "w" ? "whiteSeconds" : "blackSeconds"];
+  const clocks = played.map(({ move, clock }) => {
+    const seconds = clock?.[move.color === "w" ? "whiteSeconds" : "blackSeconds"];
     return Number.isFinite(seconds) ? seconds : null;
   });
   return {

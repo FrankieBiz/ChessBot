@@ -4,6 +4,8 @@ import {
   BATCH_KEY, BATCH_MAX_AGE_MS, BATCH_VERSION, createBatchLock, createBatchReview, isOwnList, readStoredBatch, selectRows, timeClassesIn,
 } from "../batch-review.js";
 import { parseReviewGame } from "../analysis.js";
+import { EngineCrash } from "../engine.js";
+import { EnginePool } from "../engine-pool.js";
 import { snapshotReview } from "../review-cache.js";
 import { REVIEW_INDEX_KEY } from "../review-record.js";
 import { loadTraining } from "../training-store.js";
@@ -32,7 +34,7 @@ function setup({ area = memoryArea(), lock = sharedLock(), cache = new Map(), cr
   const batch = createBatchReview({
     area, lock, engineId: "sf",
     createPool: createPool ?? (() => {
-      const pool = { closed: false, startError: null, abort() { this.closed = true; } };
+      const pool = { closed: false, failure: null, abort() { this.closed = true; } };
       pools.push(pool);
       return pool;
     }),
@@ -215,9 +217,12 @@ test("when Stockfish can't start, the batch waits with the reason instead of fai
   let broken = true;
   const search = fakeReview();
   const { batch, until } = setup({
-    createPool: () => ({ closed: false, startError: broken ? new Error("Stockfish could not be loaded.") : null, abort() { this.closed = true; } }),
+    // The real pool, so a change to how it reports a failure shows up here.
+    createPool: () => new EnginePool(() => ({
+      init: async () => { if (broken) throw new Error("Stockfish could not be loaded."); }, terminate() {},
+    }), 2),
     review: async (job) => {
-      if (job.pool.startError) throw job.pool.startError;
+      await job.pool.run(async () => {});
       return search(job);
     },
   });
@@ -229,6 +234,47 @@ test("when Stockfish can't start, the batch waits with the reason instead of fai
   batch.resume();
   const done = await until(isDone);
   assert.deepEqual([done.finished, done.failed.length, done.error], [2, 0, ""]);
+});
+
+test("a game that keeps stopping Stockfish is passed over after one more try", async () => {
+  const search = fakeReview();
+  const { batch, until } = setup({
+    createPool: () => new EnginePool(() => ({ init: async () => {}, terminate() {} }), 1),
+    review: async (job) => {
+      await job.pool.run(async () => { if (job.positions.length === 2) throw new EngineCrash("Stockfish stopped working."); });
+      return search(job);
+    },
+  });
+  await batch.start({ player: ME, own: true, rows: [row(1, { moves: "1. e4 *", opponent: "Crasher" }), row(2), row(3)] });
+  assert.equal((await until(({ phase }) => phase === "paused")).error, "Stockfish stopped working.");
+  batch.resume();
+  const done = await until(isDone);
+  assert.deepEqual([done.finished, done.failed.map(({ opponent }) => opponent)], [3, ["Crasher"]]);
+});
+
+test("a PGN copied before the game ended doesn't count as its review", async () => {
+  const early = setup();
+  await early.batch.start({ player: ME, own: true, rows: [row(1, { moves: "1. e4 *" })], depth: 16 });
+  await early.until(isDone);
+  const run = setup({ area: early.area });
+  await run.batch.start({ player: ME, own: true, rows: [row(1)], depth: 12 });
+  assert.equal((await run.until(isDone)).skipped, 0);
+  assert.equal((await loadTraining(run.area)).games.get("chesscom:1").pgn, row(1).payload.pgn, "the finished game replaces it, even at a lower depth");
+});
+
+test("a skipped game missing from the games list gets its line there, and a listed one keeps its own", async () => {
+  const first = setup({ errors: () => [3] });
+  await first.batch.start({ player: ME, own: true, rows: [row(1), row(2)] });
+  await first.until(isDone);
+  const listed = first.area.data.get(REVIEW_INDEX_KEY);
+  first.area.data.set(REVIEW_INDEX_KEY, { 2: listed["2"] });
+  const again = setup({ area: first.area });
+  await again.batch.start({ player: ME, own: true, rows: [row(1), row(2)] });
+  assert.equal((await again.until(isDone)).skipped, 2);
+  const now = first.area.data.get(REVIEW_INDEX_KEY);
+  assert.deepEqual(now["2"], listed["2"]);
+  assert.deepEqual(now["1"].flagged, { w: listed["1"].flagged.w, b: null });
+  assert.ok(Math.abs(now["1"].accuracy.w - listed["1"].accuracy.w) < 0.1);
 });
 
 test("pause stops the engines at once and resume starts that game again", async () => {
@@ -387,6 +433,18 @@ test("turning the offer down forgets the queue without a summary", async () => {
   await settled();
   assert.equal(batch.snapshot().phase, "idle");
   assert.equal(area.data.has(BATCH_KEY), false);
+});
+
+test("turning down an offer another tab has since continued leaves that tab's queue alone", async () => {
+  const area = await interrupted();
+  const lock = sharedLock();
+  const { batch } = setup({ area, lock });
+  await batch.offerStored();
+  await lock.acquire();
+  await batch.cancel();
+  assert.equal(batch.snapshot().phase, "idle");
+  assert.equal(area.data.has(BATCH_KEY), true);
+  assert.equal(lock.held, true);
 });
 
 test("an offer another tab has already finished is gone, and a queue running elsewhere isn't offered", async () => {

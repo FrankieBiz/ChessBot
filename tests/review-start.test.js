@@ -146,6 +146,8 @@ test("two tabs that finish at once both keep their entry in the reviewed-games i
   // A stored value that isn't an index is replaced, not spread.
   const junk = new MemoryArea({ gamesReviewIndex: "junk" });
   assert.deepEqual(await rememberReviewSummary(junk, "5", { reviewedAt: 1 }), { 5: { reviewedAt: 1 } });
+  assert.deepEqual(await rememberReviewSummary(junk, "5", { reviewedAt: 9 }, { onlyNew: true }), { 5: { reviewedAt: 1 } });
+  assert.deepEqual(await rememberReviewSummary(junk, "5", { reviewedAt: 9 }), { 5: { reviewedAt: 9 } });
 });
 
 test("a pasted game joins the recent list once, with the names it had on the page", async () => {

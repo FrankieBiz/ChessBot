@@ -390,7 +390,7 @@ export async function gameKeyFor({ gameId, headers, initialFen, history }) {
 }
 
 /** True when a stored game has exactly these moves. An unreadable record has nothing worth keeping apart. */
-function hasMoves(game, { initialFen, history }) {
+export function hasMoves(game, { initialFen, history }) {
   try {
     const { searchOptions } = parseReviewGame(game.pgn).positions.at(-1);
     return searchOptions.initialFen === initialFen && searchOptions.history.join(" ") === history.join(" ");

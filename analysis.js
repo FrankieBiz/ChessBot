@@ -96,6 +96,27 @@ const readTagValue = (value, sentinel) => typeof value === "string"
   ? unescapeTag(value, sentinel).replaceAll(sentinel, '"')
   : value;
 
+/** The opening a PGN names in its tags: Lichess writes it out, Chess.com links to it. Empty when neither did. */
+export function openingFromHeaders(headers) {
+  if (!headers) return "";
+  if (headers.Opening) return headers.Opening;
+  if (headers.ECOUrl) {
+    const slug = headers.ECOUrl.split("/openings/")[1];
+    if (slug) {
+      try {
+        return decodeURIComponent(slug)
+          .replace(/-/g, " ")
+          .replace(/\b\d+\.\.\.?\S*/g, "")
+          .replace(/\s+/g, " ")
+          .trim();
+      } catch {
+        // A malformed opening URL can appear in an imported PGN.
+      }
+    }
+  }
+  return headers.ECO ? `ECO ${headers.ECO}` : "";
+}
+
 /**
  * The PGN's tag pairs, read in one pass: { tags: [{ name, value }], severalGames }. Comments ({...}, ; to end of
  * line, % lines) are skipped, quoted values are read with their escapes, and whitespace between tokens may include

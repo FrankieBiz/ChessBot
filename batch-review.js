@@ -8,13 +8,14 @@ import { parseReviewGame } from "./analysis.js";
 import { recurringMistakes, mistakeText } from "./batch-summary.js";
 import { localDate, puzzleId } from "./deck.js";
 import { ACCURACY_MODEL_VERSION } from "./engine.js";
-import { TIME_CLASSES } from "./player-games.js";
+import { siteOfGame } from "./game-sites.js";
+import { TIME_CLASSES, pickFlaggedMove } from "./player-games.js";
 import { snapshotReview } from "./review-cache.js";
 import { describeGame, practiceRecord, savePracticeReview, saveReviewIndex } from "./review-record.js";
 import { runReview } from "./review-run.js";
 import { scoreGame } from "./review-scoring.js";
-import { practiceSaveNotice } from "./review-start.js";
-import { gameKeyFor, gameStorageKey, loadTraining, puzzleStorageKey } from "./training-store.js";
+import { practiceSaveNotice, rememberReviewSummary } from "./review-start.js";
+import { gameKeyFor, gameStorageKey, hasMoves, loadTraining, puzzleStorageKey } from "./training-store.js";
 
 export const BATCH_KEY = "batchReview";
 export const BATCH_VERSION = 1;
@@ -294,10 +295,12 @@ export function createBatchReview({
     const gameKey = await gameKeyFor({ gameId: item.payload.gameId, initialFen, history });
 
     if (own.own) {
-      const saved = await savedFindings(gameKey, item, positions, own.depth);
+      const saved = await savedReview(gameKey, item, positions, own.depth);
       if (stopped()) return;
       if (saved) {
-        await settle(item, "skipped", { findings: saved });
+        await listSaved(item, saved);
+        if (own !== batch) return;
+        await settle(item, "skipped", { findings: saved.findings });
         return;
       }
     }
@@ -311,10 +314,12 @@ export function createBatchReview({
         results = await search(positions, own.depth, stopped);
       } catch (failure) {
         if (stopped()) return;
-        const cannotStart = Boolean(pool?.startError);
+        const noEngine = Boolean(pool?.failure);
         closePool();
-        if (cannotStart) {
-          // Every later game would fail the same way, so wait for the player instead of failing them all.
+        // Every later game would fail the same way, so wait for the player instead of failing them all. A game that
+        // has stopped the engines before may be the cause: the second time it is passed over.
+        if (noEngine && !item.stoppedEngines) {
+          item.stoppedEngines = true;
           phase = "paused";
           error = failure.message;
           current = null;
@@ -355,9 +360,8 @@ export function createBatchReview({
       }
     }
     try {
-      // A deeper review was saved while this one ran, and it wrote its own line in the list.
-      const index = deeperSaved ? null
-        : await saveReviewIndex({ area, gameId: item.payload.gameId, positions, moveReviews, depth, now });
+      // A deeper review was saved while this one ran: its own line in the list stays.
+      const index = await saveReviewIndex({ area, gameId: item.payload.gameId, positions, moveReviews, depth, now, onlyNew: deeperSaved });
       if (index) onIndex(index);
     } catch {
       // The list simply shows the game as unreviewed.
@@ -410,15 +414,18 @@ export function createBatchReview({
   });
 
   /** What Practice already knows about this game, when its review is at least as deep and on the current scale. */
-  async function savedFindings(gameKey, item, positions, depth) {
+  async function savedReview(gameKey, item, positions, depth) {
     try {
       const key = gameStorageKey(gameKey);
       const game = (await area.get(key))?.[key];
       if (!game || game.color !== item.color || !(game.depth >= depth) || game.accuracyVersion !== ACCURACY_MODEL_VERSION) return null;
+      // A PGN copied before the game ended is not a review of the finished game.
+      const { initialFen, history } = positions.at(-1).searchOptions;
+      if (!hasMoves(game, { initialFen, history })) return null;
       const mistakes = (game.mistakes ?? []).filter(({ ply }) => positions[ply]?.move);
       const keyOf = ({ ply }) => puzzleStorageKey(puzzleId(gameKey, ply));
       const puzzles = mistakes.length ? await area.get(mistakes.map(keyOf)) : {};
-      return {
+      const findings = {
         decisions: game.decisions ?? 0,
         mistakes: mistakes.map((mistake) => {
           const puzzle = puzzles[keyOf(mistake)];
@@ -428,9 +435,29 @@ export function createBatchReview({
           };
         }),
       };
+      const flagged = pickFlaggedMove(mistakes.map((mistake) => {
+        const { number, color, san } = positions[mistake.ply].move;
+        const { grade, gradeLabel: label, winLoss } = puzzles[keyOf(mistake)] ?? {};
+        return { ply: mistake.ply, number, color, san, grade, label, winLoss };
+      }), item.color);
+      if (flagged) delete flagged.winLoss;
+      return { game, flagged, findings };
     } catch {
       // Unreadable practice data: review the game instead of guessing.
       return null;
+    }
+  }
+
+  /** A game first reviewed from a pasted PGN has no line in the games list yet. Give it one from what was saved. */
+  async function listSaved({ color, payload: { gameId } }, { game, flagged }) {
+    if (!siteOfGame(gameId)) return;
+    const oneSide = (value) => ({ w: null, b: null, [color]: value ?? null });
+    try {
+      onIndex(await rememberReviewSummary(area, gameId, {
+        accuracy: oneSide(game.accuracy), flagged: oneSide(flagged), depth: game.depth, reviewedAt: game.reviewedAt ?? null,
+      }, { onlyNew: true }));
+    } catch {
+      // The list simply shows the game as unreviewed.
     }
   }
 
@@ -582,6 +609,12 @@ export function createBatchReview({
     async cancel() {
       if (["idle", "done", "stopping"].includes(phase)) return;
       const offered = phase === "offer";
+      // The offer can be out of date: another tab may have continued this queue, and it is that tab's now.
+      if (offered && !await acquire()) {
+        reset();
+        changed();
+        return;
+      }
       phase = "stopping";
       interrupt();
       changed();

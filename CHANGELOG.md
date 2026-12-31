@@ -8,7 +8,7 @@ ChessBot 4.0 works with Lichess as well as Chess.com, runs in the browser withou
 
 ### Added
 
-- **Lichess.** Type a Lichess name to see that player's recent games, or paste a link to a game. Lichess games get the same review, practice and Weaknesses as Chess.com games. You can also turn on a **ChessBot Review** button for finished games on Lichess. It is off until you do, and your browser asks for permission first.
+- **Lichess.** Choose Lichess and type a name to see that player's recent games, or paste a link to a game. Lichess games get the same review, practice and Weaknesses as Chess.com games. You can also turn on a **ChessBot Review** button for finished games on Lichess. It is off until you do, and your browser asks for permission first.
 - **One box to start.** The start screen takes a player's name, a game link or a PGN, from either site. If you have no game at hand, open the example review. It is there at once.
 - **What if they take?** Sometimes the better move seems to lose a piece. This button plays the capture and shows what happens next.
 - **Review many games in one go.** Pick your last 10 or 20 games and let ChessBot work through them. You can pause and carry on later. At the end, **What keeps happening** shows the mistakes that repeat. These reviews use a faster, shallower search, and opening a game gives it the full one.

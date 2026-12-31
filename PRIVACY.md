@@ -51,7 +51,7 @@ A game opened from a shared link is not saved for practice.
 ## What ChessBot reads on web pages
 
 - **Chess.com.** ChessBot reads a page only to add the ChessBot Review button once a game is over and, when you select it, to read the game ID and the usernames.
-- **Lichess.** The button on Lichess is off until you turn it on and the browser asks for your permission. Then ChessBot reads the address of the page to find the game ID, and whether the game is over, so that it can add the button. You can take the permission back at any time in your browser's extension settings. Lichess lookups by name or link work without it.
+- **Lichess.** The button on Lichess is off until you turn it on and the browser asks for your permission. Then ChessBot reads the address of the page to find the game ID, and whether the game is over, so that it can add the button. When you press it, ChessBot also reads the username you are signed in with on that page, to tell which side you played. You can take the permission back at any time in your browser's extension settings. Lichess lookups by name or link work without it.
 - **The toolbar button.** When you select it, ChessBot reads the address of the page you are on to see whether it is a game. It has no access to other sites, except an AI endpoint you allow.
 
 ChessBot does not offer a review during a live game.

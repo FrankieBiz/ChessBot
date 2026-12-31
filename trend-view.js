@@ -144,8 +144,8 @@ function openingsSection(games) {
   }
   if (unknown) {
     parts.push(el("p", "report-empty", unknown === 1
-      ? "1 game was reviewed before openings were saved. Review it again to add its opening."
-      : `${unknown} games were reviewed before openings were saved. Review them again to add their openings.`));
+      ? "1 older game has no opening name saved. Open it again to add its opening."
+      : `${unknown} older games have no opening name saved. Open one again to add its opening.`));
   }
   return section("Results by opening", ...parts);
 }

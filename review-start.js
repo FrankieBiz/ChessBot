@@ -31,12 +31,17 @@ export function pastedGame(payload, { key, white, black }) {
   return { ...payload, gameId: `pasted:${key}`, white: { username: white }, black: { username: black } };
 }
 
-/** Add one finished review to the index the games lists read. Resolves to the index as stored; rejects when it can't. */
-export function rememberReviewSummary(area, gameId, summary, isStale = () => false) {
+/**
+ * Add one finished review to the index the games lists read. With `onlyNew`, a game already listed keeps its entry.
+ * Resolves to the index as stored; rejects when it can't.
+ */
+export function rememberReviewSummary(area, gameId, summary, { isStale = () => false, onlyNew = false } = {}) {
   return withPracticeLock(async () => {
     const stored = (await area.get(REVIEW_INDEX_KEY))[REVIEW_INDEX_KEY];
     if (isStale()) return null;
-    const index = pruneReviewIndex({ ...(stored && typeof stored === "object" ? stored : {}), [String(gameId)]: summary });
+    const listed = stored && typeof stored === "object" ? stored : {};
+    if (onlyNew && listed[String(gameId)]) return listed;
+    const index = pruneReviewIndex({ ...listed, [String(gameId)]: summary });
     await area.set({ [REVIEW_INDEX_KEY]: index });
     return index;
   });
