@@ -93,6 +93,7 @@ export function createStartPanel({ clients, on }) {
     dom.finding.classList.toggle("hidden", !finding);
     dom.form.classList.toggle("hidden", finding);
     dom.more.classList.toggle("hidden", finding);
+    dom.accounts.classList.toggle("hidden", finding || !Object.keys(accounts).length);
   }
 
   function stopFinding() {
@@ -173,7 +174,7 @@ export function createStartPanel({ clients, on }) {
       button.addEventListener("click", () => on.player({ name, site: id }));
       return button;
     }));
-    dom.accounts.classList.toggle("hidden", !Object.keys(accounts).length);
+    dom.accounts.classList.toggle("hidden", !Object.keys(accounts).length || !dom.finding.classList.contains("hidden"));
     // One primary action: with an account, its games come first and the box is the other way in.
     dom.submit.classList.toggle("btn-primary", !Object.keys(accounts).length);
     dom.submit.classList.toggle("btn-secondary", Boolean(Object.keys(accounts).length));
