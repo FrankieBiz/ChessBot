@@ -7,7 +7,6 @@ import {
 } from "./board-setup.js";
 import { evalScale, firstSentence, gradeTone, moveActions, openingInvitation } from "./review-guide.js";
 import {
-  ACCURACY_MODEL_VERSION,
   CLASSIFICATIONS,
   StockfishEngine,
   computeACPL,
@@ -23,14 +22,17 @@ import {
 } from "./coach.js";
 
 import {
-  analyzeGamePosition, compareRootMoves, deepCheckDecision, displayTagText, effectiveGameResult, parseReviewGame, scoreDecision, terminalPosition,
+  analyzeGamePosition, compareRootMoves, deepCheckDecision, parseReviewGame, scoreDecision, terminalPosition,
 } from "./analysis.js";
 import { EnginePool, enginePoolSize } from "./engine-pool.js";
 import { runReview } from "./review-run.js";
+import { parseUci, pvToSan, scoreMove } from "./review-scoring.js";
+import { createBatchReview, isOwnList } from "./batch-review.js";
+import { createBatchUi } from "./batch-ui.js";
+import { REVIEW_INDEX_KEY, describeGame, savePracticeReview, saveReviewIndex } from "./review-record.js";
 import { createReviewCache, snapshotFits, snapshotReview, unpackSnapshot } from "./review-cache.js";
 import { AI_PRESETS, CoachError, CoachRequests, coachEndpoint, coachErrorMessage, coachFetchError, coachReplyText, coachRequestBody, migrateCoachSettings } from "./coach-api.js";
-import { coachEvidence } from "./coach-evidence.js";
-import { findTactic, reviewTactics } from "./motifs.js";
+import { findTactic } from "./motifs.js";
 import { captureGain, describeThreat, lineSteps, threatFen } from "./lines.js";
 import {
   BOARD_PREF_DEFAULTS, BOARD_PREF_KEYS, BOARD_THEMES, applyBoardPrefsToRoot, boardPrefChanges, normalizeBoardPref,
@@ -40,21 +42,19 @@ import {
   arrowLine, arrowParts, buildSvg, legendParts, lineArrowKind, makeShape, shapeColor, squareAt, squareCenter, toggleShape,
 } from "./board-shapes.js";
 import { annotatedPgn, GRADE_NAG, mistakeComment, pgnFileName, swingText } from "./annotated-pgn.js";
-import { explainError } from "./coach-reasons.js";
 import { problemReportUrl } from "./report.js";
 import {
   advantagePoints, areaPath, formatSeconds, linePath, moveLabel, moveTimes, phaseDivisions, plyAt,
 } from "./eval-chart.js";
-import { bookForReview, findBookMoves } from "./opening-book.js";
 import { BOOK_MAX_PLY } from "./opening-book-data.js";
 import { OPENING_EXPLORER_SAMPLE, openingChoices } from "./opening-explorer.js";
-import { comparePersonalPerformance, peerDecisionPrediction, peerPerformance } from "./performance.js";
+import { comparePersonalPerformance, peerPerformance } from "./performance.js";
 import { trainingPriority } from "./practical-model.js";
 import { computeDecisionQuality } from "./decision-quality.js";
 import { drillHint, drillPrompt, drillRejection, drillSuccess, judgeDrillAttempt } from "./drills.js";
-import { dueCount, localDate, puzzlesFromDecisions } from "./deck.js";
-import { confirmedSide, gameAccuracy, gameDate, summarizeGame, userDecisions, userResult } from "./weakness.js";
-import { gameKeyFor, loadTraining, saveReview, webStorageArea } from "./training-store.js";
+import { dueCount, localDate } from "./deck.js";
+import { confirmedSide } from "./weakness.js";
+import { gameKeyFor, loadTraining, webStorageArea } from "./training-store.js";
 import { describeVariation, moveToUci, parseUciMove, replayVariation } from "./variation.js";
 import {
   HUMAN_MOVE_SEARCH_DEPTH, candidateCpScores, candidateScores, forecastHumanMoves, humanContext, moveFeatureRows,
@@ -69,8 +69,7 @@ import { ANONYMOUS, LichessError } from "./lichess-games.js";
 import { createStartPanel } from "./start-panel.js";
 import { EXAMPLE_REVIEW } from "./example-review.js";
 import {
-  ChessComError, TIME_CLASSES, flaggedMoveText, initialsFor, pruneReviewIndex,
-  reviewSummary, tally,
+  ChessComError, TIME_CLASSES, flaggedMoveText, initialsFor, tally,
 } from "./player-games.js";
 
 const extension = globalThis.browser ?? globalThis.chrome;
@@ -790,37 +789,6 @@ moreDepthSelect?.addEventListener("change", () => {
 });
 setupMenu(document.getElementById("boardMenuBtn"), document.getElementById("boardMenu"));
 
-function parseUci(uci) {
-  if (!uci || uci.length < 4) return null;
-  return {
-    from: uci.slice(0, 2),
-    to: uci.slice(2, 4),
-    promotion: uci.length >= 5 ? uci[4].toLowerCase() : undefined,
-  };
-}
-
-function pvToSan(fen, pvUci, maxMoves = 6) {
-  if (!fen || !Array.isArray(pvUci) || pvUci.length === 0) return "";
-  const sim = new Chess(fen);
-  const out = [];
-  for (let i = 0; i < Math.min(pvUci.length, maxMoves); i++) {
-    const parsed = parseUci(pvUci[i]);
-    if (!parsed) break;
-    try {
-      const m = sim.move({
-        from: parsed.from,
-        to: parsed.to,
-        promotion: parsed.promotion || "q",
-      });
-      if (!m) break;
-      out.push(m.san);
-    } catch {
-      break;
-    }
-  }
-  return out.join(" ");
-}
-
 function applyUciToFen(fen, uci) {
   const parsed = parseUci(uci);
   if (!parsed) return null;
@@ -835,26 +803,6 @@ function applyUciToFen(fen, uci) {
   } catch {
     return null;
   }
-}
-
-function extractOpeningName(headers) {
-  if (!headers) return "";
-  if (headers.Opening) return headers.Opening;
-  if (headers.ECOUrl) {
-    const slug = headers.ECOUrl.split("/openings/")[1];
-    if (slug) {
-      try {
-        return decodeURIComponent(slug)
-          .replace(/-/g, " ")
-          .replace(/\b\d+\.\.\.?\S*/g, "")
-          .replace(/\s+/g, " ")
-          .trim();
-      } catch {
-        // A malformed opening URL can appear in an imported PGN.
-      }
-    }
-  }
-  return headers.ECO ? `ECO ${headers.ECO}` : "";
 }
 
 /** Put a position on the board. Every position change goes through here so drawings and the threat follow it. */
@@ -1284,11 +1232,7 @@ function loadGameFromPayload(payload) {
   state.analysisRunId++;
   state.isAnalyzing = false;
 
-  const whiteName = displayTagText(payload.white?.username || headers.White, "White");
-  const blackName = displayTagText(payload.black?.username || headers.Black, "Black");
-  const result = effectiveGameResult(headers, positions);
-  const bookMoves = findBookMoves(positions);
-  const opening = displayTagText(extractOpeningName(headers)) || bookMoves.findLast((match) => match?.name)?.name || "";
+  const { whiteName, blackName, result, bookMoves, opening } = describeGame({ payload, headers, positions });
   // Trust the signed-in account or saved username over the page's bottom player when choosing a side.
   const knownSide = confirmedSide({
     colorConfirmed: payload.colorConfirmed,
@@ -1521,7 +1465,6 @@ function stripButtonFor(handle) {
 // ── Games by a player, in the inspector ────────────────────────────────────────────────────────────
 // Nonmodal: the board keeps its position until a game is chosen. Opening remembers the review tab and move;
 // closing before choosing a game restores both. A game opened from the list keeps one way back to its row.
-const REVIEW_INDEX_KEY = "gamesReviewIndex";
 const games = {
   open: false,
   site: DEFAULT_SITE,
@@ -1567,21 +1510,21 @@ async function loadReviewIndex() {
 
 /** Remember a finished review's accuracies and flagged moves, so the games list can show them. */
 async function recordReviewIndex(runId, depth) {
-  const meta = state.gameMeta;
-  if (!siteOfGame(meta?.gameId)) return;
-  const summary = reviewSummary({
-    positions: state.positions, moveReviews: state.moveReviews, accuracy: state.gameAccuracy, depth, reviewedAt: Date.now(),
-  });
+  if (state.gameMeta?.example) return;
   try {
-    const stored = (await trainingArea.get(REVIEW_INDEX_KEY))?.[REVIEW_INDEX_KEY] ?? {};
-    if (runId !== state.analysisRunId) return;
-    const index = pruneReviewIndex({ ...stored, [String(meta.gameId)]: summary });
-    await trainingArea.set({ [REVIEW_INDEX_KEY]: index });
-    games.reviewIndex = index;
-    if (games.open && games.status === "ok") renderGamesBody();
+    const index = await saveReviewIndex({
+      area: trainingArea, gameId: state.gameMeta?.gameId, positions: state.positions, moveReviews: state.moveReviews, depth,
+      isStale: () => runId !== state.analysisRunId,
+    });
+    if (index) showReviewIndex(index);
   } catch {
     // The list simply shows the game as unreviewed.
   }
+}
+
+function showReviewIndex(index) {
+  games.reviewIndex = index;
+  if (games.open && games.status === "ok") renderGamesBody();
 }
 
 function setStripsExpanded() {
@@ -1877,10 +1820,12 @@ function renderGamesBody() {
   dom.gamesBody.replaceChildren(content);
   dom.gamesBody.scrollTop = scrollTop;
   if (Number.isFinite(focusedIndex)) dom.gamesBody.querySelector(`.game-row[data-index="${focusedIndex}"]`)?.focus({ preventScroll: true });
+  batchUi.sync();
 }
 
 /** The last visited row, else the first row, else the panel heading. */
 function focusGamesTarget({ preventScroll = false } = {}) {
+  if (batchUi.focusSummary()) return;
   const rows = [...dom.gamesBody.querySelectorAll(".game-row")];
   const target = rows[games.lastIndex] ?? rows[0] ?? dom.gamesBody.querySelector(".games-state button") ?? dom.gamesTitle;
   focusGameRow(target, { preventScroll });
@@ -1902,7 +1847,8 @@ function setGamesFilter(filter, { focusList = false } = {}) {
   if (focusList) focusGamesTarget();
 }
 
-function openGameFromRow(row, index) {
+/** `ply` opens the game at that move; without it, at the move the list flags. */
+function openGameFromRow(row, index, ply = null) {
   const scrollTop = dom.gamesBody.scrollTop;
   const result = loadGameFromPayload({
     ...row.payload,
@@ -1913,7 +1859,7 @@ function openGameFromRow(row, index) {
   });
   if (!result.ok) {
     dom.gamesSummary.textContent = `Couldn't open that game. ${result.error}`;
-    return;
+    return result;
   }
   games.lastIndex = index;
   closeGamesPanel({ focusStrip: false, restore: false });
@@ -1921,10 +1867,12 @@ function openGameFromRow(row, index) {
   dom.gamesBackLabel.textContent = `Games by ${games.label}`;
   dom.gamesBackBar.classList.remove("hidden");
   const flagged = games.reviewIndex[row.id]?.flagged?.[row.color];
-  if (flagged && state.positions[flagged.ply]?.move?.san === flagged.san) goToPly(flagged.ply, false);
+  if (state.positions[ply]?.move) goToPly(ply, false);
+  else if (flagged && state.positions[flagged.ply]?.move?.san === flagged.san) goToPly(flagged.ply, false);
   rememberOpened(state.gameMeta);
   runFullAnalysis();
   dom.gamesBackBtn.focus({ preventScroll: true });
+  return result;
 }
 
 /** From a game opened in the list, back to the same row with the filter and scroll kept. */
@@ -1962,6 +1910,60 @@ dom.gamesClaimBtn.addEventListener("click", () => {
   dom.gamesTitle.focus({ preventScroll: true });
 });
 
+// ── Reviewing many games from the open list ────────────────────────────────────────────────────────
+const batch = createBatchReview({
+  area: trainingArea,
+  reviewCache,
+  engineId: STOCKFISH.id,
+  // One engine fewer than a review uses: that core stays free for the game on the board.
+  createPool: () => new EnginePool(() => new StockfishEngine(stockfish),
+    Math.max(1, enginePoolSize({ cores: navigator.hardwareConcurrency, memoryGB: navigator.deviceMemory }) - 1)),
+  onChange: (snapshot) => batchUi.update(snapshot),
+  onIndex: showReviewIndex,
+});
+
+/** The reader's own accounts. A list by one of them is saved for practice; anyone else's isn't. */
+const myAccounts = () => Object.keys(SITES).flatMap((site) => [state.accounts[site], knownAccount(site)]
+  .filter(Boolean).map((name) => ({ site, name })));
+
+const batchUi = createBatchUi({
+  batch,
+  dom: { gamesPanel: dom.gamesPanel, gamesBody: dom.gamesBody, panel: document.getElementById("batchPanel"),
+    bar: document.getElementById("batchBar"), status: document.getElementById("batchStatus") },
+  getList: () => {
+    const player = { site: games.site, name: games.username, label: games.label };
+    const accounts = myAccounts();
+    return {
+      open: games.open, ready: games.status === "ok", player, rows: games.rows, own: isOwnList(player, accounts),
+      hasAccount: accounts.some(({ site, name }) => site === player.site && name),
+    };
+  },
+  openGame: (item, ply) => {
+    const result = openGameFromRow(item, filteredRows().findIndex((row) => row.id === item.id), ply);
+    return result.ok ? "" : `Couldn't open that game. ${result.error}`;
+  },
+  openList: (player) => openGamesPanel(player.name, { label: player.label, site: player.site }),
+  openSettings: () => {
+    openSettingsDrawer();
+    accountInputs[games.site].focus();
+  },
+  focusList: () => focusGamesTarget(),
+});
+
+/** Practice links here with ?batch=10: open the reader's own games with the form ready. False without an account. */
+function openOwnGamesForBatch(count) {
+  const site = Object.keys(SITES).find((id) => knownAccount(id));
+  if (!site) {
+    showTrainingNotice("Enter your username below to open your recent games, then review several at once.");
+    return false;
+  }
+  const me = knownAccount(site);
+  dom.gameMetaSubtitle.textContent = "Choose which games to review";
+  batchUi.requestForm(count);
+  openGamesPanel(SITES[site].normalizeName(me), { site, label: me });
+  return true;
+}
+
 /** Before any game the inspector holds the start panel; the scores and charts arrive with a game. */
 function renderReviewEmpty() {
   const empty = !state.positions.length;
@@ -1992,60 +1994,25 @@ async function recordReviewedGame(runId, depth) {
   dom.trainingNotice.classList.add("hidden");
   const meta = state.gameMeta;
   if (!meta?.pgn) return;
-  try {
-    // Read everything from state before the first await: it is consistent only at the end of a finished run.
-    const names = accountNames(meta);
-    const playedColor = confirmedSide(meta, names);
-    if (!playedColor) {
-      const site = siteOfGame(meta.gameId);
-      if (site && !meta.example) {
-        showTrainingNotice([meta.accountUsername, ...names].some((name) => typeof name === "string" && name.trim())
-          ? "Not saved for practice: you aren't a player in this game."
-          : `Not saved for practice: ChessBot doesn't know which side is yours. Add your ${SITES[site].label} username in Settings.`);
-      }
-      return;
+  if (meta.example) return;
+  const names = accountNames(meta);
+  const playedColor = confirmedSide(meta, names);
+  if (!playedColor) {
+    const site = siteOfGame(meta.gameId);
+    if (site) {
+      showTrainingNotice([meta.accountUsername, ...names].some((name) => typeof name === "string" && name.trim())
+        ? "Not saved for practice: you aren't a player in this game."
+        : `Not saved for practice: ChessBot doesn't know which side is yours. Add your ${SITES[site].label} username in Settings.`);
     }
-    const { initialFen, history } = state.positions.at(-1).searchOptions;
-    const today = localDate();
-    const source = { positions: state.positions, evals: state.evals, initialRoots: state.initialRoots, moveReviews: state.moveReviews, playedColor };
-    const decisions = userDecisions(source);
-    const accuracy = gameAccuracy(source);
-    const opponent = (playedColor === "w" ? meta.black : meta.white)?.username ?? "";
-    const date = gameDate({ endTime: meta.endTime, headers: state.gameHeaders ?? {} }, today);
-    const result = userResult(meta.result, playedColor, state.positions.at(-1)?.terminal);
-    const { gameId = null, pgn, timeClass, timeControl = null, endTime = null } = meta;
-
-    const data = await loadTraining(trainingArea);
-    if (!data.writable || runId !== state.analysisRunId) return;
-    const gameKey = await gameKeyFor({ gameId, initialFen, history });
-    if (runId !== state.analysisRunId) return;
-    const previous = data.games.get(gameKey);
-
-    const summary = summarizeGame({
-      gameKey,
-      reviewedAt: previous?.accuracyVersion === ACCURACY_MODEL_VERSION ? previous.reviewedAt : Date.now(),
-      date,
-      color: playedColor,
-      result,
-      timeClass,
-      opponent,
-      depth,
-      decisions,
-      ...accuracy,
-      chesscomAccuracy: meta.accuracies ?? meta.chesscomAccuracy ?? null,
+    return;
+  }
+  const isStale = () => runId !== state.analysisRunId;
+  try {
+    const outcome = await savePracticeReview({
+      area: trainingArea, review: state, meta, headers: state.gameHeaders ?? {}, playedColor, depth, isStale,
+      onSummary: (summaries) => renderPersonalPerformance(comparePersonalPerformance(summaries)),
     });
-    const game = { ...summary, gameId, pgn, timeControl, endTime };
-    renderPersonalPerformance(comparePersonalPerformance({ current: game, history: [...data.games.values()] }));
-    // Old summaries use the previous accuracy scale; allow a re-review to replace them even at a
-    // lower depth. A current-version deeper review still wins.
-    if (previous && previous.color === playedColor && previous.depth > depth &&
-        previous.accuracyVersion === ACCURACY_MODEL_VERSION) return;
-    const existing = [...data.puzzles.values()].filter((puzzle) => puzzle.gameKey === gameKey);
-    const { puzzles, removedIds } = puzzlesFromDecisions({
-      gameKey, color: playedColor, opponent, gameDate: date, decisions, today, existing,
-    });
-    await saveReview(trainingArea, { game, puzzles, removedIds });
-    if (runId === state.analysisRunId) await refreshPracticeBadge();
+    if (outcome === "saved" && !isStale()) await refreshPracticeBadge();
   } catch (error) {
     console.warn("ChessBot: practice save failed", error);
     if (runId !== state.analysisRunId) return;
@@ -2066,37 +2033,9 @@ function currentGameKey() {
 
 /** Work out one move's grade, reasons and lines from Stockfish's results. */
 function rescoreMove(ply) {
-  const comparison = state.comparisons[ply];
-  if (!comparison) return;
-  const before = state.positions[ply - 1];
-  const pos = state.positions[ply];
-  // Miss depends on the opponent's previous loss, so a move is scored again when that loss changes.
-  const prevOpponentWinLoss = state.moveReviews[ply - 1]?.winLoss ?? 0;
-  const { root } = comparison;
-  const review = scoreDecision(before, pos, comparison, prevOpponentWinLoss);
-  const book = bookForReview(pos.terminal ? null : state.bookMoves[ply], review);
-  state.moveReviews[ply] = {
-    ...review,
-    provisional: state.pendingPlies.has(ply),
-    book,
-    peerDifficulty: peerDecisionPrediction(before, state.initialRoots[ply - 1], pos.move.color),
-    coachReply: coachEvidence(pos, review),
-    tactics: reviewTactics({
-      fenEarlier: state.positions[ply - 2]?.fen, fenBefore: before.fen, fenAfter: pos.fen, playedUci: pos.move.uci, grade: review.classification.key,
-      playedPv: review.playedPv, bestPv: root.pv,
-    }),
-    reasons: ["inaccuracy", "mistake", "miss", "blunder"].includes(review.classification.key) ? explainError({
-      fenEarlier: state.positions[ply - 2]?.fen, fenBefore: before.fen, fenAfter: pos.fen,
-      previousUci: before.move?.uci, previousCaptured: before.move?.captured, playedUci: pos.move.uci,
-      playedPv: review.playedPv, bestPv: root.pv, color: pos.move.color, phase: before.phase, winLoss: review.winLoss,
-    }) : null,
-    bestSan: pvToSan(before.fen, root.pv, 1),
-    pvSan: pvToSan(before.fen, root.pv),
-    pvEvalStr: formatEval(root.eval),
-    secondPvSan: pvToSan(before.fen, root.secondPv, 5),
-    secondEvalStr: root.secondEval ? formatEval(root.secondEval) : "",
-    playedPvSan: pvToSan(before.fen, review.playedPv),
-  };
+  const review = scoreMove(state, ply, { provisional: state.pendingPlies.has(ply) });
+  if (!review) return;
+  state.moveReviews[ply] = review;
   state.coachCache.delete(ply);
 }
 
@@ -2208,7 +2147,12 @@ async function runFullAnalysis({ fresh = false, snapshot = null } = {}) {
 
   // The depth the finished review was searched at: a cached review can be deeper than asked for.
   let reviewDepth = depth;
+  // Queued games give way while this one needs the engines, and go on once it is saved: then a queue that holds this
+  // game finds it done instead of reviewing it again.
+  let resumeBatch = () => {};
+  const saves = [];
   const searchGame = async () => {
+    resumeBatch = batch.hold();
     dom.progressBarWrap.classList.remove("hidden");
     setProgress(0);
     dom.progressLabel.textContent = "Loading Stockfish 19…";
@@ -2268,10 +2212,10 @@ async function runFullAnalysis({ fresh = false, snapshot = null } = {}) {
     } else {
       await searchGame();
       if (stale()) return;
-      void reviewCache.put(gameKey, snapshotReview({
+      saves.push(reviewCache.put(gameKey, snapshotReview({
         positions: state.positions, comparisons: state.comparisons, initialRoots: state.initialRoots, evals: state.evals,
         depth, engine: STOCKFISH.id,
-      }));
+      })));
     }
     state.isAnalyzing = false;
 
@@ -2290,7 +2234,7 @@ async function runFullAnalysis({ fresh = false, snapshot = null } = {}) {
       goToPly(state.currentPly, false);
     }
     // One after the other: the practice save may prune to make room, and the index write must not take that room.
-    recordReviewedGame(runId, reviewDepth).then(() => recordReviewIndex(runId, reviewDepth));
+    saves.push(recordReviewedGame(runId, reviewDepth).then(() => recordReviewIndex(runId, reviewDepth)));
   } catch (err) {
     if (runId !== state.analysisRunId) return;
     pool?.abort();
@@ -2302,6 +2246,7 @@ async function runFullAnalysis({ fresh = false, snapshot = null } = {}) {
     state.engineError = err.message || "Stockfish stopped.";
     dom.retryAnalysisBtn.classList.remove("hidden");
   } finally {
+    Promise.allSettled(saves).then(() => resumeBatch());
     if (runId === state.analysisRunId) {
       state.isAnalyzing = false;
       dom.reanalyzeBtn.disabled = false;
@@ -4019,6 +3964,8 @@ async function saveAccount(site, name) {
   startPanel.setAccounts(state.accounts);
   renderPlayerStrips();
   renderGamesClaim();
+  // The open list may just have become the reader's own.
+  batchUi.sync();
   try {
     await trainingArea.set({ [ACCOUNT_KEYS[site]]: trimmed });
   } catch {
@@ -4744,7 +4691,10 @@ async function bootstrap() {
 
   startPanel.setAccounts(state.accounts);
   renderLichessButton();
+  // A queue that a reload interrupted is offered, never started.
+  void batch.offerStored();
   const params = new URLSearchParams(location.search);
+  if (params.has("batch") && openOwnGamesForBatch(Number(params.get("batch")))) return;
   const startup = await openStartupGame({ params, area: trainingArea, loadTraining, load: loadGameFromPayload });
   if (startup.missingGame) showTrainingNotice("That game is no longer saved for practice.");
   if (startup.status === "loaded") {

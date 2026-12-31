@@ -25,7 +25,8 @@ import {
   findsLabel, levelInfo, masteryFor, momentumOn, multiplierFor, newAttempt, puzzleRatingFor, qualifies, readProgress,
   recap, sessionRating, todayRing, verifiedFind, xpOf,
 } from "./progress.js";
-import { EASY_FIND_CHANCE, PHASES, reportFilter, weaknessReport } from "./weakness.js";
+import { batchOffer, trendSections } from "./trend-view.js";
+import { EASY_FIND_CHANCE, PHASES, THEMES, reportFilter, weaknessReport } from "./weakness.js";
 import { PUZZLE_PREFIX, TrainingVersionError, loadTraining, saveResult, saveSettings, webStorageArea, withPracticeLock } from "./training-store.js";
 import { StockfishSource } from "./engine-source.js";
 import { STOCKFISH } from "./vendor/stockfish/engine-config.js";
@@ -1351,8 +1352,7 @@ async function renderReport() {
   try {
     const report = weaknessReport([...state.data.games.values()]);
     if (!report.ready) {
-      dom.reportBody.replaceChildren(element("p", "report-empty",
-        `The report appears after ${report.needed} reviewed games. You've reviewed ${report.games} so far.`));
+      dom.reportBody.replaceChildren(batchOffer(report));
       return;
     }
     const parts = [element("p", "report-summary", `Based on ${report.games} games and ${report.moves} of your moves.`)];
@@ -1373,6 +1373,8 @@ async function renderReport() {
       parts.push(reportSection("Less common", ...lessCommon.map((row) => reportRow(row.label,
         plural(row.count, "time"), practiceButton(reportFilter("theme", row.id), row.label)))));
     }
+
+    parts.push(...trendSections([...state.data.games.values()]));
 
     const { easy, rated, unrated } = report.easy;
     const easyMeta = rated
@@ -1462,6 +1464,9 @@ globalThis.addEventListener?.("storage", (event) => {
   }
 });
 
+// A summary of several reviews links here with ?theme=<id> to practise one type of mistake.
+const requestedTheme = THEMES.find(({ id }) => id === new URLSearchParams(location.search).get("theme"));
+
 async function loadAndStart() {
   state.loadFailed = false;
   try {
@@ -1474,7 +1479,7 @@ async function loadAndStart() {
   if (!state.data.writable) showNotice(NEWER_DATA);
   dom.capInput.value = String(dailyCap());
   updateCounts();
-  startSession();
+  startSession(requestedTheme ? { filter: reportFilter("theme", requestedTheme.id), label: requestedTheme.label } : {});
   renderReport();
 }
 

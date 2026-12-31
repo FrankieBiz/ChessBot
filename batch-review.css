@@ -1,0 +1,269 @@
+/* Reviewing many games: the form in a player's games list, the status bar and the summary. Tokens come from review.css. */
+
+/* ── Status bar: one slim line under the header while games are reviewed ─────────────────────────── */
+.batch-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: 37px;
+  padding: var(--s-1) var(--gutter);
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border);
+}
+
+.batch-bar-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.batch-progress {
+  appearance: none;
+  flex: 0 1 240px;
+  height: 4px;
+  border: 0;
+  border-radius: 2px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.batch-progress::-webkit-progress-bar { background: transparent; }
+.batch-progress::-webkit-progress-value { background: var(--accent); }
+.batch-progress::-moz-progress-bar { background: var(--accent); }
+
+.batch-bar-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--s-1);
+}
+
+/* The desktop layout fits the window, so it has to know about each bar above it (review.css, --chrome-top). */
+@media (min-width: 1200px) {
+  :root { --batch-chrome: 37px; }
+  body:has(#batchBar:not(.hidden)) { --chrome-top: calc(52px + var(--batch-chrome)); }
+  body:has(#batchBar:not(.hidden)):has(#progressBarWrap:not(.hidden)),
+  body:has(#batchBar:not(.hidden)):has(#trainingNotice:not(.hidden)) { --chrome-top: calc(89px + var(--batch-chrome)); }
+  body:has(#batchBar:not(.hidden)):has(#progressBarWrap:not(.hidden)):has(#trainingNotice:not(.hidden)) { --chrome-top: calc(126px + var(--batch-chrome)); }
+}
+
+/* Touch buttons are 44px tall, with the bar's padding and border around them. */
+@media (min-width: 1200px) and (pointer: coarse) {
+  :root { --batch-chrome: 53px; }
+}
+
+@media (max-width: 600px) {
+  .batch-bar { flex-wrap: wrap; row-gap: var(--s-1); padding-block: var(--s-2); }
+  .batch-bar-text { flex-basis: 100%; white-space: normal; }
+  .batch-progress { flex: 1; }
+}
+
+/* ── In the games list ────────────────────────────────────────────────────────────────────────────── */
+.batch-panel {
+  padding: var(--s-3) var(--s-5);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.batch-panel:has(.batch-form) {
+  overflow-y: auto;
+  max-height: 70%;
+}
+
+/* The summary takes the list's place until it is closed. */
+.games-panel.has-batch-summary .games-filter,
+.games-panel.has-batch-summary .games-body { display: none; }
+
+.games-panel.has-batch-summary .batch-panel {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  overflow-y: auto;
+  border-bottom: 0;
+}
+
+.batch-note {
+  color: var(--text-muted);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+}
+
+.batch-note:focus { outline: none; }
+.batch-note:focus-visible,
+.batch-summary-title:focus-visible {
+  outline: 2px solid var(--accent-bright);
+  outline-offset: 2px;
+  border-radius: var(--radius-xs);
+}
+
+.batch-form,
+.batch-summary {
+  display: grid;
+  gap: var(--s-3);
+}
+
+.batch-group {
+  display: grid;
+  gap: var(--s-1);
+  min-width: 0;
+  border: 0;
+}
+
+.batch-legend {
+  color: var(--text-secondary);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  font-weight: 600;
+}
+
+.batch-choices {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--s-4);
+}
+
+.batch-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-height: var(--control-h);
+  color: var(--text);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  cursor: pointer;
+}
+
+.batch-choice input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+
+.batch-depth select {
+  min-height: var(--control-h);
+  padding: 0 var(--s-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-label);
+}
+
+.batch-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+
+/* DESIGN.md, Error: a tinted block that says what went wrong and what to do. */
+.batch-problem {
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid rgba(224, 82, 79, 0.4);
+  border-radius: var(--radius-sm);
+  background: rgba(224, 82, 79, 0.1);
+  color: #fca5a5;
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+}
+
+/* ── What keeps happening ─────────────────────────────────────────────────────────────────────────── */
+.batch-summary-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+}
+
+.batch-summary-title {
+  font-size: var(--fs-title);
+  line-height: var(--lh-title);
+  font-weight: 700;
+}
+
+.batch-summary-title:focus { outline: none; }
+
+.batch-type {
+  display: grid;
+  justify-items: start;
+  gap: var(--s-1);
+  padding: var(--s-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.batch-type-title {
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  font-weight: 600;
+}
+
+.batch-examples {
+  display: grid;
+  width: 100%;
+  margin: var(--s-1) 0;
+  list-style: none;
+}
+
+.batch-example {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  width: 100%;
+  min-height: var(--control-h);
+  padding: 0 var(--s-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  text-align: left;
+  cursor: pointer;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.batch-example:active { transform: scale(0.98); background: var(--surface-2); }
+.batch-example:focus-visible { outline-offset: -2px; }
+
+.batch-example-move {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.batch-example-game {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.batch-problems ul {
+  display: grid;
+  gap: var(--s-1);
+  margin-top: var(--s-1);
+  padding-left: var(--s-4);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .batch-example:hover { border-color: var(--border-strong); background: var(--surface-hover); }
+}
+
+@media (max-width: 600px), (pointer: coarse) {
+  .batch-choice,
+  .batch-example,
+  .batch-depth select { min-height: 44px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .batch-example { transition: none; }
+  .batch-example:active { transform: none; }
+}

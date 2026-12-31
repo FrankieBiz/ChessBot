@@ -21,6 +21,7 @@ export const WINNING_SCORE = 85;
 export const LOW_CLOCK_FLOOR = 15;
 export const LOW_CLOCK_SHARE = 0.1;
 export const PHASES = ["opening", "middlegame", "endgame"];
+const OPENING_MAX_LENGTH = 160;
 
 /** Report rows, in tie-break order. Each Mistake, Miss, or Blunder gets one row from its coach tag. */
 export const THEMES = [
@@ -138,8 +139,11 @@ export function gameAccuracy({ positions, evals, initialRoots, moveReviews, play
   };
 }
 
-/** The stored summary of one reviewed game. */
-export function summarizeGame({ gameKey, reviewedAt, date, color, result, timeClass, opponent, depth, decisions,
+/**
+ * The stored summary of one reviewed game. `opening` is the opening's name, or "" for a game without one; summaries
+ * from before it was saved have no such field, so a report can tell "none" from "not known".
+ */
+export function summarizeGame({ gameKey, reviewedAt, date, color, result, timeClass, opponent, opening, depth, decisions,
   accuracy, phaseAccuracy, accuracyVersion = ACCURACY_MODEL_VERSION, lichessAccuracy = null, chesscomAccuracy = null }) {
   const lowDecisions = decisions.filter((d) => d.lowClock === true).length;
   const otherDecisions = decisions.filter((d) => d.lowClock === false).length;
@@ -148,6 +152,8 @@ export function summarizeGame({ gameKey, reviewedAt, date, color, result, timeCl
     gameKey, reviewedAt, date, color, result,
     timeClass: timeClass || "",
     opponent: opponent || "",
+    // A pasted PGN can carry a tag of any length; names in opening books stay well under this.
+    ...(typeof opening === "string" ? { opening: opening.slice(0, OPENING_MAX_LENGTH) } : {}),
     depth,
     decisions: decisions.length,
     phaseMoves: Object.fromEntries(PHASES.map((phase) => [phase, decisions.filter((d) => d.phase === phase).length])),
