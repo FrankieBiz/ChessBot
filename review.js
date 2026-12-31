@@ -41,6 +41,9 @@ import {
 } from "./board-shapes.js";
 import { annotatedPgn, GRADE_NAG, mistakeComment, pgnFileName, swingText } from "./annotated-pgn.js";
 import { explainError } from "./coach-reasons.js";
+import { answerCapture, captureQuestion } from "./capture-question.js";
+import { guardedInsight, hidesAnswer } from "./retry-guard.js";
+import { REPLY_PAUSE_MS, StepTimer, describeWrongTry, solveReason } from "./retry-feedback.js";
 import { problemReportUrl } from "./report.js";
 import {
   advantagePoints, areaPath, formatSeconds, linePath, moveLabel, moveTimes, phaseDivisions, plyAt,
@@ -237,6 +240,14 @@ const state = {
   drillSolvedSet: new Set(),
   drillSolved: false,
   drillChecking: false,
+  // A wrong try is on the board, with or without its reply: Try again, or the next press, puts the puzzle back.
+  drillRefuted: false,
+  // The move that solved the drill, with Stockfish's line for it: { uci, pv }.
+  drillMove: null,
+  // Plies whose better move the player has found or asked to see. Until then the text keeps it back.
+  answerShown: new Set(),
+  // The answer to "What if they take?", for the position `base` it starts from. `run` outdates a search in flight.
+  take: { run: 0, base: -1, text: "", busy: false },
 
   // The saved Chess.com username from Settings, and the way back to a games list row (see backToGames).
   savedUsername: "",
@@ -478,6 +489,11 @@ const dom = {
   drillCounter: document.getElementById("drillCounter"),
   drillDots: document.getElementById("drillDots"),
   drillPromptText: document.getElementById("drillPromptText"),
+  drillDetail: document.getElementById("drillDetail"),
+  drillTryAgainBtn: document.getElementById("drillTryAgainBtn"),
+  drillTakeBtn: document.getElementById("drillTakeBtn"),
+  drillTakeText: document.getElementById("drillTakeText"),
+  takeText: document.getElementById("takeText"),
   drillControls: document.getElementById("drillControls"),
   drillHintBtn: document.getElementById("drillHintBtn"),
   drillRevealBtn: document.getElementById("drillRevealBtn"),
@@ -954,6 +970,8 @@ function handleBoardInput(event) {
     if (state.drillActive && (state.drillSolved || state.drillChecking)) {
       return false;
     }
+    // The press itself puts the puzzle back, so the next drag starts from it.
+    if (state.drillRefuted) tryAgain({ animate: false });
     stopAutoplay();
     stopBestLineAnimation();
     // Legal moves depend only on the FEN; the full history is replayed when the move is committed.
@@ -1205,9 +1223,12 @@ function stopBestLineAnimation() {
     clearTimeout(state.bestLineTimer);
     state.bestLineTimer = null;
   }
+  // Whatever stops a line also outdates a capture still being searched.
+  state.take.run++;
+  if (state.take.busy) setTake(state.take.base, "");
 }
 
-function playVariationOnBoard(basePly, pvMoves, arrow, prefix = []) {
+function playVariationOnBoard(basePly, pvMoves, arrow, prefix = [], onEnd = null) {
   const base = state.positions[basePly];
   if (!base || !pvMoves.length) return;
   stopAutoplay();
@@ -1236,6 +1257,7 @@ function playVariationOnBoard(basePly, pvMoves, arrow, prefix = []) {
     if (!state.exploring) return;
     if (step >= pvMoves.length) {
       evaluateVariationPosition();
+      onEnd?.();
       return;
     }
     const parsed = parseUciMove(pvMoves[step]);
@@ -2318,6 +2340,7 @@ function goToPly(ply, animate = true, withSound = false) {
   state.coachReplyPly = null;
   state.boardEpoch++;
   state.drillChecking = false;
+  clearWrongTry();
 
   if (state.exploring) {
     clearVariationState();
@@ -2347,6 +2370,7 @@ function goToPly(ply, animate = true, withSound = false) {
   renderOpeningStudy();
   updateGuidedCta(clamped);
   highlightActiveMoveInList(clamped);
+  renderTake();
   announceMove(clamped);
   renderEvalGraph();
 }
@@ -2360,7 +2384,7 @@ function updateGuidedCta(ply) {
   if (ply >= lastPly && lastPly > 0) {
     const mistakes = getPlayerMistakePlies();
     if (mistakes.length > 0) {
-      dom.guidedNextBtn.textContent = `Retry your ${mistakes.length} mistake${mistakes.length > 1 ? "s" : ""}`;
+      dom.guidedNextBtn.textContent = `Retry ${playerWord()} ${mistakes.length} mistake${mistakes.length > 1 ? "s" : ""}`;
       dom.guidedNextBtn.disabled = false;
     } else {
       dom.guidedNextBtn.textContent = "Review complete";
@@ -2448,6 +2472,7 @@ function showBetterMove(ply = state.currentPly) {
   const best = parseUci(review?.bestMoveUci);
   const before = state.positions[ply - 1];
   if (!best || !before || !board) return;
+  state.answerShown.add(ply);
   stopAutoplay();
   stopBestLineAnimation();
   state.boardEpoch++;
@@ -2468,6 +2493,7 @@ function showBetterMove(ply = state.currentPly) {
   updateEvalBar(ply - 1);
   renderVariationBanner();
   renderCoachCard(ply);
+  renderMoveExpansion(ply);
   dom.snapBackBtn.focus({ preventScroll: true });
 }
 
@@ -2556,16 +2582,75 @@ function moveInsight(ply) {
   if (review.book) {
     return { title: `${posAfter.move.san} is a book move`, text: review.book.name || "Recorded in the bundled opening book.", tag: review.book.eco };
   }
+  const before = state.positions[ply - 1];
   return generateLocalCoachInsight({
     ChessClass: Chess,
-    fenBefore: state.positions[ply - 1].fen,
+    fenEarlier: state.positions[ply - 2]?.fen,
+    fenBefore: before.fen,
     fenAfter: posAfter.fen,
+    previousMove: before.move,
+    phase: before.phase,
     move: posAfter.move,
+    you: isPlayerMove(ply),
     evalBefore: state.evals[ply - 1],
     evalAfter: { eval: review.playedEval, bestMove: review.playedPv[1] },
     review,
   });
 }
+
+/** Whether the reader is known to have made this move. Without a known side, or for the opponent, text names the side. */
+function isPlayerMove(ply) {
+  return Boolean(state.gameMeta?.sideKnown) && state.positions[ply].move.color === state.gameMeta.playedColor;
+}
+
+/** "your", or the reviewed side's name when nobody knows which side the reader played. */
+function playerWord() {
+  return state.gameMeta?.sideKnown ? "your" : `${sideName(state.gameMeta?.playedColor)}'s`;
+}
+
+/** Whether the better move is still the player's to find. */
+function answerHidden(ply) {
+  const review = state.moveReviews[ply];
+  return Boolean(review) && hidesAnswer({
+    key: displayClassification(review).key, moverIsPlayer: isPlayerMove(ply),
+    sideKnown: Boolean(state.gameMeta?.sideKnown), shown: state.answerShown.has(ply),
+  });
+}
+
+/** The explanation's opening, shown on the card, the invitation and in the move list. It never gives away a hidden answer. */
+function leadText(ply) {
+  if (!answerHidden(ply)) return firstSentence(moveInsight(ply).text);
+  const review = state.moveReviews[ply];
+  return guardedInsight({
+    move: state.positions[ply].move, review, bestEval: state.evals[ply - 1]?.eval, replySan: review.coachReply?.san,
+  });
+}
+
+/** The player asked for the answer: the full explanation comes back everywhere at once. */
+function revealAnswer(ply) {
+  state.answerShown.add(ply);
+  if (ply !== state.currentPly) return;
+  renderCoachCard(ply);
+  renderMoveExpansion(ply);
+}
+
+// Open details hold Stockfish's lines, so they close at a move still to be retried and open again after it.
+let detailsParked = false;
+function parkDetails(hidden) {
+  if (hidden && dom.analysisDetails.open) {
+    dom.analysisDetails.open = false;
+    detailsParked = true;
+  } else if (!hidden && detailsParked) {
+    dom.analysisDetails.open = true;
+    detailsParked = false;
+  }
+}
+dom.analysisDetails.querySelector("summary").addEventListener("click", () => {
+  if (dom.analysisDetails.open || !answerHidden(state.currentPly)) return;
+  // This press opens them, so they must not be opened a second time.
+  detailsParked = false;
+  revealAnswer(state.currentPly);
+});
 
 /** Moves the invitation can consider: every reviewed move with its training priority. */
 function invitationEntries() {
@@ -2658,8 +2743,7 @@ function renderInvitationCard() {
   const owner = meta.sideKnown && invitation.color === meta.playedColor ? "Your" : `${sideName(invitation.color)}'s`;
   dom.moveHeadline.textContent = invitation.kind === "error" ? `${owner} turning point` : `${owner} best moment`;
   setCardGlyph(cls);
-  const reason = firstSentence(moveInsight(ply).text);
-  dom.moveSubline.textContent = `${moveTitle(ply)} · ${cls.label}. ${reason}`;
+  dom.moveSubline.textContent = `${moveTitle(ply)} · ${cls.label}. ${leadText(ply)}`;
   renderActions([{ kind: "invite", label: `Review ${moveTitle(ply)}`, primary: true }, start]);
 }
 
@@ -2727,9 +2811,11 @@ function renderCoachCard(ply) {
   dom.checkingLabel.classList.toggle("hidden", !review.provisional);
 
   // One consequence in ordinary chess language; the rest of the coach's text waits under Analysis details.
-  const consequence = firstSentence(insight.text);
+  // While the move can still be retried, the card keeps the better move back and the details hold the whole text.
+  const hidden = answerHidden(ply);
+  const consequence = leadText(ply);
   dom.moveSubline.textContent = consequence;
-  const more = insight.text.trim().slice(consequence.length).trim();
+  const more = hidden ? insight.text : insight.text.trim().slice(consequence.length).trim();
   dom.coachMoreText.textContent = more;
   dom.coachMoreText.classList.toggle("hidden", !more);
   dom.coachMotifTag.textContent = insight.tag || "";
@@ -2785,6 +2871,7 @@ function renderCoachCard(ply) {
   dom.explainMistakeBtn.classList.remove("hidden");
   renderAiCoach(ply);
   dom.analysisDetails.classList.remove("hidden");
+  parkDetails(hidden);
 
   // One primary action. The better move is offered only when Stockfish's choice differs from the game move.
   const bestUci = review.bestMoveUci;
@@ -2805,6 +2892,7 @@ function renderCoachCard(ply) {
   renderActions([
     ...(primary ? [{ kind: kindFor(primary), label: label(primary), primary: true }] : []),
     ...secondary.map((kind) => ({ kind: kindFor(kind), label: label(kind), primary: false })),
+    ...takeAction(),
   ]);
 }
 
@@ -2923,6 +3011,8 @@ function runCoachAction(kind) {
     toggleReply();
   } else if (kind === "better") {
     showBetterMove();
+  } else if (kind === "take") {
+    whatIfTheyTake();
   } else if (kind === "back") {
     exitVariation();
   }
@@ -3249,7 +3339,8 @@ function rebuildMoveList() {
 function moveExpansion(ply) {
   const review = state.moveReviews[ply];
   const position = state.positions[ply];
-  if (!review || !position?.move) return null;
+  // During a retry, the comment on the move before it may describe the answer.
+  if (!review || !position?.move || (state.drillActive && !state.drillSolved)) return null;
   const cls = displayClassification(review);
   const expansion = document.createElement("div");
   expansion.className = `move-expansion side-${position.move.color}`;
@@ -3267,7 +3358,7 @@ function moveExpansion(ply) {
   const word = document.createElement("span");
   word.className = "move-expansion-grade";
   word.textContent = `${cls.label}${review.provisional ? " · checking" : ""}.`;
-  text.append(word, ` ${firstSentence(moveInsight(ply).text)}`);
+  text.append(word, ` ${leadText(ply)}`);
   const swing = document.createElement("span");
   swing.className = "move-expansion-swing";
   swing.textContent = `${formatEval(state.evals[ply - 1]?.eval)} → ${formatEval(review.playedEval)}`;
@@ -3275,7 +3366,7 @@ function moveExpansion(ply) {
   text.append(" ", swing);
   body.append(text);
 
-  if (!review.book && mistakeComment(review.classification.key, review.bestSan)) {
+  if (!review.book && !answerHidden(ply) && mistakeComment(review.classification.key, review.bestSan)) {
     const steps = lineSteps(state.positions[ply - 1].fen, state.evals[ply - 1]?.pv, 6);
     if (steps.length) {
       const line = document.createElement("div");
@@ -3635,7 +3726,7 @@ function startDrillModeIfAvailable() {
     dom.drillPromptText.className = "drill-prompt success";
     dom.drillPromptText.textContent = state.isAnalyzing
       ? "Still analyzing your game—mistakes will appear here once Stockfish finishes."
-      : "Zero Mistakes, Misses, or Blunders detected for your side in this game!";
+      : `Zero Mistakes, Misses, or Blunders detected for ${state.gameMeta?.sideKnown ? "your side" : sideName(state.gameMeta?.playedColor)} in this game!`;
     dom.drillControls.classList.add("hidden");
     dom.drillDoneCard.classList.add("hidden");
     return;
@@ -3658,6 +3749,9 @@ function resetDrillProgress() {
   state.drillSolvedSet.clear();
   state.drillSolved = false;
   state.drillChecking = false;
+  state.answerShown.clear();
+  clearWrongTry();
+  clearTake();
 }
 
 function exitDrillMode() {
@@ -3677,11 +3771,13 @@ function loadCurrentDrillStep() {
 
   state.drillSolved = false;
   state.drillChecking = false;
+  setDrillDetail("");
+  clearTake();
 
   const label = rev.missedMate?.drill ? "Missed mate" : "Mistake";
   dom.drillCounter.textContent = `${label} ${state.drillIndex + 1} of ${state.drillPlies.length} • Move ${moveNum}`;
   dom.drillPromptText.className = "drill-prompt";
-  dom.drillPromptText.textContent = drillPrompt({ playedSan, review: rev });
+  dom.drillPromptText.textContent = drillPrompt({ playedSan, review: rev, side: drillSide() });
   dom.drillNextBtn.classList.add("hidden");
   dom.drillDoneCard.classList.add("hidden");
   renderDrillDots();
@@ -3699,12 +3795,15 @@ async function evaluateDrillAttempt(moveObj, attemptedUci, deliversMate, stillCu
     attemptUci: attemptedUci, gameUci: originalMove.uci, review, color: originalMove.color, deliversMate,
   };
   let judgement = judgeDrillAttempt(attempt);
+  // The review already compared the game move, so its reply is known.
+  let comparison = judgement.verdict === "game-move" ? state.comparisons[mistakePly] : null;
+  setDrillDetail("");
 
   if (judgement.verdict === "unknown" && engine && engine.ready && !state.isAnalyzing) {
     dom.drillPromptText.className = "drill-prompt";
     dom.drillPromptText.textContent = `Checking ${moveObj.san} with Stockfish...`;
     try {
-      const comparison = await compareRootMoves(engine, beforePos, attemptedUci, review.depth, state.evals[mistakePly - 1]);
+      comparison = await compareRootMoves(engine, beforePos, attemptedUci, review.depth, state.evals[mistakePly - 1]);
       judgement = judgeDrillAttempt({ ...attempt, comparison });
     } catch {
       // Keep the unverified judgement.
@@ -3727,22 +3826,112 @@ async function evaluateDrillAttempt(moveObj, attemptedUci, deliversMate, stillCu
   if (judgement.verdict === "best" || judgement.verdict === "alternative") {
     playSound("success");
     const message = drillSuccess({ attemptSan: moveObj.san, judgement, review, deliversMate });
-    markDrillSolved(message, review.bestMoveUci, mistakePly);
+    const line = judgement.verdict === "best" ? state.evals[mistakePly - 1] : comparison?.played;
+    markDrillSolved(message, review.bestMoveUci, mistakePly, { uci: attemptedUci, pv: line?.pv ?? [], evaluation: line?.eval });
     return;
   }
 
   playSound("error");
-  rejectDrillAttempt(drillRejection({ attemptSan: moveObj.san, judgement, review }), beforePos.fen, stillCurrent);
+  const wrong = describeWrongTry({
+    fenEarlier: state.positions[mistakePly - 2]?.fen, fenBefore: beforePos.fen, uci: attemptedUci, comparison,
+    best: { uci: review.bestMoveUci, san: review.bestSan }, color: originalMove.color, phase: beforePos.phase,
+    loss: judgement.loss ?? review.winLoss, target: review.missedMate?.drill ? review.missedMate.available : null,
+    gameMove: judgement.verdict === "game-move", you: isPlayerMove(mistakePly),
+  });
+  if (wrong) showWrongTry(wrong);
+  else {
+    rejectDrillAttempt(drillRejection({ attemptSan: moveObj.san, judgement, review, side: drillSide() }), beforePos.fen, stillCurrent);
+  }
 }
 
-function markDrillSolved(message, bestUci, mistakePly) {
+/** The side a drill's text names, or "" when the reader played it. */
+function drillSide() {
+  return state.gameMeta?.sideKnown ? "" : sideName(state.gameMeta?.playedColor);
+}
+
+function setDrillDetail(text) {
+  dom.drillDetail.textContent = text;
+  dom.drillDetail.classList.toggle("hidden", !text);
+}
+
+const retrySteps = new StepTimer();
+
+/** Leave the wrong try on the board, play the reply that refutes it, and wait for Try again or the next drag. */
+function showWrongTry({ text, detail, reply }) {
+  const epoch = state.boardEpoch;
+  state.drillChecking = false;
+  state.drillRefuted = true;
+  dom.drillPromptText.className = "drill-prompt error";
+  dom.drillPromptText.textContent = text;
+  dom.moveAnnouncer.textContent = text;
+  setDrillDetail(detail);
+  dom.drillTryAgainBtn.classList.remove("hidden");
+  if (!reply) return;
+  retrySteps.start([{
+    wait: REPLY_PAUSE_MS,
+    run: () => {
+      showPosition(reply.fen, true);
+      setLineArrow({ fen: reply.fen, from: reply.from, to: reply.to, kind: ARROW_COACH_REPLY });
+    },
+  }], { isCurrent: () => state.drillRefuted && state.boardEpoch === epoch, instant: reducedMotion() });
+}
+
+/** Stop showing a wrong try. The board itself is the caller's to set. */
+function clearWrongTry() {
+  retrySteps.cancel();
+  if (!state.drillRefuted) return;
+  state.drillRefuted = false;
+  dom.drillTryAgainBtn.classList.add("hidden");
+  setLineArrow(null);
+}
+
+/** Put the puzzle back after a wrong try. The explanation stays until the next one. */
+function tryAgain({ animate = true } = {}) {
+  if (!state.drillRefuted) return;
+  const hadFocus = document.activeElement === dom.drillTryAgainBtn;
+  clearWrongTry();
+  showPosition(state.positions[state.currentPly].fen, animate);
+  if (hadFocus) dom.drillHintBtn.focus({ preventScroll: true });
+}
+
+dom.drillTryAgainBtn.addEventListener("click", () => tryAgain());
+window.addEventListener("pagehide", () => {
+  retrySteps.cancel();
+  stopBestLineAnimation();
+});
+
+/** One verified sentence on why the solving move works, or "". */
+function drillReason(mistakePly, { uci, pv, evaluation }) {
+  const before = state.positions[mistakePly - 1];
+  const { move } = state.positions[mistakePly];
+  const review = state.moveReviews[mistakePly];
+  return solveReason({
+    fenEarlier: state.positions[mistakePly - 2]?.fen, fenBefore: before.fen, uci, pv, evaluation,
+    previousUci: before.move?.uci, previousCaptured: before.move?.captured,
+    game: { san: move.san, line: review.playedPv, evaluation: review.playedEval }, color: move.color, phase: before.phase,
+    you: isPlayerMove(mistakePly),
+  });
+}
+
+/** The drill is over, by a solution or by Show Answer. `solved` is the move on the board, with Stockfish's line for it. */
+function markDrillSolved(message, bestUci, mistakePly, solved) {
+  clearWrongTry();
+  setDrillDetail("");
   state.drillChecking = false;
   state.drillSolved = true;
   state.drillSolvedSet.add(mistakePly);
+  state.answerShown.add(mistakePly);
+  state.drillMove = solved;
   renderDrillDots();
+  renderMoveExpansion(state.currentPly);
+  message = [message, drillReason(mistakePly, solved)].filter(Boolean).join(" ");
+  dom.moveAnnouncer.textContent = message;
 
   dom.drillPromptText.className = "drill-prompt success";
   dom.drillPromptText.textContent = message;
+  const [action] = takeAction();
+  dom.drillTakeBtn.textContent = action?.label ?? "";
+  dom.drillTakeBtn.classList.toggle("hidden", !action);
 
   const best = parseUci(bestUci);
   if (best) {
@@ -3773,6 +3962,8 @@ function rejectDrillAttempt(message, resetFen, stillCurrent) {
 
 dom.drillHintBtn.addEventListener("click", () => {
   if (!state.drillActive || state.drillSolved) return;
+  tryAgain();
+  setDrillDetail("");
   const mistakePly = state.drillPlies[state.drillIndex];
   const best = parseUci(state.moveReviews[mistakePly]?.bestMoveUci);
   if (best) {
@@ -3785,6 +3976,8 @@ dom.drillHintBtn.addEventListener("click", () => {
 
 dom.drillRevealBtn.addEventListener("click", () => {
   if (!state.drillActive) return;
+  if (state.exploring) exitVariation();
+  clearWrongTry();
   const mistakePly = state.drillPlies[state.drillIndex];
   const beforePos = state.positions[mistakePly - 1];
   const review = state.moveReviews[mistakePly];
@@ -3792,8 +3985,79 @@ dom.drillRevealBtn.addEventListener("click", () => {
   if (bestFen) {
     showPosition(bestFen, true);
   }
-  markDrillSolved(`Best move was ${review.bestSan}.`, review.bestMoveUci, mistakePly);
+  const root = state.evals[mistakePly - 1];
+  markDrillSolved(`Best move was ${review.bestSan}.`, review.bestMoveUci, mistakePly,
+    { uci: review.bestMoveUci, pv: root?.pv ?? [], evaluation: root?.eval });
 });
+
+// ── "What if they take?": the capture a better move seems to allow, played out ───────────────────
+const TAKE_DEPTH = 16;
+
+/** The capture question for the better move, once that move is shown or solved: { base, question }, or null. */
+function takeQuestion() {
+  const drill = state.drillActive;
+  if (drill ? !state.drillSolved : !state.answerShown.has(state.currentPly)) return null;
+  const base = drill ? state.currentPly : state.currentPly - 1;
+  const position = state.positions[base];
+  const pv = drill ? state.drillMove?.pv : state.evals[base]?.pv;
+  const uci = drill ? state.drillMove?.uci : pv?.[0];
+  const question = position && uci ? captureQuestion({ fen: position.fen, uci, pv: pv ?? [] }) : null;
+  return question && { base, question };
+}
+
+function takeAction() {
+  const asked = takeQuestion();
+  return asked ? [{ kind: "take", label: asked.question.question, primary: false }] : [];
+}
+
+function renderTake() {
+  const { base, text } = state.take;
+  const drill = state.drillActive;
+  for (const [node, here] of [[dom.takeText, !drill && base === state.currentPly - 1], [dom.drillTakeText, drill && base === state.currentPly]]) {
+    node.textContent = here ? text : "";
+    node.classList.toggle("hidden", !here || !text);
+  }
+}
+
+function setTake(base, text, { busy = false } = {}) {
+  Object.assign(state.take, { base, text, busy });
+  renderTake();
+  if (text) dom.moveAnnouncer.textContent = text;
+}
+
+function clearTake() {
+  state.take.run++;
+  setTake(-1, "");
+  dom.drillTakeBtn.classList.add("hidden");
+}
+
+/** Search the capture, play what follows on the board, and say how it ends once the captures have stopped. */
+async function whatIfTheyTake() {
+  const asked = takeQuestion();
+  if (!asked) return;
+  const { base, question } = asked;
+  const { fen, searchOptions } = state.positions[base];
+  stopAutoplay();
+  stopBestLineAnimation();
+  const run = ++state.take.run;
+  setTake(base, "Stockfish is checking that capture…", { busy: true });
+  let answer = null;
+  try {
+    answer = await interactiveSearch((searchEngine) => (run === state.take.run
+      ? answerCapture(searchEngine, { question, fen, searchOptions, depth: TAKE_DEPTH }) : null));
+  } catch {
+    // Said below, unless the page has moved on.
+  }
+  if (run !== state.take.run) return;
+  if (!answer) {
+    setTake(base, "Couldn't check that capture with Stockfish. Try again.");
+    return;
+  }
+  setTake(base, "");
+  playVariationOnBoard(base, answer.line.slice(1), ARROW_COACH_REPLY, [question.uci], () => setTake(base, answer.text));
+}
+
+dom.drillTakeBtn.addEventListener("click", whatIfTheyTake);
 
 dom.drillNextBtn.addEventListener("click", () => {
   if (state.drillIndex < state.drillPlies.length - 1) {
@@ -4186,7 +4450,10 @@ document.addEventListener("keydown", (ev) => {
     return;
   }
 
-  if (state.drillActive) return;
+  if (state.drillActive) {
+    if (ev.key === "r" || ev.key === "R") tryAgain();
+    return;
+  }
 
   if (ev.key === "ArrowLeft" || ev.key === "k" || ev.key === "K") {
     ev.preventDefault();

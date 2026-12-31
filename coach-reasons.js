@@ -8,6 +8,7 @@ import { parseUciMove } from "./variation.js";
 const VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
 const NAME = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen", k: "king" };
 const SIDE = { w: "White", b: "Black" };
+const COUNT = ["", "", "two", "three", "four", "five", "six", "seven", "eight"];
 // Plies after the move whose material the reasons count, plus any exchange still running.
 const WINDOW = 6;
 // A longer look along the line, used when the short window shows nothing.
@@ -64,7 +65,7 @@ function piecesWord(types) {
   const counts = {};
   for (const type of types) counts[type] = (counts[type] ?? 0) + 1;
   const words = Object.entries(counts).sort(([a], [b]) => VALUE[b] - VALUE[a]).map(([type, count]) =>
-    count === 1 ? `${type === "p" ? "a" : "your"} ${NAME[type]}` : `${count === 2 ? "two" : count} ${NAME[type]}s`);
+    count === 1 ? `${type === "p" ? "a" : "your"} ${NAME[type]}` : `${COUNT[count] ?? count} ${NAME[type]}s`);
   return words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}` : words[0];
 }
 
@@ -76,8 +77,9 @@ export function describeLoss(lost, won) {
   const left = [...lost];
   const got = [...won];
   for (const type of [...got]) {
-    // Knights and bishops count as equal trades.
-    const match = left.findIndex((piece) => piece === type || (VALUE[piece] === 3 && VALUE[type] === 3));
+    // Knights and bishops count as equal trades. Later losses are cancelled first, so the one that stays, and is
+    // named, is the one the reader sees fall first.
+    const match = left.findLastIndex((piece) => piece === type || (VALUE[piece] === 3 && VALUE[type] === 3));
     if (match >= 0) {
       left.splice(match, 1);
       got.splice(got.indexOf(type), 1);
@@ -92,8 +94,22 @@ export function describeLoss(lost, won) {
   const phrase = `${piecesWord(left)}${returned}`;
   const base = left.length === 1
     ? left[0] === "p" ? "a pawn" : left[0] === "q" ? "the queen" : VALUE[left[0]] === 3 ? "a piece" : "a rook"
-    : left.every((type) => type === "p") ? `${left.length === 2 ? "two" : left.length} pawns` : null;
+    : left.every((type) => type === "p") ? `${COUNT[left.length] ?? left.length} pawns` : null;
   return { phrase, noun: base ? `${base}${returned}` : "material", left };
+}
+
+/**
+ * Name the losing side's pieces for whoever reads the sentence: "your knight" when the player moved, otherwise
+ * "White's knight". A list names its side once: "White's queen and bishop".
+ */
+export function ownedPhrase(phrase, color, you = true) {
+  if (you) return phrase;
+  let named = false;
+  return phrase.replace(/\byour /g, () => {
+    const owner = named ? "" : `${SIDE[color]}'s `;
+    named = true;
+    return owner;
+  });
 }
 
 /** The pieces of `color` captured in `moves`. */
@@ -178,7 +194,7 @@ function runningPawn({ fenBefore, playedPv, color }) {
  * Material the player's best line wins. Taking back the piece the opponent just captured recovers
  * material rather than winning it, so that one recapture is left out of the count.
  */
-function missedGain({ fenBefore, previousUci, previousCaptured, bestPv, color }) {
+export function missedGain({ fenBefore, previousUci, previousCaptured, bestPv, color }) {
   const { moves } = replay(fenBefore, bestPv, WINDOW + 6);
   if (!moves.length) return null;
   const window = moves.slice(0, windowEnd(moves, 1));
@@ -246,10 +262,10 @@ function playedFacts({ fenBefore, fenAfter, playedUci, color, phase }) {
   return null;
 }
 
-/** What the best move does, stated as board facts. */
-function bestFacts({ fenBefore, bestUci, color, phase }) {
+/** What a move does, stated as board facts. Null when none of them applies. */
+export function moveFact({ fenBefore, uci, color, phase }) {
   const game = load(fenBefore);
-  const input = parseUciMove(bestUci ?? "");
+  const input = parseUciMove(uci ?? "");
   if (!game || !input) return null;
   const moved = game.get(input.from);
   let move;
@@ -260,7 +276,14 @@ function bestFacts({ fenBefore, bestUci, color, phase }) {
   }
   if (!moved || !move) return null;
   if (move.isKingsideCastle() || move.isQueensideCastle()) return { san: move.san, does: "castles your king" };
-  if (move.captured) return { san: move.san, does: `takes the ${NAME[move.captured]} on ${move.to}` };
+  if (move.promotion) {
+    const takes = move.captured ? `takes the ${NAME[move.captured]} on ${move.to} and ` : "";
+    return { san: move.san, does: `${takes}promotes to a ${NAME[move.promotion]}` };
+  }
+  if (move.captured) {
+    const square = move.isEnPassant() ? move.to[0] + move.from[1] : move.to;
+    return { san: move.san, does: `takes the ${NAME[move.captured]} on ${square}` };
+  }
   if (phase === "opening" && VALUE[moved.type] === 3 && HOME_SQUARES[color].includes(input.from)) {
     return { san: move.san, does: `develops your ${NAME[moved.type]}` };
   }
@@ -306,7 +329,7 @@ export function explainError({
     consequence: materialLoss(context) ?? kingPressure(context) ?? runningPawn(context) ??
       (blunder ? materialLoss(context, LONG_WINDOW) : null),
     better: bestDiffers ? missedRecapture(context) ?? missedGain(context) : null,
-    bestFact: bestDiffers ? bestFacts({ fenBefore, bestUci: bestPv[0], color, phase }) : null,
+    bestFact: bestDiffers ? moveFact({ fenBefore, uci: bestPv[0], color, phase }) : null,
     fact: playedFacts(context),
     bestLine: bestDiffers ? lineSan(fenBefore, bestPv, 4) : "",
   };
@@ -319,57 +342,84 @@ export const REASON_TAGS = [
 ];
 
 /**
- * Turn reasons into the coach card's title, text and tag. `san` is the played move, `bestSan` the best one.
- * Returns null when no reason could be verified, so the caller keeps its general wording.
+ * What the opponent gets after the move: { text, title, tag }, or null. With `detail` off, the sentence names no
+ * move or square of the line, for a reader who still has to find the better move.
  */
-export function describeError(reasons, { san, bestSan, color }) {
-  if (!reasons) return null;
+export function describeConsequence(consequence, { san, color, you = true, detail = true }) {
   const opponent = SIDE[other(color)];
-  const { consequence, better, bestFact, fact } = reasons;
-  const sentences = [];
-  let title = null;
-  let tag = null;
-
+  const your = you ? "your" : `${SIDE[color]}'s`;
   if (consequence?.kind === "material") {
     const { loss, key, why, later } = consequence;
+    const phrase = ownedPhrase(loss.phrase, color, you);
+    const capture = `${key.san} takes the ${NAME[key.piece]} on ${key.square}${why}`;
+    let text;
     if (later) {
       // A loss further along the line: name the line's capture, without claiming it is immediate.
       const lead = key.lead.length && key.lead.length <= 6 ? `after ${key.lead.join(" ")}, ` : "";
-      sentences.push(`Further along Stockfish's line, ${opponent} wins ${loss.phrase}: ${lead}${key.san} takes the ` +
-        `${NAME[key.piece]} on ${key.square}${why}.`);
+      text = `Further along Stockfish's line, ${opponent} wins ${phrase}${detail ? `: ${lead}${capture}` : ""}.`;
     } else {
       const lead = key.lead.length ? `after ${key.lead.join(" ")}, ` : "";
-      sentences.push(`${opponent} wins ${loss.phrase}: ${lead}${key.san} takes the ${NAME[key.piece]} on ${key.square}${why}.`);
+      text = detail ? `${opponent} wins ${phrase}: ${lead}${capture}.` : `${opponent} can win ${phrase}.`;
     }
-    title = `${san} loses ${loss.noun}`;
-    tag = consequence.underDefended ? "Hanging Piece" : "Lost Material";
-  } else if (consequence?.kind === "king") {
+    return { text, title: `${san} loses ${loss.noun}`, tag: consequence.underDefended ? "Hanging Piece" : "Lost Material" };
+  }
+  if (consequence?.kind === "king") {
     const [first, ...rest] = consequence.checks;
-    sentences.push(`Your king comes under fire: Stockfish's line gives ${consequence.checks.length} checks, ` +
-      `starting with ${first}${rest.length ? ` and then ${rest[0]}` : ""}.`);
-    title = `${san} exposes your king`;
-    tag = "King Exposed";
-  } else if (consequence?.kind === "passer") {
-    sentences.push(consequence.promotes
-      ? `${opponent}'s pawn promotes on ${consequence.square} in Stockfish's line.`
-      : `${opponent}'s passed pawn runs to ${consequence.square} in Stockfish's line.`);
-    title = `${san} lets ${opponent}'s pawn run`;
-    tag = "Passed Pawn";
+    const starting = `, starting with ${first}${rest.length ? ` and then ${rest[0]}` : ""}`;
+    return {
+      text: `${you ? "Your" : your} king comes under fire: Stockfish's line gives ${consequence.checks.length} checks${detail ? starting : ""}.`,
+      title: `${san} exposes ${your} king`, tag: "King Exposed",
+    };
   }
+  if (consequence?.kind === "passer") {
+    const where = consequence.promotes ? `promotes${detail ? ` on ${consequence.square}` : ""}`
+      : detail ? `runs to ${consequence.square}` : "runs up the board";
+    return {
+      text: `${opponent}'s ${consequence.promotes ? "" : "passed "}pawn ${where} in Stockfish's line.`,
+      title: `${san} lets ${opponent}'s pawn run`, tag: "Passed Pawn",
+    };
+  }
+  return null;
+}
 
-  if (!consequence && fact) {
-    const facts = {
-      castling: [`${san} moves your king and gives up castling.`, `${san} gives up castling`, "Castling Rights"],
-      shield: [`${san} moves a pawn in front of your castled king on ${fact.king}.`, `${san} loosens your king's cover`, "King Shield"],
-      queen: [`${san} brings the queen out while ${fact.home === 1 ? "a minor piece is" : `${fact.home} minor pieces are`} still at home.`,
-        `${san} brings the queen out early`, "Early Queen"],
-      passive: [`${san} pulls your ${NAME[fact.piece]} back to ${fact.square}, where it has ${fact.now} moves instead of ${fact.was}.`,
-        `${san} pulls your ${NAME[fact.piece]} back`, "Passive Piece"],
-    }[fact.kind];
-    sentences.push(facts[0]);
-    title = facts[1];
-    tag = facts[2];
+/** What the played move itself changed: { text, title, tag }, or null. `detail` works as in describeConsequence. */
+export function describeFact(fact, { san, color, you = true, detail = true }) {
+  const your = you ? "your" : `${SIDE[color]}'s`;
+  switch (fact?.kind) {
+    case "castling":
+      return { text: `${san} moves ${your} king and gives up castling.`, title: `${san} gives up castling`, tag: "Castling Rights" };
+    case "shield":
+      return {
+        text: `${san} moves a pawn in front of ${your} castled king${detail ? ` on ${fact.king}` : ""}.`,
+        title: `${san} loosens ${your} king's cover`, tag: "King Shield",
+      };
+    case "queen":
+      return {
+        text: `${san} brings the queen out while ${fact.home === 1 ? "a minor piece is" : `${fact.home} minor pieces are`} still at home.`,
+        title: `${san} brings the queen out early`, tag: "Early Queen",
+      };
+    case "passive":
+      return {
+        text: `${san} pulls ${your} ${NAME[fact.piece]} back to ${fact.square}, where it has ${fact.now} moves instead of ${fact.was}.`,
+        title: `${san} pulls ${your} ${NAME[fact.piece]} back`, tag: "Passive Piece",
+      };
+    default:
+      return null;
   }
+}
+
+/**
+ * Turn reasons into the coach card's title, text and tag. `san` is the played move, `bestSan` the best one, and
+ * `you` says whether the reader played it; otherwise the text names the side.
+ * Returns null when no reason could be verified, so the caller keeps its general wording.
+ */
+export function describeError(reasons, { san, bestSan, color, you = true }) {
+  if (!reasons) return null;
+  const { consequence, better, bestFact, fact } = reasons;
+  const described = describeConsequence(consequence, { san, color, you }) ??
+    (consequence ? null : describeFact(fact, { san, color, you }));
+  const sentences = described ? [described.text] : [];
+  let { title = null, tag = null } = described ?? {};
 
   if (better?.kind === "recapture") {
     sentences.push(`${bestSan} takes back on ${better.square}.`);
@@ -377,11 +427,11 @@ export function describeError(reasons, { san, bestSan, color }) {
     tag ??= "Missed Recapture";
   } else if (better?.kind === "gain") {
     sentences.push(`${bestSan} wins ${better.gain.phrase.replace(/\byour /g, "a ")} in Stockfish's line.`);
-    title ??= `${san} misses winning ${better.gain.noun === "the queen" ? "the queen" : better.gain.noun}`;
+    title ??= `${san} misses winning ${better.gain.noun}`;
     tag ??= "Missed Tactic";
   } else if (bestFact && (!reasons.blunder || consequence)) {
     // What the better move does is a fact, not the cause; a blunder's cause has to come from the line.
-    sentences.push(`Stockfish prefers ${bestFact.san}, which ${bestFact.does}.`);
+    sentences.push(`Stockfish prefers ${bestFact.san}, which ${you ? bestFact.does : bestFact.does.replace(/\byour /g, "the ")}.`);
   }
 
   if (!sentences.length) return null;

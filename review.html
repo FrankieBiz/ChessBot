@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="./vendor/cm-chessboard/assets/extensions/markers/markers.css" />
   <link rel="stylesheet" href="./vendor/cm-chessboard/assets/extensions/promotion-dialog/promotion-dialog.css" />
   <link rel="stylesheet" href="./review.css" />
+  <link rel="stylesheet" href="./retry.css" />
 </head>
 <body class="page-review">
   <header class="topbar">
@@ -289,6 +290,7 @@
             </div>
             <p id="moveSubline" class="coach-text">Load a game to review it with local Stockfish.</p>
             <div id="coachActionsRow" class="coach-actions hidden"></div>
+            <p id="takeText" class="take-text hidden"></p>
 
             <details id="analysisDetails" class="analysis-details hidden">
               <summary>Analysis details</summary>
@@ -489,10 +491,15 @@
             Analyze a game first to practice fixing your Mistakes, Misses, and Blunders on the board.
           </p>
 
+          <p id="drillDetail" class="retry-detail hidden"></p>
+          <p id="drillTakeText" class="take-text hidden"></p>
+
           <div id="drillControls" class="drill-controls hidden">
+            <button id="drillTryAgainBtn" class="btn btn-primary hidden" type="button">Try again</button>
             <button id="drillHintBtn" class="btn btn-secondary" type="button">Hint</button>
             <button id="drillRevealBtn" class="btn btn-secondary" type="button">Show Answer</button>
             <button id="drillNextBtn" class="btn btn-primary hidden" type="button">Next Mistake →</button>
+            <button id="drillTakeBtn" class="btn btn-secondary hidden" type="button"></button>
           </div>
 
           <div id="drillDoneCard" class="drill-done hidden">
