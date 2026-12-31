@@ -229,6 +229,7 @@
 
     const statusEl = document.createElement("div");
     statusEl.className = "clgr-status-text";
+    statusEl.setAttribute("role", "status");
 
     btn.addEventListener("click", () => handleReviewClick(btn, iconSlot, labelSpan, statusEl));
 
@@ -237,7 +238,95 @@
     return wrapper;
   }
 
-  async function handleReviewClick(btn, iconSlot, labelSpan, statusEl) {
+  function showError(statusEl, text) {
+    statusEl.className = "clgr-status-text clgr-error";
+    statusEl.textContent = text;
+  }
+
+  /**
+   * True when this page's copy of the script outlived the extension. An update or a removal cuts it off for good:
+   * only a reload brings the new version in.
+   */
+  function isCutOff(err) {
+    const runtime = extension?.runtime;
+    return !runtime?.id || typeof runtime.sendMessage !== "function" || /context invalidated/i.test(String(err?.message ?? err));
+  }
+
+  function showReload(statusEl) {
+    showError(statusEl, "ChessBot was updated. Reload this page.");
+    const wrapper = statusEl.parentElement;
+    if (!wrapper || wrapper.querySelector(".clgr-reload-btn")) return;
+    const reload = document.createElement("button");
+    reload.type = "button";
+    reload.className = "clgr-small-btn clgr-reload-btn";
+    reload.textContent = "Reload";
+    reload.addEventListener("click", () => window.location.reload());
+    wrapper.appendChild(reload);
+  }
+
+  /** A labelled field under the button, for the rare page where no player can be read. `onName` gets a valid name. */
+  function askUsername(btn, statusEl, onName) {
+    const wrapper = statusEl.parentElement;
+    const open = wrapper.querySelector(".clgr-name-form");
+    if (open) {
+      open.querySelector("input").focus();
+      return;
+    }
+    statusEl.className = "clgr-status-text";
+    statusEl.textContent = "ChessBot needs a player's name to find this game.";
+
+    const form = document.createElement("form");
+    form.className = "clgr-name-form";
+    form.setAttribute("novalidate", "");
+    const label = document.createElement("label");
+    label.className = "clgr-name-label";
+    label.textContent = "Your Chess.com username";
+    const input = document.createElement("input");
+    input.id = `${wrapper.id || "clgr"}-username`;
+    input.type = "text";
+    input.className = "clgr-name-input";
+    input.setAttribute("autocomplete", "off");
+    input.setAttribute("autocapitalize", "none");
+    input.setAttribute("spellcheck", "false");
+    label.setAttribute("for", input.id);
+    const submit = document.createElement("button");
+    submit.type = "submit";
+    submit.className = "clgr-small-btn";
+    submit.textContent = "Continue";
+
+    // Chess.com has its own keyboard shortcuts; typing a name must not trigger them.
+    for (const type of ["keydown", "keypress", "keyup"]) {
+      form.addEventListener(type, (event) => {
+        event.stopPropagation();
+        if (type !== "keydown" || event.key !== "Escape") return;
+        form.remove();
+        statusEl.textContent = "";
+        btn.focus();
+      });
+    }
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const name = (input.value || "").trim();
+      if (!isValidUsername(name)) {
+        input.setAttribute("aria-invalid", "true");
+        showError(statusEl, "A Chess.com username has 3 to 30 letters, numbers, - or _.");
+        input.focus();
+        return;
+      }
+      form.remove();
+      btn.focus();
+      onName(name);
+    });
+
+    form.appendChild(label);
+    form.appendChild(input);
+    form.appendChild(submit);
+    wrapper.appendChild(form);
+    input.focus();
+  }
+
+  async function handleReviewClick(btn, iconSlot, labelSpan, statusEl, typedName = null) {
     // Disable before the first await, so a quick second click can't start a second lookup.
     if (btn.disabled) return;
     btn.disabled = true;
@@ -250,8 +339,9 @@
     }
 
     const detected = detectGameUsernames();
-    let username = detected.primaryUsername;
+    let username = typedName || detected.primaryUsername;
     const candidateUsernames = [...detected.candidateUsernames];
+    if (typedName) candidateUsernames.unshift(typedName);
 
     try {
       const stored = await extension.storage.local.get("fallbackUsername");
@@ -262,27 +352,26 @@
           candidateUsernames.push(saved);
         }
       }
-    } catch {
-      // Ignore storage read failure
-    }
-
-    if (!username) {
-      const entered = window.prompt(
-        "ChessBot:\nEnter your Chess.com username to fetch this game's PGN:"
-      );
-      if (!entered || !isValidUsername(entered)) {
-        statusEl.textContent = "Please enter a valid Chess.com username.";
-        statusEl.className = "clgr-status-text clgr-error";
+    } catch (err) {
+      if (isCutOff(err)) {
+        showReload(statusEl);
         btn.disabled = false;
         return;
       }
-      username = entered.trim();
-      candidateUsernames.unshift(username);
-      try {
-        await extension.storage.local.set({ fallbackUsername: username });
-      } catch {
-        // Ignore storage write failure
-      }
+      // Any other storage failure only loses the saved name.
+    }
+
+    if (!username) {
+      btn.disabled = false;
+      askUsername(btn, statusEl, async (name) => {
+        try {
+          await extension.storage.local.set({ fallbackUsername: name });
+        } catch {
+          // The name still works for this game.
+        }
+        handleReviewClick(btn, iconSlot, labelSpan, statusEl, name);
+      });
+      return;
     }
 
     iconSlot.replaceChildren(createSpinner());
@@ -316,8 +405,12 @@
         resetButton(btn, iconSlot, labelSpan, null);
       }
     } catch (err) {
-      statusEl.className = "clgr-status-text clgr-error";
-      statusEl.textContent = `Extension error: ${err.message || err}`;
+      if (isCutOff(err)) {
+        showReload(statusEl);
+      } else {
+        console.warn("ChessBot: could not reach the extension", err);
+        showError(statusEl, "ChessBot didn't answer. Try again, or reload this page.");
+      }
       resetButton(btn, iconSlot, labelSpan, null);
     }
   }
@@ -369,29 +462,67 @@
     "[aria-label='Game Review']",
   ];
 
+  // Rows that hold only the buttons shown once a game is over.
+  const BUTTON_ROW_SELECTOR = [
+    ".game-over-modal-shell-buttons",
+    ".game-over-modal-buttons",
+    ".game-over-buttons-component",
+    ".game-review-buttons-component",
+  ].join(", ");
+
+  // A visible way to resign means the game is still being played.
+  const RESIGN_SELECTOR = "button[class*='resign'], [data-cy*='resign']";
+
   function normalizeText(value) {
     return (value || "").replace(/\s+/g, " ").trim();
   }
 
-  function isGameReviewControl(el) {
-    if (!el || !el.matches("a, button") || el.closest(".clgr-btn-wrapper") || !isElementVisible(el)) {
-      return false;
-    }
-    const text = normalizeText(el.textContent);
-    const label = normalizeText(el.getAttribute("aria-label"));
-    return /^game review$/i.test(text) || /^game review$/i.test(label);
+  function isNativeControl(el) {
+    return Boolean(el) && el.matches("a, button") && !el.closest(".clgr-btn-wrapper") && isElementVisible(el);
   }
 
+  /** The address of Chess.com's own review. The same path with tab=analysis is the empty analysis board. */
+  function hasReviewAddress(el) {
+    const href = el.getAttribute("href") || "";
+    return /\/analysis\/game\//i.test(href) && !/[?&]tab=analysis\b/i.test(href);
+  }
+
+  /** What the page's own markup calls the control. "game-review-buttons-…" names the whole row, not one button. */
+  function hasReviewName(el) {
+    return ["class", "id", "data-cy", "data-test-element", "data-testid"]
+      .some((name) => /(?:^|[\s_-])(?:game-?)?review(?!-buttons)(?:$|[\s_-])/i.test(el.getAttribute(name) || ""));
+  }
+
+  function hasReviewText(el) {
+    return [el.textContent, el.getAttribute("aria-label")].some((text) => /^(?:game )?review$/i.test(normalizeText(text)));
+  }
+
+  function isGameInProgress() {
+    return [...document.querySelectorAll(RESIGN_SELECTOR)].some(isElementVisible);
+  }
+
+  /**
+   * Chess.com's own review control, found by where it leads, then by its name in the markup, then by its English
+   * text. In another language, a game-over row without any of these is trusted to start with it.
+   */
   function findReviewReference(container) {
     if (!container) return null;
-    const controls = container.querySelectorAll("a, button");
-    for (const el of controls) {
-      if (isGameReviewControl(el)) return el;
-    }
-    for (const el of container.querySelectorAll("a[href*='/analysis/game/']")) {
-      if (!el.closest(".clgr-btn-wrapper") && isElementVisible(el)) return el;
-    }
-    return null;
+    const controls = [...container.querySelectorAll("a, button")].filter(isNativeControl);
+    const known = controls.find(hasReviewAddress) || controls.find(hasReviewName) || controls.find(hasReviewText) ||
+      controls.find((el) => /\/analysis\/game\//i.test(el.getAttribute("href") || ""));
+    if (known) return known;
+    const isEnglish = /^en\b/i.test(document.documentElement?.lang || "");
+    if (isEnglish || !container.matches(BUTTON_ROW_SELECTOR) || isGameInProgress()) return null;
+    return controls.find((el) => normalizeText(el.textContent)) || null;
+  }
+
+  /** Outside the known game-over containers: the English text, or in a dialog the address of this very game's review. */
+  function isStrayReviewControl(el) {
+    if (!isNativeControl(el)) return false;
+    if (hasReviewText(el)) return true;
+    if (!hasReviewAddress(el) || !isInModal(el) || isGameInProgress()) return false;
+    const target = parseGameUrl(new URL(el.getAttribute("href"), window.location.href).href);
+    return target?.gameId === parseGameUrl(window.location.href)?.gameId;
   }
 
   function isInModal(el) {
@@ -514,7 +645,7 @@
     }
 
     for (const ref of candidates) {
-      if (!isGameReviewControl(ref)) continue;
+      if (!isStrayReviewControl(ref)) continue;
 
       const inModal = isInModal(ref);
       if (inModal && targets.modal) continue;
