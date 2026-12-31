@@ -161,6 +161,14 @@ test("finished while the list was closed: the bar offers the summary until it is
   list.open = false;
   ui.sync();
   assert.equal(dom.bar.classList.contains("hidden"), true, "it doesn't come back");
+  // The next set, even one that starts behind an open game's review, is announced again.
+  const free = batch.hold();
+  await batch.start({ player: list.player, own: false, rows: list.rows });
+  free();
+  await until(() => batch.snapshot().phase === "done");
+  assert.equal(dom.bar.classList.contains("hidden"), false);
+  await byText(dom.bar, "Dismiss").click();
+  assert.equal(dom.bar.classList.contains("hidden"), true);
 });
 
 test("pause, resume and cancel from the bar", async () => {

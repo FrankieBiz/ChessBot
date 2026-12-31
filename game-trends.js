@@ -40,6 +40,7 @@ export function accuracyTrend(summaries, limit = TREND_GAMES) {
 /** The chart in words, for the line above it and for anyone who can't see it. */
 export function trendText({ points, average, latest, before }) {
   if (!points.length) return "No game has an accuracy on the current scale yet.";
+  if (points.length === 1) return `One game so far, at ${average.toFixed(1)}%.`;
   const values = points.map(({ accuracy }) => accuracy);
   const parts = [`Average ${average.toFixed(1)}% over ${plural(points.length, "game")}, from ${Math.min(...values).toFixed(1)}% to ${Math.max(...values).toFixed(1)}%.`];
   if (latest !== null) parts.push(`The latest ${TREND_RUN} average ${latest.toFixed(1)}%, the ${TREND_RUN} before them ${before.toFixed(1)}%.`);

@@ -218,7 +218,8 @@ export function createBatchUi({ batch, dom, getList, openGame, openList, openSet
     if (list.own) {
       saving.textContent = "Games already reviewed at this depth are skipped. Your mistakes are saved for practice.";
     } else {
-      saving.textContent = `These reviews are kept, but they add no practice puzzles or weaknesses: this isn't your saved account.${list.hasAccount ? "" : " If it is you, "}`;
+      saving.textContent = `These reviews are kept, but they add no practice puzzles or weaknesses: ${list.hasAccount
+        ? "this isn't your saved account." : "ChessBot doesn't know which account is yours. If it is this one, "}`;
       if (!list.hasAccount) {
         const settings = el("button", "link-btn", "save your username in Settings", { type: "button" });
         settings.addEventListener("click", openSettings);
@@ -253,7 +254,6 @@ export function createBatchUi({ batch, dom, getList, openGame, openList, openSet
       submit.disabled = true;
       const { ok, reason } = await batch.start({ player: list.player, own: list.own, rows, depth: Number(depth.value) });
       if (ok) {
-        seen = false;
         // The list may have changed while another tab's lock was checked.
         draw();
         if (getList().open) focusPanel();
@@ -344,7 +344,8 @@ export function createBatchUi({ batch, dom, getList, openGame, openList, openSet
       const before = snapshot.phase;
       snapshot = next;
       if (next.phase !== before) {
-        if (next.phase === "running" && before !== "paused" && before !== "waiting") seen = false;
+        // Each queue gets its own turn to say what it found.
+        if (next.phase !== "done") seen = false;
         draw();
         announce(before);
       } else {

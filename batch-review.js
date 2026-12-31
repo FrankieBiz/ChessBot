@@ -38,7 +38,7 @@ const CLASS_LABEL = { bullet: "Bullet", blitz: "Blitz", rapid: "Rapid", classica
 const CLASS_ORDER = [...new Set([...TIME_CLASSES, ...Object.keys(CLASS_LABEL)])];
 const classRank = (id) => (CLASS_ORDER.includes(id) ? CLASS_ORDER.indexOf(id) : CLASS_ORDER.length);
 
-/** The time controls in a list, with how many games each has. Bullet starts unticked: its mistakes are mostly the clock's. */
+/** The time controls in a list, with how many games each has. Bullet starts unticked: players ask to leave it out. */
 export function timeClassesIn(rows) {
   const counts = new Map();
   for (const row of rows) counts.set(row.timeClass ?? "", (counts.get(row.timeClass ?? "") ?? 0) + 1);
@@ -188,16 +188,19 @@ export function createBatchReview({
   const forget = () => store(() => area.remove(BATCH_KEY));
 
   function timeLeft() {
-    if (!timings.length || !current) return null;
+    if (!timings.length) return null;
     const rate = median(timings.map(({ perMove }) => perMove));
     const typical = median(timings.map(({ moves }) => moves));
-    const later = waiting().filter((item) => item !== current.item).length;
-    return rate * ((current.total ? current.total - current.done : typical) + later * typical);
+    const here = current?.total ? current.total - current.done : 0;
+    const later = waiting().filter((item) => !current?.total || item !== current.item).length;
+    return rate * (here + later * typical);
   }
 
   function snapshot() {
     const items = batch?.items ?? [];
     const failed = items.filter((item) => item.status === "failed");
+    // Between two games, the one about to start.
+    const item = current?.item ?? waiting()[0];
     return {
       phase: phase === "running" && holds.size ? "waiting" : phase,
       player: batch?.player ?? null, own: Boolean(batch?.own), depth: batch?.depth ?? null,
@@ -207,8 +210,8 @@ export function createBatchReview({
       failed: failed.map((item) => ({ opponent: item.opponent, error: item.error })),
       // Reviewed, but not added to Practice.
       unsaved: items.filter((item) => item.unsaved).map((item) => ({ opponent: item.opponent, error: item.unsaved })),
-      position: current ? items.indexOf(current.item) + 1 : null,
-      opponent: current?.item.opponent ?? "",
+      position: item ? items.indexOf(item) + 1 : items.length,
+      opponent: item?.opponent ?? "",
       moves: current?.total ? { done: current.done, total: current.total } : null,
       engineReady,
       timeLeft: timeLeft(),
@@ -253,7 +256,14 @@ export function createBatchReview({
         await finish();
         return;
       }
-      await reviewItem(item);
+      const own = batch;
+      try {
+        await reviewItem(item);
+      } catch (failure) {
+        // A result that can't be scored would fail the same way again: report this game and go on.
+        console.warn("ChessBot: could not review a queued game", failure);
+        if (own === batch) await settle(item, "failed", { error: "ChessBot couldn't read Stockfish's results for this game." });
+      }
     }
   }
 

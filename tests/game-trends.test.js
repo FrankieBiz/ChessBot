@@ -28,6 +28,7 @@ test("only the latest games on the current accuracy scale are charted", () => {
   assert.match(trendText(trend), /The latest 10 average 94\.5%, the 10 before them 84\.5%\.$/);
   const none = accuracyTrend([]);
   assert.deepEqual([none.points, none.average], [[], null]);
+  assert.equal(trendText(accuracyTrend([game(1)])), "One game so far, at 71.0%.");
   assert.equal(trendText(none), "No game has an accuracy on the current scale yet.");
 });
 

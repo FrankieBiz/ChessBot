@@ -161,6 +161,23 @@ test("a game that can't be read or searched is reported, and the rest go on", as
   assert.equal(pools.length, 2, "a failed search gets fresh engines");
 });
 
+test("results that can't be scored fail that game only", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const search = fakeReview();
+  let first = true;
+  const { batch, until, area } = setup({
+    review: async (job) => {
+      const broken = first;
+      first = false;
+      await search({ ...job, onFinal: (ply, comparison) => job.onFinal(ply, broken ? { ...comparison, played: undefined } : comparison) });
+    },
+  });
+  await batch.start({ player: ME, own: true, rows: [row(1), row(2)] });
+  const done = await until(isDone);
+  assert.deepEqual([done.finished, done.failed.length], [2, 1]);
+  assert.deepEqual([...(await loadTraining(area)).games.keys()], ["chesscom:2"]);
+});
+
 test("a failed practice save is reported, and the review still counts", async (t) => {
   t.mock.method(console, "warn", () => {});
   const area = memoryArea();
@@ -420,6 +437,7 @@ test("time left comes from the games already searched", async () => {
   // Six moves of a second each are left here, and six in the last game.
   assert.ok(Math.abs(second.timeLeft - 12_000) < 1, `${second.timeLeft}`);
   assert.equal(snapshots.find(({ position, moves }) => position === 3 && moves?.done === 6).timeLeft, 0);
+  assert.ok(snapshots.every(({ phase, position }) => phase === "idle" || (position >= 1 && position <= 3)), "a game is named between two games too");
 });
 
 test("Lichess games, set-up positions and pasted ones go through the same queue", async () => {
