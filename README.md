@@ -50,6 +50,8 @@ ChessBot opens at your turning point, the move that decided the game. <kbd>←</
 
 ChessBot has no account, no server, no analytics and no tracking. It asks Chess.com and Lichess for the games you want to see, and Stockfish reviews them on your computer. A share link carries the game after the `#`, a part that browsers don't send to a server, so only people with the link can read it. The [privacy policy](PRIVACY.md) lists everything ChessBot stores and every request it makes.
 
+ChessBot's use of user data complies with the Chrome Web Store User Data Policy, including the Limited Use requirements.
+
 ## How accurate it is
 
 | Check | Result |

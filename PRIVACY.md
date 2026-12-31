@@ -65,6 +65,10 @@ The web version is the same review page without the extension.
 - It asks Chess.com and Lichess for games in the same way as the extension, and only when you ask for a game or a player.
 - It has no AI Coach, so it never asks for an API key, and it adds nothing to other web pages.
 
+## Limited use
+
+ChessBot's use of user data complies with the user data policies of the extension stores that list it, including their Limited Use requirements. ChessBot uses the data described here only to review chess games and to make practice puzzles from them. It sends data only to the services named above, and only for that purpose. It never sells the data, uses it for advertising or credit decisions, or lets its developers read it.
+
 ## What ChessBot does not do
 
 - It does not sell your data or share it, except as described above.

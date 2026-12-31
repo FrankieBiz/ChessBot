@@ -6,7 +6,7 @@ Written for version 4.0. Read [the shared rules](README.md) before changing the 
 
 ## Before submitting 4.0
 
-1. Build and tag the release ([docs/releasing.md](../docs/releasing.md)) and upload `chessbot-chrome-v4.0.0.zip` under **Package**.
+1. Build and tag the release ([docs/releasing.md](../docs/releasing.md)) and upload `chessbot-chrome-v4.0.1.zip` under **Package**.
 2. **Store listing:** replace the description, change the category to Education, and replace the screenshots and tiles with ones from 4.0. The live description still promises "Chess.com-Compatible" and "CAPS2-calibrated" accuracy. The text below doesn't.
 3. **Privacy:** add the texts for `activeTab` and `scripting`, which are new in 4.0, and replace the others. Point the policy link at PRIVACY.md. In December 2026 the listing linked to an older text from November.
 4. Add the translated descriptions from [translations/](translations/).
@@ -66,6 +66,12 @@ GOOD TO KNOW
 • The download is about 80 MB, because the full engine is inside.
 • The button on Lichess game pages is off until you turn it on.
 
+YOUR DATA
+• To find what you ask for, ChessBot reads the address and the player names on that game page (yours too, if you are signed in), or the name you type. Names and game IDs are sent only to the chess site they belong to. If a game has just ended, ChessBot asks again for a few minutes until it appears.
+• It loads public profile photos from Chess.com for the players shown and for the Chess.com name you saved, also when you open ChessBot.
+• Games, settings and practice progress are saved in your browser. Nothing is sent to the developer.
+• If you set up AI explanations, your API key is saved unencrypted in your browser. Selecting AI explain sends the key, the position, the move and its grade, and the engine's lines to the provider you chose.
+
 NEW IN 4.0
 • Works with Lichess, and with a player name, a game link or a PGN in one box.
 • Retry hides the answer and shows why a wrong try fails.
@@ -88,7 +94,7 @@ There is no "What's new" field. New things go in the description, as above.
 | :- | :- | :- |
 | Category | **Education** | Chrome describes it as extensions for learning or teaching. Games is for "desktop and arcade-style games" and Just for Fun, the present category, is for entertainment |
 | Language | English | The app is in English. Other languages appear in the list because the package has `_locales` |
-| Homepage | `https://frankiebiz.github.io/ChessBot/` | People can try it at once. Use `https://github.com/FrankieBiz/ChessBot` until the web version is live |
+| Homepage | `https://github.com/FrankieBiz/ChessBot` | Its README links straight to the privacy policy, which the Limited Use rules ask for. The description links the web version |
 | Support | `https://github.com/FrankieBiz/ChessBot/issues` | The same address as **Report a problem** in the app |
 | Mature content | No | |
 
@@ -126,31 +132,31 @@ Keeps the player's settings, reviewed games and practice progress in the browser
 **`activeTab`**
 
 ```text
-When the player selects the toolbar button, the extension reads the address of the current tab to see whether it is a finished game, and opens that game's review. It uses activeTab so that it needs no standing access to other pages.
+Needed for games on lichess.org. When the player selects the toolbar button there, activeTab lets the extension read that tab's address and open the game's review. The extension has no standing access to lichess.org, so without activeTab the address is hidden from it. On any other site the address is checked for a game and ignored. Nothing is injected through activeTab.
 ```
 
 **`scripting`**
 
 ```text
-Adds the ChessBot Review button to finished games on lichess.org, only after the player turns this on and grants access to lichess.org. Scripting registers that one packaged script. No code is loaded from the network.
+Adds the ChessBot Review button to finished games on lichess.org, only after the player turns this on and grants access to lichess.org. It registers one script from the package. When the player selects the button, the script reads the game ID from the address and the signed-in username, to know which side they played. No code is loaded from the network.
 ```
 
 **`*://*.chess.com/*`**
 
 ```text
-Adds the ChessBot Review button to a Chess.com game page once the game is over. When the player selects it, the extension reads the game ID from the address and the two usernames from the page, so it can find the finished game. It adds nothing during a live game and changes nothing else on the page.
+Adds the ChessBot Review button to a Chess.com game page once the game is over. When the player selects it or the toolbar button, the extension reads the game ID from the address, the player names on the page and, if the player is signed in, their own username. The public API finds a game through its players, and the signed-in name tells which side to review. It adds nothing during a live game and changes nothing else on the page.
 ```
 
 **`https://api.chess.com/*`**
 
 ```text
-Loads finished public games, a player's public game lists and public profile photos from Chess.com's documented public API. Requests are made when the player opens a game or a player's games.
+Loads finished public games, a player's public game lists and public profile photos from Chess.com's documented public API. Requests are made when the player opens a game or a player's games, and to show the profile photo of the saved name when ChessBot opens.
 ```
 
 **Optional: `https://*/*`, `http://localhost/*`, `http://127.0.0.1/*`**
 
 ```text
-Never granted at installation. The extension asks for one address at a time, and only after the player's own action. (1) https://lichess.org, when the player turns on the ChessBot Review button for Lichess game pages. (2) The address of an AI service the player types in, when they first select AI explain. That address can be any HTTPS host or a local model on localhost or 127.0.0.1, so it can't be listed in advance. The request holds the position, the move, its grade and the engine's lines, never names or the rest of the game.
+Never granted at installation. The extension asks for one address at a time, and only after the player's own action. (1) https://lichess.org, when the player turns on the ChessBot Review button for Lichess game pages. (2) The address of the AI service the player set up, when they first select AI explain. The player can type any HTTPS address, or a local model on localhost or 127.0.0.1, so it is known only at run time and can't be listed. The request holds the position, the move, its grade, the engine's lines, the model name and the player's own API key, never player names or the rest of the game.
 ```
 
 If a field asks about WebAssembly or the content security policy:
@@ -173,7 +179,7 @@ The store's documentation doesn't list the exact labels, so match these by meani
 | :- | :- | :- |
 | Website content | Yes | It reads the game ID and usernames on a finished game's page |
 | Authentication information | Yes | A player can save their own AI API key. It is stored on the device, unencrypted, and sent only to the address they chose |
-| Personally identifiable information | Check the wording | It handles public player names and sends each one only to the site it belongs to. Select this if the dashboard's description covers usernames |
+| Personally identifiable information | Yes | The store's User Data FAQ counts usernames. ChessBot reads, stores and sends public player names |
 | Web history, location, health, finance, personal messages, user activity | No | It doesn't collect them |
 
 Then select the three statements, which are all true of ChessBot: it doesn't sell or transfer user data outside the approved uses, doesn't use it for anything unrelated to its single purpose, and doesn't use it for credit or lending.
@@ -183,17 +189,17 @@ Then select the three statements, which are all true of ChessBot: it doesn't sel
 ## Note for the reviewer
 
 ```text
-No account or key is needed. Open the extension from the toolbar and select the example review, or paste any PGN. Or type a public player name to list recent games. Finished Chess.com games show a ChessBot Review button; live games never do. The large file is the Stockfish chess engine (WebAssembly), included in the package. Source and exact build steps: https://github.com/FrankieBiz/ChessBot (tag v4.0.0), then: npm ci && npm run build
+No account or key is needed. Open the extension from the toolbar and select the example review, or paste any PGN. Or type a public player name to list recent games. Finished Chess.com games show a ChessBot Review button; live games never do. The large file is the Stockfish chess engine (WebAssembly), included in the package. Source and exact build steps: https://github.com/FrankieBiz/ChessBot (tag v4.0.1), then: npm ci && npm run build
 ```
 
 To rebuild the package exactly, with Node.js 24 or later and `zip`:
 
 ```bash
-git clone --branch v4.0.0 --depth 1 https://github.com/FrankieBiz/ChessBot.git
+git clone --branch v4.0.1 --depth 1 https://github.com/FrankieBiz/ChessBot.git
 cd ChessBot
 npm ci
 npm run build
-unzip -q ../chessbot-chrome-v4.0.0.zip -d ../submitted
+unzip -q ../chessbot-chrome-v4.0.1.zip -d ../submitted
 diff -r ../submitted dist/chrome && echo identical
 ```
 
